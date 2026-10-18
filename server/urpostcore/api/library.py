@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from .. import addons
 from ..deps import Auth, current, get_db, require
 from ..models import ContentItem, MediaItem
 from ..storage import media_path
@@ -54,6 +55,7 @@ def upload(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     auth.scope.audit("media.add", str(m.id), title=m.title)
+    addons.emit(auth.scope, "media.added", media_id=m.id, kind=m.kind, by="user")
     return _row(m)
 
 
