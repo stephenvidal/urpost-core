@@ -1,0 +1,124 @@
+"""In-memory stand-ins for the YouTube and Facebook APIs, plugged in through httpx.MockTransport.
+They record every call so tests can assert the exact sequence the live runs proved."""
+
+from __future__ import annotations
+
+import itertools
+import json
+from urllib.parse import parse_qs
+
+import httpx
+
+YT_CHANNEL = ("UCchurch123", "Grace & Harbor Church")
+FB_PAGE = ("107000000000001", "Grace & Harbor Church")
+
+
+class FakePlatforms:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.yt_channel = YT_CHANNEL
+        self.broadcasts: dict[str, dict] = {}
+        self.streams: dict[str, dict] = {}
+        self.thumbnails: dict[str, list[bytes]] = {}  # video id -> every picture set on it, in order
+        self.fb_videos: dict[str, dict] = {}
+        self.fb_decayed: set[str] = set()
+        self._ids = itertools.count(1)
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handle)
+
+    def _form(self, req: httpx.Request) -> dict:
+        return {k: v[0] for k, v in parse_qs(req.content.decode()).items()} if req.content else {}
+
+    def handle(self, req: httpx.Request) -> httpx.Response:
+        host, path, q = req.url.host, req.url.path, dict(req.url.params)
+        if host == "oauth2.googleapis.com":
+            form = self._form(req)
+            self.calls.append(f"google.token:{form.get('grant_type')}")
+            if form.get("grant_type") == "authorization_code":
+                return httpx.Response(200, json={"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3600})
+            return httpx.Response(200, json={"access_token": "at-2", "expires_in": 3600})
+        if host == "www.googleapis.com":
+            return self.youtube(req, path.removeprefix("/youtube/v3/"), q)
+        if host == "graph.facebook.com":
+            return self.facebook(req, path.split("/", 2)[-1].rstrip("/"), q)
+        return httpx.Response(404)
+
+    # ---- YouTube ----------------------------------------------------------------------
+    def youtube(self, req, path, q):
+        m = req.method
+        self.calls.append(f"yt.{m} {path}" + (f" {q.get('broadcastStatus')}" if "transition" in path else ""))
+        if path.endswith("thumbnails/set") and m == "POST":
+            self.thumbnails.setdefault(q.get("videoId", ""), []).append(req.content)
+            return httpx.Response(200, json={"items": [{"default": {"url": "https://i.ytimg.com/x.jpg"}}]})
+        if path == "channels":
+            return httpx.Response(200, json={"items": [{"id": self.yt_channel[0], "snippet": {"title": self.yt_channel[1]},
+                                                        "statistics": {"subscriberCount": "181"}}]})
+        if path == "liveBroadcasts" and m == "POST":
+            bid = f"b{next(self._ids)}"
+            body = json.loads(req.content)
+            self.broadcasts[bid] = {**body, "stage": "ready"}  # "status" keeps the privacy was sent
+            return httpx.Response(200, json={"id": bid})
+        if path == "liveStreams" and m == "POST":
+            sid = f"s{next(self._ids)}"
+            self.streams[sid] = {"active": False}
+            return httpx.Response(200, json={"id": sid, "cdn": {"ingestionInfo": {"rtmpsIngestionAddress": "rtmps://a.rtmps.youtube.com/live2",
+                                                                                   "streamName": f"key-{sid}"}}})
+        if path == "liveBroadcasts/bind":
+            self.broadcasts[q["id"]]["stream"] = q["streamId"]
+            self.streams[q["streamId"]]["active"] = True  # pretend video arrives as soon as pushing starts
+            return httpx.Response(200, json={"id": q["id"]})
+        if path == "liveStreams" and m == "GET":
+            s = self.streams.get(q["id"], {})
+            return httpx.Response(200, json={"items": [{"status": {"streamStatus": "active" if s.get("active") else "inactive"}}]})
+        if path == "liveBroadcasts" and m == "GET":
+            b = self.broadcasts.get(q["id"])
+            if not b:
+                return httpx.Response(200, json={"items": []})
+            return httpx.Response(200, json={"items": [{"status": {"lifeCycleStatus": b["stage"]},
+                                                        "snippet": {"title": b["snippet"]["title"], "scheduledStartTime": b["snippet"]["scheduledStartTime"]}}]})
+        if path == "liveBroadcasts" and m == "PUT":
+            body = json.loads(req.content)
+            self.broadcasts[body["id"]]["snippet"].update(body["snippet"])
+            return httpx.Response(200, json=body)
+        if path == "liveBroadcasts/transition":
+            b = self.broadcasts[q["id"]]
+            want = q["broadcastStatus"]
+            if want == "live" and b["stage"] != "testing":
+                return httpx.Response(403, json={"error": {"message": "invalidTransition"}})
+            b["stage"] = want
+            return httpx.Response(200, json={"id": q["id"]})
+        if m == "DELETE":
+            (self.broadcasts if path == "liveBroadcasts" else self.streams).pop(q.get("id"), None)
+            return httpx.Response(204)
+        return httpx.Response(404, json={"error": {"message": f"fake has no {m} {path}"}})
+
+    # ---- Facebook ---------------------------------------------------------------------
+    def facebook(self, req, path, q):
+        m = req.method
+        form = self._form(req)
+        label = path if not path.startswith(("v", "1")) or "/" in path else "<id>"
+        self.calls.append(f"fb.{m} {label}" + (f" {form.get('status') or ('end' if form.get('end_live_video') else '')}".rstrip()))
+        if path == "me/accounts":
+            return httpx.Response(200, json={"data": [{"id": FB_PAGE[0], "name": FB_PAGE[1], "access_token": "page-token"}]})
+        if path == FB_PAGE[0] and m == "GET":
+            return httpx.Response(200, json={"id": FB_PAGE[0], "name": FB_PAGE[1], "access_token": "page-token"})
+        if path == f"{FB_PAGE[0]}/live_videos" and m == "POST":
+            vid = f"v{next(self._ids)}"
+            self.fb_videos[vid] = {"status": form.get("status"), "description": form.get("description")}
+            return httpx.Response(200, json={"id": vid, "secure_stream_url": f"rtmps://live-api-s.facebook.com:443/rtmp/{vid}-key"})
+        vid = path
+        if m == "DELETE":
+            self.fb_videos.pop(vid, None)
+            return httpx.Response(200, json={"success": True})
+        if vid in self.fb_videos or vid in self.fb_decayed:
+            if form.get("status") == "LIVE_NOW":
+                if vid in self.fb_decayed:
+                    return httpx.Response(400, json={"error": {"message": "(#100) Invalid status transition VOD_READY->PRE_LIVE not allowed"}})
+                self.fb_videos[vid]["status"] = "LIVE"
+            if form.get("end_live_video"):
+                self.fb_videos[vid]["status"] = "VOD"
+            if "description" in form:
+                self.fb_videos[vid]["description"] = form["description"]
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(404, json={"error": {"message": f"fake has no {m} {path}"}})

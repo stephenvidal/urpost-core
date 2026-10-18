@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     publisher: bool = True  # the background clock that sends what is due; tests turn it off
     publish_tick_s: float = 15
     late_hold_s: int = 2 * 3600  # an entry that missed its time by more than this is held, not sent
+    # Live broadcasts. ffmpeg and ffprobe are found on PATH unless these name them.
+    ffmpeg: str | None = None
+    ffprobe: str | None = None
+    youtube_backup_feed: bool = False  # a second push to YouTube's backup ingest; turn on only after a rehearsal
+    start_grace_s: int = 15 * 60  # a broadcast that missed its start by more than this waits for a person
+    prime_lead_s: int = 24 * 3600  # platform events are set up this long ahead
+    disk_reserve_mb: int = 2048
     # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
     web_dir: Path | None = None
 

@@ -78,7 +78,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
     { label: 'Sent', done: st === 'sent' },
   ]
   return (
-    <Sheet title={c.title || `Content ${c.id}`} eyebrow={c.kind === 'post' ? 'Post' : 'Broadcast description'} onClose={onClose}>
+    <Sheet title={c.title || `Content ${c.id}`} eyebrow={c.kind === 'post' ? 'Post' : c.media_id ? 'Live broadcast' : 'Broadcast description'} onClose={onClose}>
       <Path steps={steps} />
       {editing ? (
         <div className="stack">
@@ -142,11 +142,11 @@ function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Cont
         if (c) onSaved(c)
       }}>
         <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-          <option value="post">Post</option><option value="broadcast">Broadcast description</option></select></Field>
+          <option value="post">Post</option><option value="broadcast">Live broadcast (plays a recording)</option></select></Field>
         <Field label="Title"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></Field>
         <Field label="Text"><textarea className="textarea" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required /></Field>
-        <Field label="Library file (optional)"><select className="select" value={f.media_id} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
-          <option value="">None</option>{(media.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></Field>
+        <Field label={f.kind === 'broadcast' ? 'Recording to play live' : 'Library file (optional)'}><select className="select" value={f.media_id} required={f.kind === 'broadcast'} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
+          <option value="">{f.kind === 'broadcast' ? 'Choose a recording…' : 'None'}</option>{(media.data ?? []).filter((m) => f.kind !== 'broadcast' || m.kind === 'recording').map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></Field>
         <button className="btn primary block" disabled={busy}>Save draft</button>
       </form>
     </Sheet>

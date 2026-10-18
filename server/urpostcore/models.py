@@ -169,6 +169,49 @@ class Delivery(Base):
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
+class Broadcast(Base):
+    """A recording going out live: one per calendar entry. Its status moves one way and a completed one is final."""
+
+    __tablename__ = "broadcasts"
+    __table_args__ = (UniqueConstraint("entry_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("calendar_entries.id"))
+    revision_id: Mapped[int] = mapped_column(ForeignKey("revisions.id"))  # the approved text it goes out with
+    media_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"))
+    publish_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    privacy: Mapped[str] = mapped_column(String(20), default="public")  # public | unlisted | private
+    # scheduled | priming | primed | starting | live | finalizing | completed | recovery_required | canceled
+    status: Mapped[str] = mapped_column(String(20), default="scheduled")
+    duration_s: Mapped[float | None] = mapped_column(nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    receipt: Mapped[dict] = mapped_column(JSON, default=dict)
+    checks: Mapped[dict] = mapped_column(JSON, default=dict)  # pre-flight results by stage
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class BroadcastDestination(Base):
+    """One channel of one broadcast: its platform event, its sealed stream address and its live health."""
+
+    __tablename__ = "broadcast_destinations"
+    __table_args__ = (UniqueConstraint("broadcast_id", "channel_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    broadcast_id: Mapped[int] = mapped_column(ForeignKey("broadcasts.id"), index=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id"))
+    # pending | primed | live | retrying | reconnecting | ended | failed
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    watch_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    sealed: Mapped[str] = mapped_column(Text, default="")  # stream address and key, never shown
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AuditEvent(Base):
     """Append-only record of who did what."""
 
@@ -183,4 +226,7 @@ class AuditEvent(Base):
 
 
 # Tables that hold one organization's data. scope.py and the tests rely on this list.
-ORG_OWNED = (Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, AuditEvent)
+ORG_OWNED = (
+    Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
+    BroadcastDestination, AuditEvent,
+)

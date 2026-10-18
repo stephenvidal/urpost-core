@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .config import Settings
 from .crypto import SecretBox
 from .models import (
-    Approval, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, now,
+    Approval, Broadcast, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, now,
 )
 from .platforms import OutItem, PostProvider, ProviderError, registry
 from .scope import Scope
@@ -55,7 +55,10 @@ class Publisher:
         held = started = 0
         with self.sf() as db:
             due = db.scalars(
-                select(CalendarEntry).where(CalendarEntry.status == "scheduled", CalendarEntry.scheduled_at <= t)
+                select(CalendarEntry).where(
+                    CalendarEntry.status == "scheduled", CalendarEntry.scheduled_at <= t,
+                    ~exists().where(Broadcast.entry_id == CalendarEntry.id),  # live broadcasts have their own clock
+                )
             ).all()
             ids = [(e.id, e.org_id, e.scheduled_at) for e in due]
         for entry_id, org_id, at in ids:
@@ -87,6 +90,7 @@ class Publisher:
                     CalendarEntry.id == entry_id,
                     CalendarEntry.status.in_(allowed),
                     exists().where(Approval.revision_id == CalendarEntry.revision_id),
+                    ~exists().where(Broadcast.entry_id == CalendarEntry.id),
                 )
                 .values(status="publishing", note=None)
                 .execution_options(synchronize_session=False)
