@@ -26,6 +26,8 @@ class FakePlatforms:
         self.ig_media: dict[str, dict] = {}  # container id -> what was asked for and how it ends
         self.ig_polls_before_done = 0
         self.ig_published: list[dict] = []
+        self.yt_uploads: dict[str, dict] = {}  # upload id -> {meta, stored, video_id, bytes}
+        self.yt_upload_mode = "ok"  # ok | drop_complete | drop_incomplete | drop_unknown | server_error | reject
         self.fb_pages = [FB_PAGE]  # what the signed-in Facebook login manages
         self._ids = itertools.count(1)
 
@@ -43,6 +45,8 @@ class FakePlatforms:
             if form.get("grant_type") == "authorization_code":
                 return httpx.Response(200, json={"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3600})
             return httpx.Response(200, json={"access_token": "at-2", "expires_in": 3600})
+        if host == "www.googleapis.com" and path.startswith("/upload/youtube/v3/videos"):
+            return self.yt_upload(req, q)
         if host == "www.googleapis.com":
             return self.youtube(req, path.removeprefix("/youtube/v3/"), q)
         if host == "graph.facebook.com":
@@ -97,6 +101,31 @@ class FakePlatforms:
             (self.broadcasts if path == "liveBroadcasts" else self.streams).pop(q.get("id"), None)
             return httpx.Response(204)
         return httpx.Response(404, json={"error": {"message": f"fake has no {m} {path}"}})
+
+    def yt_upload(self, req, q):
+        m = req.method
+        if m == "POST":
+            self.calls.append("yt.upload.start")
+            if self.yt_upload_mode == "reject":
+                return httpx.Response(403, json={"error": {"message": "The caller does not have permission"}})
+            uid = f"u{next(self._ids)}"
+            self.yt_uploads[uid] = {"meta": json.loads(req.content), "stored": False, "video_id": f"vid{next(self._ids)}", "bytes": 0}
+            return httpx.Response(200, headers={"location": f"https://www.googleapis.com/upload/youtube/v3/videos?upload_id={uid}"})
+        up = self.yt_uploads[q["upload_id"]]
+        if req.headers.get("content-range", "").startswith("bytes */"):
+            self.calls.append("yt.upload.status")
+            if self.yt_upload_mode == "drop_unknown":
+                raise httpx.ConnectError("network is down")
+            return httpx.Response(200, json={"id": up["video_id"]}) if up["stored"] else httpx.Response(308, headers={"range": "bytes=0-99"})
+        self.calls.append("yt.upload.bytes")
+        if self.yt_upload_mode in ("drop_incomplete", "drop_unknown"):
+            raise httpx.ConnectError("connection reset")
+        if self.yt_upload_mode == "server_error":
+            return httpx.Response(503, json={"error": {"message": "Backend Error"}})
+        up["stored"], up["bytes"] = True, len(req.content)
+        if self.yt_upload_mode == "drop_complete":
+            raise httpx.ReadError("connection reset after the last byte")
+        return httpx.Response(200, json={"id": up["video_id"]})
 
     # ---- Facebook ---------------------------------------------------------------------
     def facebook(self, req, path, q):

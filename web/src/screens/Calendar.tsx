@@ -126,18 +126,20 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
   // Only approved revisions can be scheduled.
   const choices = content.flatMap((c) => c.revisions.filter((r) => r.approved).map((r) => ({ key: `${c.id}:${r.rev}`, label: `${c.title || `Content ${c.id}`} (revision ${r.rev})` })))
   const ready = channels.filter((c) => c.status === 'connected')
+  const toYouTube = f.dest.some((id) => channels.find((c) => c.id === id)?.provider === 'youtube')
+  const askPrivacy = isLive || toYouTube
   return (
     <Sheet title="Schedule" eyebrow="Approved content only" onClose={onClose}>
       {choices.length === 0 ? <div className="notice"><Icon name="alert" size={18} /><div>Nothing is approved yet. Approve a piece of content first.</div></div> : (
         <form className="stack" onSubmit={async (e) => {
           e.preventDefault()
           const [id, rev] = f.key.split(':').map(Number)
-          if (await run(() => api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(isLive ? { privacy: f.privacy } : {}) }), 'Scheduled')) { await refresh(); onClose() }
+          if (await run(() => api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(askPrivacy ? { privacy: f.privacy } : {}) }), 'Scheduled')) { await refresh(); onClose() }
         }}>
           <Field label="What"><select className="select" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} required>
             <option value="" disabled>Choose…</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
           <Field label={`When (${tz})`}><input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} required /></Field>
-          {isLive && <Field label="Who can watch"><select className="select" value={f.privacy} onChange={(e) => setF({ ...f, privacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted (a rehearsal)</option><option value="private">Private</option></select></Field>}
+          {askPrivacy && <Field label="Who can watch on YouTube"><select className="select" value={f.privacy} onChange={(e) => setF({ ...f, privacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted (a rehearsal)</option><option value="private">Private</option></select></Field>}
           {isLive && <div className="notice"><Icon name="video" size={18} /><div>This plays its recording live. It goes on air at that time on each channel, and the checks run the day before, an hour before and 15 minutes before.</div></div>}
           <div className="stack-s"><span className="eyebrow">Where</span>
             {channels.length === 0 ? <p className="muted">Add a channel first.</p> : channels.map((c) => (

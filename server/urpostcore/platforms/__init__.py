@@ -25,6 +25,7 @@ class OutItem:
     media_path: Path | None = None
     media_mime: str | None = None
     media_filename: str | None = None
+    privacy: str = "public"  # public | unlisted | private, for channels that have it (YouTube)
     media_url: str | None = None  # a temporary public https address, for channels that fetch the file themselves
 
 
@@ -54,5 +55,6 @@ def registry() -> dict[str, PostProvider]:
     from .facebook import FacebookPosts
     from .instagram import InstagramPosts
     from .testing import TestProvider
+    from .youtube import YouTubePosts
 
-    return {p.key: p for p in (FacebookPosts(), InstagramPosts(), TestProvider())}
+    return {p.key: p for p in (FacebookPosts(), InstagramPosts(), YouTubePosts(), TestProvider())}
