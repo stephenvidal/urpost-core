@@ -50,3 +50,47 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  # The production image must build, and its own health check must pass, before a commit can be deployed.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the production image
+        run: docker build -t urpost-core:ci .
+      - name: Start it and wait for healthy
+        run: |
+          docker run -d --name core -p 127.0.0.1:8291:8200 urpost-core:ci
+          for i in $(seq 1 24); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' core)" = healthy ] && break
+            sleep 5
+          done
+          docker inspect -f '{{.State.Health.Status}}' core | grep -qx healthy || { docker logs core; exit 1; }
+          curl -fsS http://127.0.0.1:8291/api/setup/status
+          docker exec core python -m urpostcore.healthcheck quiet
+
+  # Both checks passed on main: move `deploy` to this commit. The VPS timer (deploy/vps/autodeploy.sh)
+  # deploys whatever `deploy` points at, when no broadcast is near.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [python, web, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Mark this commit deployable
+        run: |
+          if git fetch -q origin deploy && git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "deploy already has $GITHUB_SHA or a newer commit"; exit 0
+          fi
+          git push origin "$GITHUB_SHA:refs/heads/deploy"

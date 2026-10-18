@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="URPOST_", env_file=".env", extra="ignore")
 
     data_dir: Path = Path("data")
+    host: str = "127.0.0.1"  # the Docker image sets 0.0.0.0
+    port: int = 8200
     secure_cookies: bool = False
     public_url: str | None = None  # the address people reach this at; sign-in redirects are built from it
     session_days: int = 30

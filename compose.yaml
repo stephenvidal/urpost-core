@@ -1,0 +1,35 @@
+# urPost Core on the VPS, beside (never touching) the production hub. See docs/DEPLOY.md.
+name: urpost-core
+services:
+  core:
+    image: ${URPOST_IMAGE:-urpost-core:dev}
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:8291:8200"
+    env_file:
+      - path: ${URPOST_ENV_FILE:-private.env}
+        required: false
+    environment:  # win over anything in the private file
+      URPOST_DATA_DIR: /data
+      URPOST_HOST: 0.0.0.0
+      URPOST_PORT: "8200"
+      URPOST_WEB_DIR: /app/web/dist
+      URPOST_DISK_RESERVE_MB: "4096"
+    volumes:
+      - urpost-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-m", "urpostcore.healthcheck", "serve"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  urpost-data: {}
