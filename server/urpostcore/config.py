@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     secure_cookies: bool = False
     session_days: int = 30
+    # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
+    web_dir: Path | None = None
+
+    @property
+    def web_root(self) -> Path:
+        return self.web_dir or Path(__file__).resolve().parents[2] / "web" / "dist"
 
     @property
     def db_path(self) -> Path:

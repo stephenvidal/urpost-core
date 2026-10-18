@@ -45,6 +45,11 @@ def _start_session(request: Request, response: Response, db: Session, user: User
     )
 
 
+@router.get("/setup/status")
+def setup_status(db: Session = Depends(get_db)):
+    return {"needs_setup": db.query(Organization).first() is None}
+
+
 @router.post("/setup", status_code=201)
 def setup(body: SetupIn, request: Request, response: Response, db: Session = Depends(get_db)):
     """First run only: makes the organization and its owner."""

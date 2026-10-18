@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
 from .api import auth, calendar, content, library, people
@@ -23,4 +24,21 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     def health():
         return {"ok": True}
 
+    _serve_web(app, settings.web_root)
     return app
+
+
+def _serve_web(app: FastAPI, root) -> None:  # noqa: ANN001
+    """Serves the built web app from the same origin as the API. Skipped when it hasn't been built."""
+    if not (root / "index.html").is_file():
+        return
+    root = root.resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def web(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404, "Not found")
+        target = (root / path).resolve()
+        if path and target.is_file() and root in target.parents:
+            return FileResponse(target)
+        return FileResponse(root / "index.html")
