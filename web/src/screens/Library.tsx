@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
-import { api, can, getTranscript, type Job, type Media, type Transcript } from '../api'
-import { useStore } from '../store'
-import { bytes, dateShort, Empty, Icon, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
+import { useEffect, useRef, useState } from 'react'
+import { aiOf, api, can, getTranscript, type Job, type Media, type Transcript } from '../api'
+import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
+import { bytes, dateShort, Empty, Glyph, Icon, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
 
 const iconFor = (k: string, t: string): IconName => (t.startsWith('image/') ? 'image' : k === 'recording' || t.startsWith('video/') || t.startsWith('audio/') ? 'video' : 'file')
 
@@ -16,6 +16,15 @@ export function LibraryScreen() {
   const [sel, setSel] = useState<Media | null>(null)
   const [confirm, setConfirm] = useState(false)
   const tz = me.org.timezone
+  const { refresh } = useStore()
+
+  // While this recording's transcript or drafts are being made, keep its sheet up to date.
+  const working = !!sel && (jobs.data ?? []).some((j) => j.subject.media_id === sel.id && (j.status === 'queued' || j.status === 'leased'))
+  useEffect(() => {
+    if (!working) return
+    const t = window.setInterval(() => { void jobs.reload(); void lib.reload(); void refresh() }, 5000)
+    return () => window.clearInterval(t)
+  }, [working])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const upload = async (files: FileList | null) => {
     if (!files?.length) return
@@ -64,6 +73,11 @@ export function LibraryScreen() {
             <TranscriptPanel media={sel} files={kidsOf(sel.id)} job={(jobs.data ?? []).find((j) => j.kind === 'transcribe' && j.subject.media_id === sel.id)}
               canQueue={(kinds.data ?? []).includes('transcribe')} onChanged={reloadAll} />
           )}
+          {sel.kind === 'recording' && (
+            <DraftsPanel media={sel} hasTranscript={kidsOf(sel.id).some((f) => f.filename === 'transcript.json')}
+              job={(jobs.data ?? []).find((j) => j.kind === 'draft' && j.subject.media_id === sel.id)}
+              canQueue={(kinds.data ?? []).includes('draft')} onChanged={reloadAll} onOpen={() => setSel(null)} />
+          )}
           <div className="cluster">
             <a className="btn primary" href={`/api/library/${sel.id}/file`}><Icon name="upload" size={18} />Download</a>
             {can(me, 'library.delete') && (confirm
@@ -106,6 +120,53 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
           <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.createJob('transcribe', { media_id: media.id }); onChanged() }, 'Queued')}>Transcribe</button>
         </div>
       )}
+    </Section>
+  )
+}
+
+/** Drafts the AI wrote from this recording, waiting for a person. Tapping one opens it in Content to approve. */
+function DraftsPanel({ media, hasTranscript, job, canQueue, onChanged, onOpen }: { media: Media; hasTranscript: boolean; job?: Job; canQueue: boolean; onChanged: () => Promise<void>; onOpen: () => void }) {
+  const { me, content, entries, go, refresh } = useStore()
+  const { busy, run } = useDo()
+  const mine = content.filter((c) => aiOf(c.revisions[0])?.recording_id === media.id).sort((a, b) => a.id - b.id)
+  const open = job && (job.status === 'queued' || job.status === 'leased')
+  if (!mine.length && !open && !canQueue) return null
+  const waiting = mine.filter((c) => ['needs', 'edited'].includes(stageOf(c, entries))).length
+  return (
+    <Section title="AI drafts" count={mine.length || ''}>
+      <div className="stack-s">
+        {open ? <div><Pill tone="gold">{job.status === 'leased' ? 'Writing drafts…' : 'Waiting to write drafts'}</Pill></div>
+          : job?.status === 'failed' ? <p className="muted">The last try didn't work{job.error ? `: ${job.error}` : ''}.</p>
+          : mine.length > 0 ? <p className="muted">{waiting ? `${waiting} waiting for your approval. Nothing is posted until a person approves it.` : 'All reviewed.'}</p>
+          : null}
+        {mine.length > 0 && (
+          <div className="list">
+            {mine.map((c) => {
+              const ai = aiOf(c.revisions[0])!
+              const last = c.revisions[c.revisions.length - 1]
+              const st = stageOf(c, entries)
+              return (
+                <button className="row" key={c.id} onClick={() => { onOpen(); go('content', { content: c.id }) }}>
+                  <Glyph name={ai.part === 'video' ? 'video' : 'spark'} tone={STAGE_TONE[st] === 'warn' ? 'warn' : ''} />
+                  <span className="row-main">
+                    <span className="row-title clip">{ai.part === 'video' ? c.title : `Clip at ${clock(ai.start ?? 0)}–${clock(ai.end ?? 0)}`}</span>
+                    <span className="muted clip">{last.body}</span>
+                  </span>
+                  <Pill tone={STAGE_TONE[st]}>{st === 'needs' || st === 'edited' ? 'To approve' : STAGE_LABEL[st]}</Pill>
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {canQueue && can(me, 'jobs.create') && !open && (
+          <div className="cluster">
+            <button className="btn sm" disabled={busy || !hasTranscript} onClick={() => void run(async () => { await api.createJob('draft', { media_id: media.id }); await onChanged(); await refresh() }, 'Writing drafts')}>
+              <Icon name="spark" size={16} />{mine.length ? 'Write new drafts' : 'Write drafts'}
+            </button>
+            {!hasTranscript && <span className="faint">Needs a transcript first.</span>}
+          </div>
+        )}
+      </div>
     </Section>
   )
 }

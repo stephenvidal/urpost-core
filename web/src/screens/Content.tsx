@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, can, type Content } from '../api'
+import { aiOf, api, can, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 
@@ -94,6 +94,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
       ) : (
         <div className="stack">
           <p className="body-text">{last.body}</p>
+          <AIDetails c={c} />
           <div className="cluster">
             {last.approved
               ? <Pill tone="ok">Revision {last.rev} approved</Pill>
@@ -118,7 +119,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
               <div className="row" key={r.rev} style={{ alignItems: 'flex-start' }}>
                 <span className="row-main">
                   <span className="spread"><span className="row-title">Revision {r.rev}</span><Pill tone={r.approved ? 'ok' : ''}>{r.approved ? 'Approved' : 'Not approved'}</Pill></span>
-                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind}</span>
+                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind === 'addon' ? (r.author_name ?? 'an add-on') : 'a person'}</span>
                   <span className="muted" style={{ overflowWrap: 'anywhere' }}>{r.body}</span>
                 </span>
               </div>
@@ -129,6 +130,34 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
     </Sheet>
   )
 }
+
+/** What the AI drafts add-on kept beside a draft: the moment a clip comes from, or the other title ideas. */
+function AIDetails({ c }: { c: Content }) {
+  const ai = aiOf(c.revisions[0])
+  if (!ai) return null
+  const first = c.revisions[0]
+  return (
+    <div className="ai-box stack-s">
+      <span className="eyebrow"><Icon name="spark" size={14} /> {first.author_name ?? 'AI drafts'} wrote the first draft</span>
+      {ai.part === 'clip' && (
+        <>
+          <span className="row-title">Clip from {mmss(ai.start ?? 0)} to {mmss(ai.end ?? 0)}</span>
+          {ai.quote && <blockquote className="quote">“{ai.quote}”</blockquote>}
+          <span className="faint">The clip video itself comes with the clips add-on. Until then this is the caption for it.</span>
+        </>
+      )}
+      {ai.part === 'video' && (ai.title_options?.length ?? 0) > 0 && (
+        <>
+          <span className="row-title">Other title ideas</span>
+          <ul className="ideas">{ai.title_options!.map((t) => <li key={t}>{t}</li>)}</ul>
+        </>
+      )}
+      {(ai.notes ?? []).map((n) => <span key={n} className="faint">{n}.</span>)}
+    </div>
+  )
+}
+
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Content) => void }) {
   const media = useLoad(() => api.library())

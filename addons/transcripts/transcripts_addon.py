@@ -6,7 +6,8 @@ captions.vtt and captions.srt. It never opens the core database or files, and it
 
   URPOST_URL=https://core.example URPOST_ADDON_TOKEN=upa_... python transcripts_addon.py
 
-Give its key the scopes jobs.work, media.read and media.attach, and the kind `transcribe`.
+Give its key the scopes jobs.work, media.read and media.attach, and the kind `transcribe`. Run from core's
+compose.yaml it needs no key by hand: Add-ons › Transcripts › Turn on writes one to URPOST_ADDON_TOKEN_FILE.
 Recognition uses faster-whisper (pip install faster-whisper); URPOST_WHISPER_MODEL picks the model (default "small").
 """
 
@@ -41,7 +42,8 @@ class WhisperTranscriber:
                 from faster_whisper import WhisperModel  # type: ignore[import-not-found]
             except ImportError as e:
                 raise RuntimeError("faster-whisper isn't installed on this add-on") from e
-            self._model = WhisperModel(self.model_name, device="auto", compute_type="auto")
+            threads = int(os.environ.get("URPOST_WHISPER_THREADS", "0"))  # 0 = all; on a shared CPU, 1 leaves room
+            self._model = WhisperModel(self.model_name, device="auto", compute_type="auto", cpu_threads=threads)
         parts, info = self._model.transcribe(str(path), vad_filter=True)
         out = []
         for seg in parts:
@@ -117,14 +119,31 @@ def work_once(client: httpx.Client, engine: Transcriber) -> bool:
     return True
 
 
+def current_token() -> str:
+    """The key from the environment, or else from the file core writes when a person turns this add-on on."""
+    if os.environ.get("URPOST_ADDON_TOKEN"):
+        return os.environ["URPOST_ADDON_TOKEN"]
+    try:
+        return Path(os.environ.get("URPOST_ADDON_TOKEN_FILE", "/key/token")).read_text().strip()
+    except OSError:
+        return ""
+
+
 def main() -> None:
-    client = httpx.Client(base_url=os.environ["URPOST_URL"], headers={"Authorization": f"Bearer {os.environ['URPOST_ADDON_TOKEN']}"}, timeout=120)
     engine = WhisperTranscriber()
+    client, token = None, ""
     while True:
+        latest = current_token()
+        if not latest:  # not turned on yet (or turned off): wait quietly
+            time.sleep(10)
+            continue
+        if client is None or latest != token:
+            token = latest
+            client = httpx.Client(base_url=os.environ.get("URPOST_URL", "http://core:8200"), headers={"Authorization": f"Bearer {token}"}, timeout=120)
         try:
             busy = work_once(client, engine)
         except httpx.HTTPError:
-            busy = False  # core is restarting or unreachable; try again shortly
+            busy = False  # core is restarting or unreachable, or the key was turned off; try again shortly
         if not busy:
             time.sleep(5)
 

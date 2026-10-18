@@ -11,7 +11,7 @@
 # it is installed on the same host) the production hub, whose live pushes a build on one CPU could starve.
 # Backs up the database first, pulls the image, switches, and rolls back on its own if the app isn't healthy.
 # A commit that failed is never retried; the next one is. It only ever touches the `urpost-core` Compose
-# project and the ghcr.io/stephenvidal/urpost-core:<commit> images.
+# project and the ghcr.io/stephenvidal/urpost-core:<commit> images (and <commit>-<add-on> for the included add-ons).
 set -euo pipefail
 
 ROOT=${URPOST_CORE_ROOT:-/opt/urpost-core}
@@ -23,6 +23,7 @@ HUB_VIEWER=${AUTODEPLOY_HUB_VIEWER:-/opt/urpost-hub/bin/viewer-api}   # read-onl
 QUIET_MIN=${AUTODEPLOY_QUIET_MIN:-120}
 IMAGE_REPO=${URPOST_CORE_IMAGE_REPO:-ghcr.io/stephenvidal/urpost-core}
 KEEP_IMAGES=${AUTODEPLOY_KEEP_IMAGES:-5}
+ADDONS=(transcripts drafts)   # included add-ons; CI pushes each as <commit>-<name>
 PORT=${URPOST_CORE_PORT:-8291}
 
 mkdir -p "$STATE"
@@ -96,9 +97,11 @@ status "$target" pulling
 
 # Compose and this script come from the checkout; the app comes from the registry. The tag is the commit.
 git -C "$SRC" checkout -q --detach "$target"
-if ! docker pull -q "$IMAGE_REPO:$target" >/dev/null; then
-  status "$target" pull-failed; log "couldn't pull $IMAGE_REPO:$target (is the GHCR login still valid? does the image exist?); will retry"; exit 1
-fi
+for tag in "$target" "${ADDONS[@]/#/$target-}"; do
+  if ! docker pull -q "$IMAGE_REPO:$tag" >/dev/null; then
+    status "$target" pull-failed; log "couldn't pull $IMAGE_REPO:$tag (is the GHCR login still valid? does the image exist?); will retry"; exit 1
+  fi
+done
 
 # The pull can take a while: check again right before the switch.
 if ! quiet; then status "$target" waiting; log "a broadcast came up; $target waits"; exit 0; fi
@@ -119,14 +122,16 @@ else
   log "the app isn't healthy on $target; rolling back to ${current:-nothing}"
   touch "$STATE/failed-$target"
   install -m 600 "$STATE/private.env.before-$target" "$ENVF"
-  if [ -n "$current" ]; then compose up -d --remove-orphans; if healthy; then status "$target" rolled-back; else status "$target" rollback-unhealthy; fi
+  # The previous commit's compose.yaml too: it names the services (and add-on images) that image came with.
+  if [ -n "$current" ]; then git -C "$SRC" checkout -q --detach "$current" 2>/dev/null || true; compose up -d --remove-orphans; if healthy; then status "$target" rolled-back; else status "$target" rollback-unhealthy; fi
   else compose down; status "$target" failed-first-deploy; fi
   exit 1
 fi
 
-# Keep the newest few <registry>/urpost-core:<commit> images (the running one and its predecessor are always among
-# them); remove only those exact tags, never a prune.
+# Keep the newest few <registry>/urpost-core:<commit> images and their add-ons (the running one and its predecessor
+# are always among them); remove only those exact tags, never a prune.
 docker images "$IMAGE_REPO" --format '{{.Tag}}' | { grep -E '^[0-9a-f]{40}$' || true; } | tail -n "+$((KEEP_IMAGES + 1))" \
   | while read -r tag; do
-      [ "$tag" = "$target" ] || [ "$tag" = "$current" ] || docker image rm "$IMAGE_REPO:$tag" >/dev/null 2>&1 || true
+      if [ "$tag" = "$target" ] || [ "$tag" = "$current" ]; then continue; fi
+      for t in "$tag" "${ADDONS[@]/#/$tag-}"; do docker image rm "$IMAGE_REPO:$t" >/dev/null 2>&1 || true; done
     done
