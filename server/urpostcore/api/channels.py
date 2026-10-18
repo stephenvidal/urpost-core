@@ -14,6 +14,7 @@ class ChannelIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     external_id: str = ""
     token: str = ""
+    secrets: dict[str, str] = Field(default_factory=dict)  # for kinds that need more than a token (YouTube, custom stream)
 
 
 def _row(ch: Channel) -> dict:
@@ -26,9 +27,19 @@ def _row(ch: Channel) -> dict:
     }
 
 
+def _provider(request: Request, key: str):
+    """The adapter for a channel kind: the one that posts, else the one that broadcasts (both share check())."""
+    return request.app.state.publisher.providers.get(key) or request.app.state.broadcaster.providers.get(key)
+
+
 @router.get("/providers")
 def providers(request: Request, auth: Auth = Depends(current)):
-    return [{"key": p.key, "label": p.label} for p in request.app.state.publisher.providers.values()]
+    posts, live = request.app.state.publisher.providers, request.app.state.broadcaster.providers
+    return [
+        {"key": k, "label": (posts.get(k) or live[k]).label, "posts": k in posts, "live": k in live,
+         "fields": list(getattr(live.get(k), "fields", ("token",)))}
+        for k in dict.fromkeys([*posts, *live])
+    ]
 
 
 @router.get("")
@@ -38,12 +49,13 @@ def list_channels(auth: Auth = Depends(current)):
 
 @router.post("", status_code=201)
 def add_channel(body: ChannelIn, request: Request, auth: Auth = Depends(require("channels.manage"))):
-    if body.provider not in request.app.state.publisher.providers:
+    if _provider(request, body.provider) is None:
         raise HTTPException(422, "Unknown provider")
+    login = {**({"token": body.token} if body.token else {}), **{k: v for k, v in body.secrets.items() if v}}
     ch = auth.scope.add(
         Channel(
             provider=body.provider, name=body.name, external_id=body.external_id,
-            sealed=request.app.state.box.seal({"token": body.token}) if body.token else "",
+            sealed=request.app.state.box.seal(login) if login else "",
         )
     )
     auth.scope.audit("channel.add", str(ch.id), provider=body.provider)
@@ -56,7 +68,7 @@ def check_channel(channel_id: int, request: Request, auth: Auth = Depends(requir
     ch = auth.scope.get(Channel, channel_id)
     if not ch:
         raise HTTPException(404, "Not found")
-    prov = request.app.state.publisher.providers.get(ch.provider)
+    prov = _provider(request, ch.provider)
     try:
         found = prov.check(ch, request.app.state.box.open(ch.sealed))
         if ch.external_id and str(found.get("external_id")) != str(ch.external_id):

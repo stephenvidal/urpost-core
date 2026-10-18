@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, can, type Channel } from '../api'
+import { api, can, type Channel, type Provider } from '../api'
 import { useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, type Tone } from '../ui'
 
@@ -47,17 +47,21 @@ export function ChannelsScreen() {
   )
 }
 
-function AddSheet({ providers, onClose, onAdded }: { providers: { key: string; label: string }[]; onClose: () => void; onAdded: () => void }) {
-  const [f, setF] = useState({ provider: providers[0]?.key ?? '', name: '', external_id: '', token: '' })
+function AddSheet({ providers, onClose, onAdded }: { providers: Provider[]; onClose: () => void; onAdded: () => void }) {
+  const [f, setF] = useState({ provider: providers[0]?.key ?? '', name: '', external_id: '', secrets: {} as Record<string, string> })
   const { busy, run } = useDo()
   return (
     <Sheet title="Add a channel" eyebrow="Channels" onClose={onClose}>
-      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.addChannel(f), 'Channel added. Check its login next.')) onAdded() }}>
-        <Field label="Kind"><select className="select" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value })}>{providers.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select></Field>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.addChannel({ provider: f.provider, name: f.name, external_id: f.external_id, secrets: f.secrets }), 'Channel added. Check its login next.')) onAdded() }}>
+        <Field label="Kind"><select className="select" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value, secrets: {} })}>{providers.map((p) => <option key={p.key} value={p.key}>{p.label}{p.live ? ' · live' : ''}</option>)}</select></Field>
         <Field label="Name you'll recognize"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
         <Field label="Page or account ID"><input className="input" value={f.external_id} onChange={(e) => setF({ ...f, external_id: e.target.value })} /></Field>
-        <Field label="Access token"><input className="input" type="password" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} autoComplete="off" /></Field>
-        <p className="faint">The token is sealed on the server and never shown again.</p>
+        {(providers.find((p) => p.key === f.provider)?.fields ?? ['token']).map((k) => (
+          <Field key={k} label={k.replace(/_/g, ' ')}>
+            <input className="input" type="password" autoComplete="off" value={f.secrets[k] ?? ''} onChange={(e) => setF({ ...f, secrets: { ...f.secrets, [k]: e.target.value } })} />
+          </Field>
+        ))}
+        <p className="faint">Logins and stream keys are sealed on the server and never shown again.</p>
         <button className="btn primary block" disabled={busy}>Add channel</button>
       </form>
     </Sheet>

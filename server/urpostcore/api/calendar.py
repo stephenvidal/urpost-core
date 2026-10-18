@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..deps import Auth, current, require
-from ..models import Approval, CalendarEntry, Channel, ContentItem, Delivery, Revision, as_utc
+from ..models import Approval, Broadcast, CalendarEntry, Channel, ContentItem, Delivery, Revision, as_utc
 from .content import find_revision
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
@@ -17,6 +17,7 @@ class EntryIn(BaseModel):
     rev: int
     scheduled_at: datetime
     destinations: list[int] = Field(default_factory=list)  # channel ids
+    privacy: str = "public"  # live broadcasts only: public | unlisted | private
 
 
 class EntryPatch(BaseModel):
@@ -31,7 +32,7 @@ def _row(auth: Auth, e: CalendarEntry) -> dict:
     return {
         "id": e.id, "content_id": e.content_id, "rev": r.rev if r else None,
         "scheduled_at": as_utc(e.scheduled_at).isoformat(), "destinations": e.destinations, "status": e.status,
-        "note": e.note,
+        "note": e.note, "live": auth.scope.one(Broadcast, Broadcast.entry_id == e.id) is not None,
         "deliveries": [
             {
                 "channel_id": d.channel_id, "status": d.status, "url": d.url, "error": d.error, "attempts": d.attempts,
@@ -74,21 +75,39 @@ def list_entries(since: datetime | None = None, until: datetime | None = None, a
     return [_row(auth, e) for e in auth.scope.all(CalendarEntry, *where, order_by=CalendarEntry.scheduled_at)]
 
 
+def _live_channels(request: Request, auth: Auth, ids: list[int]) -> None:
+    """A recording goes out live only to channels that can take a live stream."""
+    live = request.app.state.broadcaster.providers
+    for cid in ids:
+        ch = auth.scope.get(Channel, cid)
+        if ch.provider not in live:
+            raise HTTPException(422, f"{ch.name} can't take a live broadcast")
+
+
 @router.post("", status_code=201)
-def schedule(body: EntryIn, auth: Auth = Depends(require("schedule.edit"))):
+def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     r = _approved_revision(auth, body.content_id, body.rev)
+    dest = _channels(auth, body.destinations)
+    bcaster = request.app.state.broadcaster
+    live = bcaster.live_media(auth.scope.db, auth.scope.get(ContentItem, body.content_id)) is not None
+    if live:
+        if body.privacy not in ("public", "unlisted", "private"):
+            raise HTTPException(422, "Privacy must be public, unlisted or private")
+        _live_channels(request, auth, dest)
     e = auth.scope.add(
         CalendarEntry(
             content_id=body.content_id, revision_id=r.id, scheduled_at=_aware(body.scheduled_at),
-            destinations=_channels(auth, body.destinations), created_by=auth.user.id,
+            destinations=dest, created_by=auth.user.id,
         )
     )
-    auth.scope.audit("calendar.add", str(e.id), content=body.content_id, rev=body.rev)
+    if live:
+        bcaster.sync_entry(auth.scope, e).privacy = body.privacy
+    auth.scope.audit("calendar.add", str(e.id), content=body.content_id, rev=body.rev, live=live)
     return _row(auth, e)
 
 
 @router.patch("/{entry_id}")
-def change(entry_id: int, body: EntryPatch, auth: Auth = Depends(require("schedule.edit"))):
+def change(entry_id: int, body: EntryPatch, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     e = auth.scope.get(CalendarEntry, entry_id)
     if not e:
         raise HTTPException(404, "Not found")
@@ -100,11 +119,14 @@ def change(entry_id: int, body: EntryPatch, auth: Auth = Depends(require("schedu
         e.scheduled_at = _aware(body.scheduled_at)
     if body.destinations is not None:
         e.destinations = _channels(auth, body.destinations)
+        if auth.scope.one(Broadcast, Broadcast.entry_id == e.id):
+            _live_channels(request, auth, e.destinations)
     if body.status is not None:
         if body.status not in ("scheduled", "cancelled"):
             raise HTTPException(422, "Status can only be set to scheduled or cancelled")
         e.status = body.status
         e.note = None
+    request.app.state.broadcaster.sync_entry(auth.scope, e)  # a live entry's broadcast follows it
     auth.scope.audit("calendar.change", str(e.id))
     return _row(auth, e)
 
@@ -115,6 +137,8 @@ def retry(entry_id: int, request: Request, auth: Auth = Depends(require("schedul
     e = auth.scope.get(CalendarEntry, entry_id)
     if not e:
         raise HTTPException(404, "Not found")
+    if auth.scope.one(Broadcast, Broadcast.entry_id == e.id):
+        raise HTTPException(409, "A live broadcast is never run twice. Schedule it again if it needs to go out again")
     auth.scope.db.commit()
     if not request.app.state.publisher.start(e.id, retry=True):
         raise HTTPException(409, "Only a partly sent or failed entry can be retried")

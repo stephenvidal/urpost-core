@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api, can, type Entry } from '../api'
+import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
-import { dateLong, dayKey, Empty, Field, Glyph, Icon, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, zonedToIso, type Tone } from '../ui'
+import { dateLong, dayKey, Empty, Field, Glyph, Icon, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'all'
 const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'gold', published: 'ok', partial: 'warn', failed: 'bad', held: 'warn', cancelled: '' }
@@ -60,7 +60,7 @@ export function CalendarScreen() {
                     <span className="row-title">{title(e.content_id)}</span>
                     <span className="faint clip">{e.destinations.map(channelName).join(' · ') || 'No channel'}</span>
                   </span>
-                  <Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill>
+                  <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && <Pill tone="live">Live</Pill>}<Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill></span>
                 </button>
               ))}
             </div>
@@ -85,9 +85,10 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await refresh() }, msg)
   return (
     <Sheet title={t} eyebrow={`${dateLong(e.scheduled_at, tz)} · ${timeOf(e.scheduled_at, tz)}`} onClose={onClose}>
-      <div className="cluster"><Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill><span className="faint">Revision {e.rev} · {tz}</span></div>
+      <div className="cluster">{!e.live && <Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill>}<span className="faint">Revision {e.rev} · {tz}</span></div>
       {e.note && <div className="notice warn"><Icon name="alert" size={18} /><div>{e.note}</div></div>}
-      <div className="stack">
+      {e.live && <LivePanel e={e} />}
+      {!e.live && <div className="stack">
         <p className="eyebrow">Channels</p>
         <div className="list">
           {(e.deliveries.length ? e.deliveries.map((d) => ({ id: d.channel_id, d })) : e.destinations.map((id) => ({ id, d: null }))).map(({ id, d }) => (
@@ -107,8 +108,8 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
             </div>
           ))}
         </div>
-      </div>
-      {edit && (e.status === 'partial' || e.status === 'failed') && <button className="btn primary" disabled={busy} onClick={() => void act(() => api.retryEntry(e.id), 'Trying again')}>Try the failed ones again</button>}
+      </div>}
+      {edit && !e.live && (e.status === 'partial' || e.status === 'failed') && <button className="btn primary" disabled={busy} onClick={() => void act(() => api.retryEntry(e.id), 'Trying again')}>Try the failed ones again</button>}
       {edit && (e.status === 'scheduled' || e.status === 'held') && (confirm
         ? <div className="cluster"><button className="btn danger" disabled={busy} onClick={async () => { await act(() => api.changeEntry(e.id, { status: 'cancelled' }), 'Cancelled'); onClose() }}>Yes, cancel it</button><button className="btn" onClick={() => setConfirm(false)}>Keep it</button></div>
         : <button className="btn danger" onClick={() => setConfirm(true)}>Cancel this</button>)}
@@ -120,7 +121,8 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
   const { me, content, channels, refresh } = useStore()
   const tz = me.org.timezone
   const { busy, run } = useDo()
-  const [f, setF] = useState({ key: '', at: '', dest: [] as number[] })
+  const [f, setF] = useState({ key: '', at: '', dest: [] as number[], privacy: 'public' })
+  const isLive = (() => { const c = content.find((x) => x.id === Number(f.key.split(':')[0])); return !!c && c.kind === 'broadcast' && !!c.media_id })()
   // Only approved revisions can be scheduled.
   const choices = content.flatMap((c) => c.revisions.filter((r) => r.approved).map((r) => ({ key: `${c.id}:${r.rev}`, label: `${c.title || `Content ${c.id}`} (revision ${r.rev})` })))
   const ready = channels.filter((c) => c.status === 'connected')
@@ -130,11 +132,13 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
         <form className="stack" onSubmit={async (e) => {
           e.preventDefault()
           const [id, rev] = f.key.split(':').map(Number)
-          if (await run(() => api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest }), 'Scheduled')) { await refresh(); onClose() }
+          if (await run(() => api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(isLive ? { privacy: f.privacy } : {}) }), 'Scheduled')) { await refresh(); onClose() }
         }}>
           <Field label="What"><select className="select" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} required>
             <option value="" disabled>Choose…</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
           <Field label={`When (${tz})`}><input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} required /></Field>
+          {isLive && <Field label="Who can watch"><select className="select" value={f.privacy} onChange={(e) => setF({ ...f, privacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted (a rehearsal)</option><option value="private">Private</option></select></Field>}
+          {isLive && <div className="notice"><Icon name="video" size={18} /><div>This plays its recording live. It goes on air at that time on each channel, and the checks run the day before, an hour before and 15 minutes before.</div></div>}
           <div className="stack-s"><span className="eyebrow">Where</span>
             {channels.length === 0 ? <p className="muted">Add a channel first.</p> : channels.map((c) => (
               <label className="check" key={c.id}>
@@ -149,5 +153,67 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
         </form>
       )}
     </Sheet>
+  )
+}
+
+const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+const BC_LABEL: Record<string, string> = { scheduled: 'Waiting', priming: 'Setting up', primed: 'Set up', starting: 'Going live', live: 'On air', finalizing: 'Closing out', completed: 'Finished', recovery_required: 'Needs a person', canceled: 'Not going live' }
+
+/** A live broadcast's own view: pre-flight checks before, live health while on air, the honest receipt after. */
+function LivePanel({ e }: { e: Entry }) {
+  const { me, refresh } = useStore()
+  const bc = useLoad(() => api.broadcast(e.id))
+  const { busy, run } = useDo()
+  const b: Broadcast | null = bc.data
+  const running = b ? ['starting', 'live', 'finalizing'].includes(b.status) || b.checking : false
+  useEffect(() => {
+    const t = window.setInterval(() => void bc.reload(), running ? 5000 : 20000)  // health refreshes while on air
+    return () => window.clearInterval(t)
+  }, [running, bc.reload])
+  if (!b) return <Skeleton rows={1} />
+  const edit = can(me, 'schedule.edit')
+  const latest = Object.entries(b.checks).sort((x, y) => +new Date(y[1].at) - +new Date(x[1].at))[0]?.[1]
+  return (
+    <div className="stack">
+      <div className="cluster">
+        <Pill tone={b.status === 'live' ? 'live' : b.status === 'completed' ? 'ok' : b.status === 'recovery_required' ? 'bad' : 'gold'}>{BC_LABEL[b.status] ?? b.status}</Pill>
+        <span className="faint">{b.duration_s ? `${fmtDur(b.duration_s)} recording` : 'Length unknown'} · {b.privacy}</span>
+      </div>
+      <p className="eyebrow">Destinations</p>
+      <div className="list">
+        {b.destinations.length === 0 && <div className="row"><span className="muted">Each channel is set up shortly before the start.</span></div>}
+        {b.destinations.map((d) => (
+          <div className="row" key={d.channel_id} style={{ alignItems: 'flex-start' }}>
+            <Glyph name="video" tone={d.status === 'live' ? 'live' : d.status === 'ended' ? 'ok' : d.status === 'failed' ? 'bad' : d.status === 'reconnecting' || d.status === 'retrying' ? 'warn' : ''} />
+            <span className="row-main">
+              <span className="row-title">{d.channel}</span>
+              <span className="muted">{d.status[0].toUpperCase() + d.status.slice(1)}{d.live ? ` · ${d.live.drops} drop${d.live.drops === 1 ? '' : 's'}${d.live.off_air_s ? `, ${d.live.off_air_s}s off air` : ''}${d.live.behind_s ? `, ${d.live.behind_s}s behind` : ''}` : ''}</span>
+              {d.live?.backup && <span className="faint">Backup feed: {d.live.backup.phase}{d.live.viewer_off_air_s ? ` · viewers off air ${d.live.viewer_off_air_s}s` : ''}</span>}
+              {d.summary && <span className="muted">{d.summary}</span>}
+              {d.error && !d.summary && <span className="muted">{d.error}</span>}
+              {d.watch_url && <a href={d.watch_url} target="_blank" rel="noreferrer">Watch page</a>}
+            </span>
+          </div>
+        ))}
+      </div>
+      {latest && (
+        <div className="stack">
+          <p className="eyebrow">Last pre-flight check · {latest.ok ? 'all clear' : 'problems found'}</p>
+          <div className="list">
+            {latest.items.map((i) => (
+              <div className="row" key={i.label} style={{ minHeight: 0, padding: '10px 16px' }}>
+                <Icon name={i.ok ? 'check' : 'alert'} size={18} />
+                <span className="row-main"><span className={i.ok ? 'muted' : 'row-title'}>{i.label}</span>{i.detail && <span className="faint">{i.detail}</span>}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="cluster">
+        {edit && ['scheduled', 'primed'].includes(b.status) && <button className="btn" disabled={busy || b.checking} onClick={() => void run(async () => { await api.runChecks(e.id); await bc.reload() }, 'Running the checks')}>{b.checking ? 'Checking…' : 'Run checks now'}</button>}
+        {edit && b.status === 'live' && <button className="btn danger" disabled={busy} onClick={() => void run(async () => { await api.stopBroadcast(e.id); await bc.reload() }, 'Stopping')}>End the broadcast</button>}
+        {edit && b.status === 'recovery_required' && <button className="btn primary" disabled={busy} onClick={() => void run(async () => { await api.closeBroadcast(e.id); await bc.reload(); await refresh() }, 'Closed')}>I checked each channel. Close it</button>}
+      </div>
+    </div>
   )
 }

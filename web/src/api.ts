@@ -51,7 +51,19 @@ export type Entry = {
   destinations: number[]
   status: 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'held' | 'cancelled'
   note: string | null
+  live: boolean
   deliveries: Delivery[]
+}
+export type LiveHealth = { phase: string; drops: number; off_air_s: number; position_s: number | null; behind_s: number | null; backup?: { phase: string; drops: number }; viewer_off_air_s?: number }
+export type BroadcastDest = {
+  channel_id: number; channel: string | null; status: string; watch_url: string | null; error: string | null
+  live: LiveHealth | null; outcome: string | null; summary: string | null; drops: number | null; off_air_s: number | null
+}
+export type CheckItem = { label: string; ok: boolean; detail: string }
+export type Broadcast = {
+  id: number; entry_id: number; status: string; privacy: string; duration_s: number | null; note: string | null
+  publish_at: string; started_at: string | null; ended_at: string | null; reason: string | null; checking: boolean
+  checks: Record<string, { at: string; ok: boolean; items: CheckItem[] }>; destinations: BroadcastDest[]
 }
 export type Channel = {
   id: number
@@ -64,6 +76,7 @@ export type Channel = {
   last_checked_at: string | null
   has_login: boolean
 }
+export type Provider = { key: string; label: string; posts: boolean; live: boolean; fields: string[] }
 export type Person = { user_id: number; email: string; name: string; role: string }
 
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer']
@@ -117,16 +130,20 @@ export const api = {
   },
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
-  schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[] }) =>
+  schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
     call<Entry>('POST', '/api/calendar', b),
   retryEntry: (id: number) => call('POST', `/api/calendar/${id}/retry`),
   resolve: (id: number, channel: number, decision: 'sent' | 'resend') =>
     call<Entry>('POST', `/api/calendar/${id}/deliveries/${channel}/resolve`, { decision }),
   channels: () => call<Channel[]>('GET', '/api/channels'),
-  providers: () => call<{ key: string; label: string }[]>('GET', '/api/channels/providers'),
-  addChannel: (b: { provider: string; name: string; external_id: string; token: string }) =>
+  providers: () => call<Provider[]>('GET', '/api/channels/providers'),
+  addChannel: (b: { provider: string; name: string; external_id: string; token?: string; secrets?: Record<string, string> }) =>
     call<Channel>('POST', '/api/channels', b),
   checkChannel: (id: number) => call<Channel>('POST', `/api/channels/${id}/check`),
+  broadcast: (entryId: number) => call<Broadcast>('GET', `/api/broadcasts/${entryId}`),
+  runChecks: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/checks`),
+  stopBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/stop`),
+  closeBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/close`),
   changeEntry: (id: number, b: Record<string, unknown>) => call<Entry>('PATCH', `/api/calendar/${id}`, b),
   people: () => call<Person[]>('GET', '/api/people'),
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
