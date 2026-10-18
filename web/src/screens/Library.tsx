@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { api, can, type Media } from '../api'
+import { api, can, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { useStore } from '../store'
-import { bytes, dateShort, Empty, Icon, PageHead, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
+import { bytes, dateShort, Empty, Icon, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
 
 const iconFor = (k: string, t: string): IconName => (t.startsWith('image/') ? 'image' : k === 'recording' || t.startsWith('video/') || t.startsWith('audio/') ? 'video' : 'file')
 
@@ -11,6 +11,8 @@ export function LibraryScreen() {
   const { busy, run } = useDo()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
+  const jobs = useLoad(() => api.jobs().catch(() => [] as Job[]))  // only people who queue work can see jobs
+  const kinds = useLoad(() => api.jobKinds().catch(() => [] as string[]))
   const [sel, setSel] = useState<Media | null>(null)
   const [confirm, setConfirm] = useState(false)
   const tz = me.org.timezone
@@ -24,6 +26,12 @@ export function LibraryScreen() {
     if (input.current) input.current.value = ''
     await lib.reload()
   }
+
+  // Files an add-on made (transcripts, captions) live inside their recording's sheet, not as tiles of their own.
+  const ids = new Set((lib.data ?? []).map((m) => m.id))
+  const tiles = (lib.data ?? []).filter((m) => m.parent_id === null || !ids.has(m.parent_id))
+  const kidsOf = (id: number) => (lib.data ?? []).filter((m) => m.parent_id === id)
+  const reloadAll = async () => { await Promise.all([lib.reload(), jobs.reload()]) }
 
   return (
     <>
@@ -40,7 +48,7 @@ export function LibraryScreen() {
         <Empty icon="library" title="No files yet">Recordings, pictures and documents you add live here and can be attached to content.</Empty>
       ) : (
         <div className="grid">
-          {lib.data.map((m) => (
+          {tiles.map((m) => (
             <button className="tile" key={m.id} onClick={() => { setSel(m); setConfirm(false) }}>
               <span className="thumb">{m.content_type.startsWith('image/') ? <img src={`/api/library/${m.id}/file`} alt="" loading="lazy" /> : <Icon name={iconFor(m.kind, m.content_type)} size={32} />}</span>
               <span className="meta"><span className="row-title clip">{m.title}</span><span className="faint">{bytes(m.size)} · {dateShort(m.created_at, tz)}</span></span>
@@ -52,6 +60,10 @@ export function LibraryScreen() {
         <Sheet title={sel.title} eyebrow={sel.kind} onClose={() => setSel(null)}>
           {sel.content_type.startsWith('image/') && <img src={`/api/library/${sel.id}/file`} alt={sel.title} style={{ width: '100%', borderRadius: 12 }} />}
           <p className="muted">{sel.content_type} · {bytes(sel.size)} · added {dateShort(sel.created_at, tz)}</p>
+          {sel.kind === 'recording' && (
+            <TranscriptPanel media={sel} files={kidsOf(sel.id)} job={(jobs.data ?? []).find((j) => j.kind === 'transcribe' && j.subject.media_id === sel.id)}
+              canQueue={(kinds.data ?? []).includes('transcribe')} onChanged={reloadAll} />
+          )}
           <div className="cluster">
             <a className="btn primary" href={`/api/library/${sel.id}/file`}><Icon name="upload" size={18} />Download</a>
             {can(me, 'library.delete') && (confirm
@@ -63,3 +75,39 @@ export function LibraryScreen() {
     </>
   )
 }
+
+function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Media; files: Media[]; job?: Job; canQueue: boolean; onChanged: () => void }) {
+  const doc = files.find((f) => f.filename === 'transcript.json')
+  const { busy, run } = useDo()
+  const [text, setText] = useState<Transcript | null>(null)
+  const open = job && (job.status === 'queued' || job.status === 'leased')
+  if (!doc && !open && !canQueue) return null
+  return (
+    <Section title="Transcript">
+      {doc ? (
+        <div className="stack-s">
+          <div className="cluster" style={{ flexWrap: 'wrap' }}>
+            <button className="btn sm" onClick={() => void run(async () => setText(await getTranscript(doc.id)))}>{text ? 'Reload' : 'Read it'}</button>
+            {files.filter((f) => f.filename.startsWith('captions.')).map((f) => <a key={f.id} className="btn sm quiet" href={`/api/library/${f.id}/file`}>{f.filename}</a>)}
+          </div>
+          {text && (
+            <div className="transcript" style={{ maxHeight: 280, overflow: 'auto' }}>
+              {text.segments.length === 0 ? <p className="muted">No speech was found.</p> : text.segments.map((s, i) => (
+                <p key={i} style={{ margin: '0 0 8px' }}><span className="faint num">{clock(s.start)}</span>{'  '}{s.text}</p>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : open ? (
+        <Pill tone="gold">{job.status === 'leased' ? `Transcribing ${Math.round(job.progress * 100)}%` : 'Waiting to be transcribed'}</Pill>
+      ) : (
+        <div className="stack-s">
+          {job?.status === 'failed' && <p className="muted">The last try failed{job.error ? `: ${job.error}` : ''}.</p>}
+          <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.createJob('transcribe', { media_id: media.id }); onChanged() }, 'Queued')}>Transcribe</button>
+        </div>
+      )}
+    </Section>
+  )
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`

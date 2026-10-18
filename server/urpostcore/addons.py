@@ -109,3 +109,13 @@ def fail(scope: Scope, job: Job, error: str, retry: bool = True) -> None:
     else:
         job.status = "failed"
         emit(scope, "job.failed", job_id=job.id, job_kind=job.kind, **job.subject)
+
+
+def queue_if_taken(scope: Scope, kind: str, subject: dict, payload: dict | None = None) -> Job | None:
+    """Queues work only when a live add-on takes this kind and the same work isn't already open. No add-on, no job."""
+    if kind not in registered_kinds(scope):
+        return None
+    for j in scope.all(Job, Job.kind == kind, Job.status.in_(("queued", "leased"))):
+        if j.subject == subject:
+            return None
+    return enqueue(scope, kind, subject, payload)

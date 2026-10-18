@@ -20,7 +20,7 @@ def _row(m: MediaItem) -> dict:
     return {
         "id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename,
         "content_type": m.content_type, "size": m.size, "sha256": m.sha256,
-        "created_at": m.created_at.isoformat(),
+        "parent_id": m.parent_id, "created_at": m.created_at.isoformat(),
     }
 
 
@@ -56,6 +56,8 @@ def upload(
     path.write_bytes(data)
     auth.scope.audit("media.add", str(m.id), title=m.title)
     addons.emit(auth.scope, "media.added", media_id=m.id, kind=m.kind, by="user")
+    if m.kind == "recording":  # a transcript is made for every recording when a transcripts add-on is on
+        addons.queue_if_taken(auth.scope, "transcribe", {"media_id": m.id})
     return _row(m)
 
 

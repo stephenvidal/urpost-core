@@ -33,6 +33,7 @@ export type Media = {
   content_type: string
   size: number
   sha256: string
+  parent_id: number | null
   created_at: string
 }
 export type Delivery = {
@@ -83,6 +84,9 @@ export type ConnectApps = {
 }
 export type Provider = { key: string; label: string; posts: boolean; live: boolean; fields: string[] }
 export type Person = { user_id: number; email: string; name: string; role: string }
+
+export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; token?: string }
+export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; progress: number; error: string | null; created_at: string }
 
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer']
 
@@ -156,10 +160,23 @@ export const api = {
   stopBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/stop`),
   closeBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/close`),
   changeEntry: (id: number, b: Record<string, unknown>) => call<Entry>('PATCH', `/api/calendar/${id}`, b),
+  addons: () => call<AddonToken[]>('GET', '/api/addons'),
+  createAddon: (b: { name: string; scopes: string[]; kinds: string[] }) => call<AddonToken>('POST', '/api/addons', b),
+  revokeAddon: (id: number) => call<AddonToken>('DELETE', `/api/addons/${id}`),
+  jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
+  createJob: (kind: string, subject: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject }),
+  jobs: () => call<Job[]>('GET', '/api/jobs'),
   people: () => call<Person[]>('GET', '/api/people'),
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
     call<Person>('POST', '/api/people', b),
   setRole: (id: number, role: string) => call<Person>('PATCH', `/api/people/${id}`, { role }),
+}
+
+export type Transcript = { language: string; segments: { start: number; end: number; text: string }[] }
+export const getTranscript = async (mediaId: number): Promise<Transcript> => {
+  const r = await fetch(`/api/library/${mediaId}/file`, { credentials: 'same-origin' })
+  if (!r.ok) throw new ApiError(r.status, 'Couldn\'t open the transcript')
+  return (await r.json()) as Transcript
 }
 
 export const can = (me: Me, p: string) => me.permissions.includes(p)
