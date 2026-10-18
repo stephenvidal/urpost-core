@@ -27,7 +27,7 @@ from .models import (
 )
 from .platforms import OutItem, PostProvider, ProviderError, registry
 from .scope import Scope
-from .storage import media_path
+from .storage import media_path, public_media_url
 
 log = logging.getLogger("urpostcore.publisher")
 FINAL = {"sent", "skipped", "unknown"}  # a rerun leaves these alone
@@ -118,6 +118,7 @@ class Publisher:
             if kind:
                 item.media_kind, item.media_path = kind, media_path(self.settings.media_dir, media)
                 item.media_mime, item.media_filename = media.content_type, media.filename
+                item.media_url = public_media_url(self.settings.public_url, self.box, media)
         link = rev.data.get("link") if isinstance(rev.data, dict) else None
         item.link = link if isinstance(link, str) else None
         return item, kind

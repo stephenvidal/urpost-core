@@ -22,6 +22,10 @@ class FakePlatforms:
         self.thumbnails: dict[str, list[bytes]] = {}  # video id -> every picture set on it, in order
         self.fb_videos: dict[str, dict] = {}
         self.fb_decayed: set[str] = set()
+        self.ig_pages: dict[str, tuple[str, str]] = {}  # Page id -> (Instagram account id, username) linked to it
+        self.ig_media: dict[str, dict] = {}  # container id -> what was asked for and how it ends
+        self.ig_polls_before_done = 0
+        self.ig_published: list[dict] = []
         self.fb_pages = [FB_PAGE]  # what the signed-in Facebook login manages
         self._ids = itertools.count(1)
 
@@ -107,9 +111,32 @@ class FakePlatforms:
         if path == "me/accounts":
             return httpx.Response(200, json={"data": [{"id": p[0], "name": p[1], "access_token": f"page-token" if p == FB_PAGE else f"token-{p[0]}"}
                                                       for p in self.fb_pages]})
+        igs = {i: u for i, u in self.ig_pages.values()}
+        if path in igs and m == "GET":
+            return httpx.Response(200, json={"id": path, "username": igs[path]})
+        if path.endswith("/media") and path.split("/")[0] in igs and m == "POST":
+            cid = f"c{next(self._ids)}"
+            self.ig_media[cid] = {**form, "polls": 0, "state": "IN_PROGRESS"}
+            return httpx.Response(200, json={"id": cid})
+        if path in self.ig_media and m == "GET":
+            c = self.ig_media[path]
+            c["polls"] += 1
+            if c["polls"] > self.ig_polls_before_done:
+                c["state"] = c.get("force_state", "FINISHED")
+            return httpx.Response(200, json={"status_code": c["state"]})
+        if path.endswith("/media_publish") and m == "POST":
+            c = self.ig_media[form["creation_id"]]
+            mid = f"m{next(self._ids)}"
+            self.ig_published.append(c)
+            return httpx.Response(200, json={"id": mid})
+        if path.startswith("m") and path[1:].isdigit() and m == "GET":
+            return httpx.Response(200, json={"permalink": f"https://www.instagram.com/p/{path}/"})
         for pid, pname in self.fb_pages:
             if path == pid and m == "GET":
-                return httpx.Response(200, json={"id": pid, "name": pname, "access_token": "page-token"})
+                body = {"id": pid, "name": pname, "access_token": "page-token"}
+                if pid in self.ig_pages:
+                    body["instagram_business_account"] = {"id": self.ig_pages[pid][0], "username": self.ig_pages[pid][1]}
+                return httpx.Response(200, json=body)
         if path == f"{FB_PAGE[0]}/live_videos" and m == "POST":
             vid = f"v{next(self._ids)}"
             self.fb_videos[vid] = {"status": form.get("status"), "description": form.get("description")}

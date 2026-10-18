@@ -161,10 +161,20 @@ def facebook_start(request: Request, auth: Auth = Depends(require("channels.mana
     return {"url": facebook.auth_url(row.client_id, _redirect_uri(request, "facebook"), _state(request, auth))}
 
 
-def _connect_page(request: Request, auth: Auth, page_id: str, page_token: str) -> Channel:
+def _connect_page(request: Request, auth: Auth, page_id: str, page_token: str) -> tuple[Channel, str | None]:
+    """Connects the Page, and the Instagram account linked to it when there is one (it posts with the Page's token)."""
     ident = facebook.page_identity(page_id, page_token)
-    return _save_channel(request, auth, "facebook", ident["external_id"], ident["external_name"],
-                         {"token": page_token, "page_id": ident["external_id"]})
+    ch = _save_channel(request, auth, "facebook", ident["external_id"], ident["external_name"],
+                       {"token": page_token, "page_id": ident["external_id"]})
+    try:
+        ig = facebook.instagram_account(page_id, page_token)
+    except ProviderError:
+        ig = None  # the Page is connected either way; Instagram can be added later
+    if ig and ig.get("id"):
+        name = f"@{ig['username']}" if ig.get("username") else (ig.get("name") or "Instagram")
+        _save_channel(request, auth, "instagram", str(ig["id"]), name, {"token": page_token})
+        return ch, name
+    return ch, None
 
 
 @router.get("/api/oauth/facebook/callback")
@@ -183,8 +193,8 @@ def facebook_callback(request: Request, state: str = "", code: str = "", error: 
         if not found:
             return _back(error="That Facebook login doesn't manage any Pages")
         if len(found) == 1:  # the token /me/accounts hands back already belongs to the Page
-            ch = _connect_page(request, auth, found[0]["id"], found[0]["access_token"])
-            return _back(connected=f"Facebook: {ch.external_name}")
+            ch, ig = _connect_page(request, auth, found[0]["id"], found[0]["access_token"])
+            return _back(connected=_connected_label(ch, ig))
         nonce = pysecrets.token_urlsafe(12)
         auth.scope.add(PendingPick(
             nonce=nonce, expires_at=now() + timedelta(seconds=STATE_TTL_S),
@@ -194,6 +204,10 @@ def facebook_callback(request: Request, state: str = "", code: str = "", error: 
     except ProviderError as e:
         auth.scope.db.rollback()
         return _back(error=str(e))
+
+
+def _connected_label(ch: Channel, ig: str | None) -> str:
+    return f"Facebook: {ch.external_name}" + (f" and Instagram {ig}" if ig else "")
 
 
 def _pending(auth: Auth, nonce: str) -> PendingPick:
@@ -215,7 +229,7 @@ def facebook_pick(body: FacebookPick, request: Request, auth: Auth = Depends(req
     if body.page_id not in tokens:
         raise HTTPException(400, "Pick one of the listed Pages")
     try:
-        ch = _connect_page(request, auth, body.page_id, tokens[body.page_id])
+        ch, _ = _connect_page(request, auth, body.page_id, tokens[body.page_id])
     except ProviderError as e:
         raise HTTPException(400, str(e))
     auth.scope.db.delete(row)
@@ -226,7 +240,7 @@ def facebook_pick(body: FacebookPick, request: Request, auth: Auth = Depends(req
 def facebook_token(body: FacebookToken, request: Request, auth: Auth = Depends(require("channels.manage"))):
     """For a long-lived Page or system-user token you already have."""
     try:
-        ch = _connect_page(request, auth, body.page_id, facebook.page_token(body.page_id, body.token.strip()))
+        ch, _ = _connect_page(request, auth, body.page_id, facebook.page_token(body.page_id, body.token.strip()))
     except ProviderError as e:
         raise HTTPException(400, str(e))
     return _row(ch)

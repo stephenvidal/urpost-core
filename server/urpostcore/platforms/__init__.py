@@ -25,6 +25,7 @@ class OutItem:
     media_path: Path | None = None
     media_mime: str | None = None
     media_filename: str | None = None
+    media_url: str | None = None  # a temporary public https address, for channels that fetch the file themselves
 
 
 class PostProvider:
@@ -51,6 +52,7 @@ class PostProvider:
 
 def registry() -> dict[str, PostProvider]:
     from .facebook import FacebookPosts
+    from .instagram import InstagramPosts
     from .testing import TestProvider
 
-    return {p.key: p for p in (FacebookPosts(), TestProvider())}
+    return {p.key: p for p in (FacebookPosts(), InstagramPosts(), TestProvider())}
