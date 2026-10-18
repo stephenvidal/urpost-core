@@ -25,6 +25,7 @@ export function ContentScreen() {
   return (
     <>
       <PageHead eyebrow="Content" title="What we say">
+        {can(me, 'brand.write') && <button className="btn sm quiet" onClick={() => go('brand')}><Icon name="spark" size={18} />Brand voice</button>}
         {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New</button>}
       </PageHead>
       <div><div className="seg" role="group" aria-label="Filter">

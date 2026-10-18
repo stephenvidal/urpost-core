@@ -22,7 +22,7 @@ const PROVIDERS: { key: 'anthropic' | 'openai' | 'compatible'; label: string; mo
 const providerLabel = (k: string | null) => PROVIDERS.find((p) => p.key === k)?.label ?? 'AI'
 
 export function AddOnsScreen() {
-  const { me } = useStore()
+  const { me, go } = useStore()
   const tokens = useLoad(() => api.addons())
   const jobs = useLoad(() => api.jobs())
   const bundled = useLoad(() => api.bundled())
@@ -48,6 +48,13 @@ export function AddOnsScreen() {
             {bundled.data.map((b) => <BundledRow key={b.slug} b={b} tz={tz} onChanged={reload} onSetUp={() => setAiFor(b)} />)}
           </div>
         )}
+        <div className="list" style={{ marginTop: 12 }}>
+          <button className="row" onClick={() => go('brand')}>
+            <Glyph name="spark" tone="gold" />
+            <span className="row-main"><span className="row-title">Brand voice</span><span className="muted">How AI drafts should sound: names, voice, words to avoid</span></span>
+            <span className="chev"><Icon name="chevron" size={20} /></span>
+          </button>
+        </div>
       </Section>
       <Section title="Connected by hand">
       {tokens.data === null ? <Skeleton rows={2} /> : live.length === 0 ? (
