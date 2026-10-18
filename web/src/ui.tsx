@@ -1,54 +1,248 @@
-import { type ReactNode, useCallback, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
-export function useAction() {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
-    setBusy(true)
-    setError('')
-    try {
-      return await fn()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }, [])
-  return { busy, error, run }
-}
+// ---- Icons: one stroke set, so every screen shares weight and corners -----------------------------------
+const PATHS = {
+  today: 'M3 11l9-8 9 8M5 9.5V20h14V9.5M10 20v-6h4v6',
+  content: 'M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  library: 'M3 7h6l2 2h10v10H3z',
+  channels: 'M12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM8 8a5.6 5.6 0 0 0 0 8M16 8a5.6 5.6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14',
+  people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .6 3.5 2.5 3.5 5.5',
+  plus: 'M12 5v14M5 12h14',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  chevron: 'M9 6l6 6-6 6',
+  x: 'M6 6l12 12M18 6L6 18',
+  upload: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4',
+  clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z',
+  alert: 'M12 4l10 17H2zM12 10v5M12 18v.5',
+  out: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
+  edit: 'M4 20h4L19 9l-4-4L4 16z',
+  file: 'M7 3h8l4 4v14H7z',
+  video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5a1 1 0 1 0 0 .01',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  shield: 'M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z',
+  history: 'M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5M12 8v4l3 2',
+} as const
+export type IconName = keyof typeof PATHS
 
-export function Err({ text }: { text: string }) {
-  return text ? <p className="err" role="alert">{text}</p> : null
-}
-
-export function Card({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) {
+export function Icon({ name, size = 22, stroke = 1.8 }: { name: IconName; size?: number; stroke?: number }) {
   return (
-    <section className="card">
-      {(title || right) && (
-        <header className="card-head">
-          <h2>{title}</h2>
-          {right}
-        </header>
-      )}
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  )
+}
+
+// ---- Small pieces -----------------------------------------------------------------------------------------
+export type Tone = 'ok' | 'warn' | 'bad' | 'gold' | 'live' | ''
+
+export const Pill = ({ tone = '', children }: { tone?: Tone; children: ReactNode }) => <span className={`pill ${tone}`}>{children}</span>
+
+export function Avatar({ name }: { name: string }) {
+  const parts = name.trim().split(/[\s@.]+/).filter(Boolean)
+  return <span className="avatar" aria-hidden="true">{((parts[0]?.[0] ?? '?') + (parts[1]?.[0] ?? '')).toUpperCase()}</span>
+}
+
+export function Glyph({ name, tone = '' }: { name: IconName; tone?: Tone }) {
+  return <span className={`glyph ${tone}`}><Icon name={name} size={20} /></span>
+}
+
+export function PageHead({ eyebrow, title, children }: { eyebrow?: string; title: string; children?: ReactNode }) {
+  return (
+    <header className="page-head">
+      <div>
+        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+        <h1 className="h-page">{title}</h1>
+      </div>
+      {children}
+    </header>
+  )
+}
+
+export function Section({ title, count, children }: { title: string; count?: number | string; children: ReactNode }) {
+  return (
+    <section>
+      <div className="h-sec"><h2>{title}</h2>{count !== undefined && <span className="count num">{count}</span>}</div>
       {children}
     </section>
   )
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Empty({ icon, title, children, action }: { icon: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
-    </label>
+    <div className="empty">
+      <Glyph name={icon} />
+      <h3>{title}</h3>
+      {children && <p>{children}</p>}
+      {action}
+    </div>
   )
 }
 
-export function Badge({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: ReactNode }) {
-  return <span className={`badge ${tone}`}>{children}</span>
+export function Skeleton({ rows = 3, height = 64 }: { rows?: number; height?: number }) {
+  return (
+    <div className="stack" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="skel" style={{ height }} />)}
+    </div>
+  )
 }
 
-export const when = (iso: string, tz?: string) =>
-  new Date(iso).toLocaleString(undefined, {
-    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz,
-  })
+export function Notice({ tone = '', children }: { tone?: Tone; children: ReactNode }) {
+  return <div className={`notice ${tone}`} role={tone === 'bad' ? 'alert' : undefined}><Icon name={tone === 'ok' ? 'check' : 'alert'} size={18} /><div>{children}</div></div>
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="field"><span>{label}</span>{children}</label>
+}
+
+// The path a piece of content takes. Each node is true or not; nothing here is decoration.
+export function Path({ steps }: { steps: { label: string; done: boolean }[] }) {
+  const now = steps.findIndex((s) => !s.done)
+  return (
+    <div className="path" role="img" aria-label={steps.map((s) => `${s.label}${s.done ? ' done' : ''}`).join(', ')}>
+      {steps.map((s, i) => (
+        <span key={s.label} style={{ display: 'contents' }}>
+          {i > 0 && <span className={`bar ${s.done || i <= now - 1 ? 'done' : ''}`} />}
+          <span className={`node ${s.done ? 'done' : i === now ? 'now' : ''}`}>
+            <span className="dot"><Icon name="check" size={11} stroke={3.2} /></span>
+            <span className="label">{s.label}</span>
+          </span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+// ---- Sheet ------------------------------------------------------------------------------------------------
+export function Sheet({ title, eyebrow, onClose, children }: { title: string; eyebrow?: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    ref.current?.focus()
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', key)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', key)
+      document.body.style.overflow = overflow
+      prev?.focus?.()
+    }
+  }, [onClose])
+  return (
+    <div className="layer" role="dialog" aria-modal="true" aria-label={title}>
+      <button className="scrim" aria-label="Close" onClick={onClose} tabIndex={-1} />
+      <div className="sheet" ref={ref} tabIndex={-1}>
+        <span className="grip" />
+        <div className="sheet-head">
+          <div>{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h2>{title}</h2></div>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// ---- Toasts -----------------------------------------------------------------------------------------------
+type ToastFn = (message: string, tone?: 'bad') => void
+const ToastCtx = createContext<ToastFn>(() => {})
+export const useToast = () => useContext(ToastCtx)
+
+export function Toasts({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<{ id: number; message: string; tone?: 'bad' }[]>([])
+  const push = useCallback<ToastFn>((message, tone) => {
+    const id = Date.now() + Math.random()
+    setItems((c) => [...c, { id, message, tone }])
+    window.setTimeout(() => setItems((c) => c.filter((t) => t.id !== id)), tone === 'bad' ? 6000 : 3200)
+  }, [])
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="toasts" aria-live="polite">
+        {items.map((t) => <div key={t.id} className={`toast ${t.tone ?? ''}`}><Icon name={t.tone === 'bad' ? 'alert' : 'check'} size={18} />{t.message}</div>)}
+      </div>
+    </ToastCtx.Provider>
+  )
+}
+
+// ---- Data and actions -------------------------------------------------------------------------------------
+export function useLoad<T>(fn: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState('')
+  const fnRef = useRef(fn)
+  fnRef.current = fn
+  const reload = useCallback(async () => {
+    try {
+      setData(await fnRef.current())
+      setError('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [])
+  useEffect(() => { void reload() }, [reload])
+  return { data, error, reload }
+}
+
+/** Runs an action, shows its failure as a toast, and tells the caller whether it worked. */
+export function useDo() {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const run = useCallback(async <T,>(fn: () => Promise<T>, done?: string): Promise<T | undefined> => {
+    setBusy(true)
+    try {
+      const r = await fn()
+      if (done) toast(done)
+      return r
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }, [toast])
+  return { busy, run }
+}
+
+export function useNow(everyMs = 30_000) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), everyMs)
+    return () => window.clearInterval(t)
+  }, [everyMs])
+  return now
+}
+
+// ---- Time, always in the organization's zone --------------------------------------------------------------
+export const fmt = (iso: string, tz: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString('en-US', { timeZone: tz, ...o })
+export const dayKey = (iso: string, tz: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: tz })
+export const timeOf = (iso: string, tz: string) => fmt(iso, tz, { hour: 'numeric', minute: '2-digit' })
+export const dateLong = (iso: string, tz: string) => fmt(iso, tz, { weekday: 'long', month: 'long', day: 'numeric' })
+export const dateShort = (iso: string, tz: string) => fmt(iso, tz, { month: 'short', day: 'numeric' })
+
+export function countdown(toMs: number, nowMs: number) {
+  const s = Math.max(0, Math.floor((toMs - nowMs) / 1000))
+  return { days: Math.floor(s / 86400), hours: Math.floor((s % 86400) / 3600), minutes: Math.floor((s % 3600) / 60), past: toMs <= nowMs }
+}
+
+export const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
+
+// Turns a wall-clock time typed for the organization's zone ("2026-10-25T19:30") into the real instant.
+export function zonedToIso(local: string, tz: string): string {
+  const [d, t] = local.split('T')
+  const [y, mo, da] = d.split('-').map(Number)
+  const [h, mi] = t.split(':').map(Number)
+  const asUtc = Date.UTC(y, mo - 1, da, h, mi)
+  const offset = (ts: number) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+      .formatToParts(new Date(ts)).map((x) => [x.type, Number(x.value)]))
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ts
+  }
+  let guess = asUtc - offset(asUtc)
+  guess = asUtc - offset(guess)  // second pass settles zones whose offset changes near this time
+  return new Date(guess).toISOString()
+}

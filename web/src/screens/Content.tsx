@@ -1,118 +1,154 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api, can, type Content, type Me, type Media } from '../api'
-import { Badge, Card, Err, Field, useAction, when } from '../ui'
+import { useEffect, useState } from 'react'
+import { api, can, type Content } from '../api'
+import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
+import { dateShort, Empty, Field, Glyph, Icon, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 
-function status(c: Content) {
-  const last = c.revisions[c.revisions.length - 1]
-  if (last?.approved) return <Badge tone="ok">Approved</Badge>
-  if (c.latest_approved_rev) return <Badge tone="warn">Edited, needs approval</Badge>
-  return <Badge tone="warn">Needs approval</Badge>
-}
+type Filter = 'all' | 'needs' | 'approved'
 
-function New({ me, media, onSaved }: { me: Me; media: Media[]; onSaved: (c: Content) => void }) {
-  const [open, setOpen] = useState(false)
-  const [f, setF] = useState({ kind: 'post', title: '', body: '', media_id: '' })
-  const { busy, error, run } = useAction()
-  if (!can(me, 'content.write')) return null
-  if (!open) return <button className="primary" onClick={() => setOpen(true)}>New content</button>
+export function ContentScreen() {
+  const { me, content, entries, ready, refresh, go, open, clearOpen } = useStore()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [selected, setSelected] = useState<number | null>(null)
+  const [creating, setCreating] = useState(false)
+  const tz = me.org.timezone
+
+  useEffect(() => {
+    if (open?.content) { setSelected(open.content); clearOpen() }
+  }, [open, clearOpen])
+
+  const shown = content.filter((c) => {
+    const st = stageOf(c, entries)
+    return filter === 'all' || (filter === 'needs' ? st === 'needs' || st === 'edited' : st !== 'needs' && st !== 'edited')
+  })
+  const current = content.find((c) => c.id === selected)
+
   return (
-    <Card title="New content">
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault()
-          const c = await run(() => api.createContent({ ...f, media_id: f.media_id ? Number(f.media_id) : null }))
-          if (c) { setF({ kind: 'post', title: '', body: '', media_id: '' }); setOpen(false); onSaved(c) }
-        }}
-      >
-        <div className="row">
-          <div className="grow"><Field label="Type">
-            <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-              <option value="post">Post</option><option value="broadcast">Broadcast description</option>
-            </select></Field></div>
-          <div className="grow"><Field label="Library file (optional)">
-            <select value={f.media_id} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
-              <option value="">None</option>
-              {media.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
-            </select></Field></div>
+    <>
+      <PageHead eyebrow="Content" title="What we say">
+        {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New</button>}
+      </PageHead>
+      <div><div className="seg" role="group" aria-label="Filter">
+        {(['all', 'needs', 'approved'] as Filter[]).map((f) => (
+          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'needs' ? 'Needs approval' : 'Approved'}</button>
+        ))}
+      </div></div>
+
+      {!ready ? <Skeleton rows={4} /> : shown.length === 0 ? (
+        <Empty icon="content" title={content.length ? 'Nothing here' : 'No content yet'} action={can(me, 'content.write') && !content.length ? <button className="btn primary" onClick={() => setCreating(true)}>Write the first one</button> : undefined}>
+          {content.length ? 'Try another filter.' : 'Posts and broadcast descriptions you write appear here, ready for approval.'}
+        </Empty>
+      ) : (
+        <div className="list">
+          {shown.map((c) => {
+            const st = stageOf(c, entries)
+            const last = c.revisions[c.revisions.length - 1]
+            return (
+              <button className="row" key={c.id} onClick={() => setSelected(c.id)}>
+                <Glyph name={c.kind === 'post' ? 'content' : 'video'} tone={STAGE_TONE[st] === 'warn' ? 'warn' : ''} />
+                <span className="row-main">
+                  <span className="row-title">{c.title || `Content ${c.id}`}</span>
+                  <span className="muted clip">{last.body}</span>
+                  <span className="faint">Revision {last.rev} · {dateShort(last.created_at, tz)}</span>
+                </span>
+                <Pill tone={STAGE_TONE[st]}>{STAGE_LABEL[st]}</Pill>
+              </button>
+            )
+          })}
         </div>
-        <Field label="Title"><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></Field>
-        <Field label="Text"><textarea value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required /></Field>
-        <Err text={error} />
-        <div className="row"><button className="primary" disabled={busy}>Save draft</button>
-          <button type="button" onClick={() => setOpen(false)}>Cancel</button></div>
-      </form>
-    </Card>
+      )}
+
+      {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { setSelected(null); go('calendar', { schedule: true }) }} />}
+      {creating && <NewSheet onClose={() => setCreating(false)} onSaved={async (c) => { await refresh(); setCreating(false); setSelected(c.id) }} />}
+    </>
   )
 }
 
-function Item({ me, c, onChange }: { me: Me; c: Content; onChange: (c: Content) => void }) {
+function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => void; onSchedule: () => void }) {
+  const { me, entries, refresh } = useStore()
+  const tz = me.org.timezone
   const last = c.revisions[c.revisions.length - 1]
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(last.body)
-  const { busy, error, run } = useAction()
+  const { busy, run } = useDo()
+  const st = stageOf(c, entries)
+  const steps = [
+    { label: 'Written', done: true },
+    { label: 'Approved', done: last.approved },
+    { label: 'Scheduled', done: st === 'scheduled' || st === 'sent' },
+    { label: 'Sent', done: st === 'sent' },
+  ]
   return (
-    <div className="item">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>{c.title || `Content ${c.id}`}</h3>{status(c)}
-      </div>
-      <div className="muted">{c.kind === 'post' ? 'Post' : 'Broadcast description'} · revision {last.rev} · {when(last.created_at)}</div>
+    <Sheet title={c.title || `Content ${c.id}`} eyebrow={c.kind === 'post' ? 'Post' : 'Broadcast description'} onClose={onClose}>
+      <Path steps={steps} />
       {editing ? (
-        <>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="Text" />
-          <p className="muted">Saving makes revision {last.rev + 1}. Earlier revisions stay as they were.</p>
-          <div className="row">
-            <button className="primary" disabled={busy || text === last.body} onClick={async () => {
-              const n = await run(() => api.edit(c.id, text)); if (n) { setEditing(false); onChange(n) } }}>Save as new revision</button>
-            <button onClick={() => { setText(last.body); setEditing(false) }}>Cancel</button>
+        <div className="stack">
+          <textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label="Text" />
+          <p className="muted">Saving makes revision {last.rev + 1}. It needs approval again; earlier revisions stay exactly as they were.</p>
+          <div className="cluster">
+            <button className="btn primary" disabled={busy || text === last.body} onClick={async () => {
+              if (await run(() => api.edit(c.id, text), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
+            }}>Save new revision</button>
+            <button className="btn" onClick={() => { setText(last.body); setEditing(false) }}>Cancel</button>
           </div>
-        </>
+        </div>
       ) : (
-        <p className="body">{last.body}</p>
-      )}
-      <Err text={error} />
-      {!editing && (
-        <div className="row">
-          {can(me, 'content.write') && <button onClick={() => { setText(last.body); setEditing(true) }}>Edit</button>}
-          {can(me, 'content.approve') && !last.approved && (
-            <button className="primary" disabled={busy} onClick={async () => {
-              const n = await run(() => api.approve(c.id, last.rev)); if (n) onChange(n) }}>Approve revision {last.rev}</button>
-          )}
+        <div className="stack">
+          <p className="body-text">{last.body}</p>
+          <div className="cluster">
+            {last.approved
+              ? <Pill tone="ok">Revision {last.rev} approved</Pill>
+              : <Pill tone="warn">Revision {last.rev} needs approval</Pill>}
+          </div>
+          <div className="cluster">
+            {can(me, 'content.approve') && !last.approved && (
+              <button className="btn primary" disabled={busy} onClick={async () => {
+                if (await run(() => api.approve(c.id, last.rev), `Revision ${last.rev} approved`)) await refresh()
+              }}><Icon name="check" size={18} />Approve revision {last.rev}</button>
+            )}
+            {can(me, 'schedule.edit') && last.approved && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
+            {can(me, 'content.write') && <button className="btn" onClick={() => { setText(last.body); setEditing(true) }}><Icon name="edit" size={18} />Edit</button>}
+          </div>
         </div>
       )}
       {c.revisions.length > 1 && (
-        <details>
-          <summary className="muted">History ({c.revisions.length} revisions)</summary>
-          {[...c.revisions].reverse().map((r) => (
-            <div key={r.rev} className={`rev ${r.approved ? 'approved' : ''}`}>
-              <div className="muted">Revision {r.rev} · {when(r.created_at)} · {r.approved ? 'approved' : 'not approved'}</div>
-              <div className="body">{r.body}</div>
-            </div>
-          ))}
-        </details>
+        <div className="stack">
+          <p className="eyebrow"><Icon name="history" size={14} /> History</p>
+          <div className="list">
+            {[...c.revisions].reverse().map((r) => (
+              <div className="row" key={r.rev} style={{ alignItems: 'flex-start' }}>
+                <span className="row-main">
+                  <span className="spread"><span className="row-title">Revision {r.rev}</span><Pill tone={r.approved ? 'ok' : ''}>{r.approved ? 'Approved' : 'Not approved'}</Pill></span>
+                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind}</span>
+                  <span className="muted" style={{ overflowWrap: 'anywhere' }}>{r.body}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
-    </div>
+    </Sheet>
   )
 }
 
-export function ContentScreen({ me }: { me: Me }) {
-  const [items, setItems] = useState<Content[] | null>(null)
-  const [media, setMedia] = useState<Media[]>([])
-  const { error, run } = useAction()
-  const load = useCallback(async () => {
-    const [c, m] = await Promise.all([api.content(), api.library()])
-    setItems(c); setMedia(m)
-  }, [])
-  useEffect(() => { void run(load) }, [run, load])
-  const replace = (n: Content) => setItems((cur) => (cur ?? []).map((c) => (c.id === n.id ? n : c)))
+function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Content) => void }) {
+  const media = useLoad(() => api.library())
+  const [f, setF] = useState({ kind: 'post', title: '', body: '', media_id: '' })
+  const { busy, run } = useDo()
   return (
-    <>
-      <h1>Content</h1>
-      <Err text={error} />
-      <New me={me} media={media} onSaved={(c) => setItems((cur) => [c, ...(cur ?? [])])} />
-      <Card>
-        {items === null ? <p className="muted">Loading…</p> : items.length === 0 ? <p className="muted">Nothing yet.</p> :
-          items.map((c) => <Item key={c.id} me={me} c={c} onChange={replace} />)}
-      </Card>
-    </>
+    <Sheet title="New content" eyebrow="Draft" onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => {
+        e.preventDefault()
+        const c = await run(() => api.createContent({ ...f, media_id: f.media_id ? Number(f.media_id) : null }), 'Draft saved')
+        if (c) onSaved(c)
+      }}>
+        <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+          <option value="post">Post</option><option value="broadcast">Broadcast description</option></select></Field>
+        <Field label="Title"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></Field>
+        <Field label="Text"><textarea className="textarea" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required /></Field>
+        <Field label="Library file (optional)"><select className="select" value={f.media_id} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
+          <option value="">None</option>{(media.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></Field>
+        <button className="btn primary block" disabled={busy}>Save draft</button>
+      </form>
+    </Sheet>
   )
 }

@@ -16,6 +16,9 @@ Python 3.11+, FastAPI, SQLAlchemy 2, SQLite WAL, uv. Web: React 19 + Vite + Type
 ## Publishing (built)
 `publisher.py` sends due calendar entries to channels (`platforms/`: Facebook Page text and photo, and a Test provider that records). Same contracts as the hub: conditional-UPDATE claim, one Delivery receipt per channel, hold if over 2 h late, unknown after a restart until a person decides, only the approved revision's text. A channel must have had its login checked (`connected`) before anything is sent to it. Not built yet: YouTube and Instagram posts, live broadcasts (port `broadcast/` from urpost-hub with its tests), OAuth connect flows (tokens are pasted for now).
 
+## UI
+Premium, calm, phone-first (Stephen: better than the hub's). Navy for structure, gold leaf only as the small "next" accent, red only for live and errors; Bricolage Grotesque + Instrument Sans (bundled). Tokens and light/dark live in `web/src/styles.css`; shared pieces in `ui.tsx`; shared state in `store.ts`. Bottom nav on phones, left rail from 960px; sheets become a right drawer on desktop. Times are always the organization's zone. Check every screen at 390px and desktop, light and dark.
+
 ## Working agreements
 - Show something visible early; every screen works at phone width.
 - Be straight about what is verified and what is not.
