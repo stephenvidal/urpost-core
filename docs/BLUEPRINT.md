@@ -72,14 +72,14 @@ Same as production so skills and code transfer: Python 3.11, FastAPI, SQLAlchemy
 ## 7. Phases
 
 1. **Skeleton:** repo, CI, auth, orgs, roles, library, revisions and approvals, calendar. No platforms yet.
-2. **Publishing:** posts to YouTube, Facebook, Instagram; live broadcasts; receipts. Verified on the Test channel and RORE Test Page only.
+2. **Publishing:** posts and live broadcasts to YouTube and Facebook, with receipts; then 2b, Instagram (feed post, Reel). Verified on the Test channel and RORE Test Page only.
 3. **Add-on contract:** jobs, events, scoped tokens, one reference worker.
 4. **First add-ons:** transcripts, then AI drafts and brand voice; then clips, blog, the rest, in the order the church needs them.
 5. **Cutover:** migrate RORE from urpost-hub when core + needed add-ons reach parity, with the old hub as fallback.
 
-## 8. Decisions I need from you
+## 8. Decisions (settled 2026-10-18)
 
-1. Instagram first-class in phase 2 (feed post, Reel), or phase 2 ships YouTube and Facebook with Instagram right after?
-2. Is SQLite fine for now, with Postgres only when hosting multiple organizations?
-3. Add-ons as separate containers in one Compose file (my recommendation), or in-process plugins?
-4. Cutover rule: core replaces urpost-hub only after a clean live church service on it, as the production hub did?
+1. Instagram publishing comes right after YouTube and Facebook (phase 2b), not in the first publishing cut.
+2. SQLite in WAL mode for now; Postgres only when hosting many organizations.
+3. Add-ons are separate containers in one Compose file.
+4. Core replaces urpost-hub only after a clean live church service on core.
