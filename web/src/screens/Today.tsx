@@ -1,0 +1,114 @@
+import { can } from '../api'
+import { useStore } from '../store'
+import { countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useNow, type IconName, type Tone } from '../ui'
+
+type Need = { key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
+
+export function TodayScreen() {
+  const { me, content, entries, channels, ready, go } = useStore()
+  const now = useNow()
+  const tz = me.org.timezone
+  const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
+  const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
+
+  const hour = Number(new Date(now).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }))
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  const first = (me.name || me.email).split(/[\s@]/)[0]
+
+  const upcoming = entries.filter((e) => e.status === 'scheduled').sort((a, b) => +new Date(a.scheduled_at) - +new Date(b.scheduled_at))
+  const next = upcoming[0]
+  const cd = next ? countdown(+new Date(next.scheduled_at), now) : null
+
+  const needs: Need[] = []
+  if (can(me, 'content.approve')) {
+    for (const c of content) {
+      const last = c.revisions[c.revisions.length - 1]
+      if (!last.approved) needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: c.latest_approved_rev ? 'Edited, approve again' : 'Approve', title: c.title || `Content ${c.id}`, detail: last.body.slice(0, 90), onClick: () => go('content', { content: c.id }) })
+    }
+  }
+  for (const e of entries) {
+    const unknown = e.deliveries.filter((d) => d.status === 'unknown')
+    if (unknown.length) needs.push({ key: `u${e.id}`, tone: 'bad', icon: 'alert', label: 'Check the channel', title: title(e.content_id), detail: `Unsure if it posted to ${unknown.map((d) => channelName(d.channel_id)).join(', ')}.`, onClick: () => go('calendar', { entry: e.id }) })
+    else if (e.status === 'held') needs.push({ key: `h${e.id}`, tone: 'warn', icon: 'clock', label: 'Held, pick a new time', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('calendar', { entry: e.id }) })
+    else if (e.status === 'failed' || e.status === 'partial') needs.push({ key: `f${e.id}`, tone: 'bad', icon: 'alert', label: e.status === 'partial' ? 'Partly sent' : 'Did not send', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('calendar', { entry: e.id }) })
+  }
+  if (can(me, 'channels.manage')) {
+    for (const ch of channels) if (ch.status === 'error') needs.push({ key: `c${ch.id}`, tone: 'bad', icon: 'channels', label: 'Login needs attention', title: ch.name, detail: ch.last_error ?? '', onClick: () => go('channels') })
+  }
+
+  const sent = entries.flatMap((e) => e.deliveries.filter((d) => d.status === 'sent' && d.sent_at).map((d) => ({ e, d })))
+    .sort((a, b) => +new Date(b.d.sent_at!) - +new Date(a.d.sent_at!)).slice(0, 5)
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">{dateLong(new Date(now).toISOString(), tz)}</p>
+          <h1 className="h-page">{greeting}, {first}</h1>
+        </div>
+      </header>
+
+      {!ready ? <Skeleton rows={1} height={190} /> : next && cd ? (
+        <section className="hero" aria-label="Next up">
+          <p className="eyebrow"><Icon name="clock" size={15} />{cd.past ? 'Sending now' : 'Next up'}</p>
+          <h2>{title(next.content_id)}</h2>
+          <div className="countdown" role="timer" aria-label={`In ${cd.days} days ${cd.hours} hours ${cd.minutes} minutes`}>
+            {cd.past ? <div className="unit"><b>Due</b></div> : <>
+              {cd.days > 0 && <div className="unit"><b>{cd.days}</b><i>{cd.days === 1 ? 'day' : 'days'}</i></div>}
+              <div className="unit"><b>{cd.hours}</b><i>hr</i></div>
+              <div className="unit"><b>{String(cd.minutes).padStart(2, '0')}</b><i>min</i></div>
+            </>}
+          </div>
+          <p className="when">{dateLong(next.scheduled_at, tz)} at {timeOf(next.scheduled_at, tz)}</p>
+          <div className="dests">{next.destinations.map((id) => <span className="chip" key={id}>{channelName(id)}</span>)}</div>
+        </section>
+      ) : (
+        <section className="hero idle" aria-label="Next up">
+          <p className="eyebrow">Next up</p>
+          <h2>Nothing is scheduled</h2>
+          <p className="when">Approved content you schedule will count down here.</p>
+          {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('calendar', { schedule: true })}><Icon name="plus" size={18} />Schedule something</button></div>}
+        </section>
+      )}
+
+      <Section title="Needs you" count={needs.length || undefined}>
+        {!ready ? <Skeleton rows={2} /> : needs.length === 0 ? (
+          <Empty icon="check" title="You're all caught up">Nothing is waiting on you. New approvals and problems show up here.</Empty>
+        ) : (
+          <div className="list">
+            {needs.map((n) => (
+              <button key={n.key} className="row" onClick={n.onClick}>
+                <Glyph name={n.icon} tone={n.tone} />
+                <span className="row-main">
+                  <span className="faint" style={{ fontWeight: 650 }}>{n.label}</span>
+                  <span className="row-title">{n.title}</span>
+                  {n.detail && <span className="muted clip">{n.detail}</span>}
+                </span>
+                <span className="chev"><Icon name="chevron" size={20} /></span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Section>
+
+      {ready && (
+        <Section title="Recently sent">
+          {sent.length === 0 ? <p className="muted">Receipts for everything that goes out appear here.</p> : (
+            <div className="list">
+              {sent.map(({ e, d }) => (
+                <div className="row" key={`${e.id}-${d.channel_id}`}>
+                  <Glyph name="send" tone="ok" />
+                  <span className="row-main">
+                    <span className="row-title">{title(e.content_id)}</span>
+                    <span className="muted">{channelName(d.channel_id)} · {dateShort(d.sent_at!, tz)}, {timeOf(d.sent_at!, tz)}</span>
+                  </span>
+                  {d.url ? <a className="btn sm quiet" href={d.url} target="_blank" rel="noreferrer">Open<Icon name="chevron" size={16} /></a> : <Pill tone="ok">Sent</Pill>}
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+      )}
+    </>
+  )
+}

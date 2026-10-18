@@ -1,52 +1,65 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api, can, type Channel, type Me } from '../api'
-import { Badge, Card, Err, Field, useAction, when } from '../ui'
+import { useState } from 'react'
+import { api, can, type Channel } from '../api'
+import { useStore } from '../store'
+import { dateShort, Empty, Field, Glyph, Icon, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, type Tone } from '../ui'
 
-export function ChannelsScreen({ me }: { me: Me }) {
-  const [channels, setChannels] = useState<Channel[] | null>(null)
-  const [providers, setProviders] = useState<{ key: string; label: string }[]>([])
-  const [f, setF] = useState({ provider: '', name: '', external_id: '', token: '' })
-  const { busy, error, run } = useAction()
-  const load = useCallback(async () => {
-    const [c, p] = await Promise.all([api.channels(), api.providers()])
-    setChannels(c); setProviders(p)
-    setF((cur) => (cur.provider ? cur : { ...cur, provider: p[0]?.key ?? '' }))
-  }, [])
-  useEffect(() => { void run(load) }, [run, load])
-  const label = (k: string) => providers.find((p) => p.key === k)?.label ?? k
+const TONE: Record<Channel['status'], Tone> = { connected: 'ok', error: 'bad', unchecked: 'warn' }
+const LABEL: Record<Channel['status'], string> = { connected: 'Connected', error: 'Needs attention', unchecked: 'Not checked' }
+
+export function ChannelsScreen() {
+  const { me, channels, ready, refresh } = useStore()
+  const providers = useLoad(() => api.providers())
+  const [adding, setAdding] = useState(false)
+  const { busy, run } = useDo()
+  const tz = me.org.timezone
+  const label = (k: string) => providers.data?.find((p) => p.key === k)?.label ?? k
+  const manage = can(me, 'channels.manage')
   return (
     <>
-      <h1>Channels</h1>
-      <Err text={error} />
-      {can(me, 'channels.manage') && (
-        <Card title="Add a channel">
-          <form onSubmit={async (e) => {
-            e.preventDefault()
-            const ok = await run(async () => { await api.addChannel(f); await load(); return true })
-            if (ok) setF({ ...f, name: '', external_id: '', token: '' })
-          }}>
-            <Field label="Kind"><select value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value })}>
-              {providers.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select></Field>
-            <Field label="Name you'll recognize"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
-            <Field label="Page or account ID (from the platform)"><input value={f.external_id} onChange={(e) => setF({ ...f, external_id: e.target.value })} /></Field>
-            <Field label="Access token (kept on the server, never shown again)">
-              <input type="password" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} autoComplete="off" /></Field>
-            <button className="primary" disabled={busy}>Add</button>
-          </form>
-        </Card>
+      <PageHead eyebrow="Channels" title="Where we post">
+        {manage && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add</button>}
+      </PageHead>
+      {!ready ? <Skeleton rows={2} /> : channels.length === 0 ? (
+        <Empty icon="channels" title="No channels yet" action={manage ? <button className="btn primary" onClick={() => setAdding(true)}>Add a channel</button> : undefined}>
+          Connect the church's pages here. Nothing is ever sent to a channel until its login has been checked.
+        </Empty>
+      ) : (
+        <div className="list">
+          {channels.map((c) => (
+            <div className="row" key={c.id} style={{ alignItems: 'flex-start' }}>
+              <Glyph name="channels" tone={TONE[c.status]} />
+              <span className="row-main">
+                <span className="row-title">{c.name}</span>
+                <span className="muted">{label(c.provider)}{c.external_name && ` · ${c.external_name}`}</span>
+                <span className="faint">{c.last_checked_at ? `Checked ${dateShort(c.last_checked_at, tz)}, ${timeOf(c.last_checked_at, tz)}` : 'Never checked'}</span>
+                {c.last_error && <span className="notice bad" style={{ marginTop: 6 }}>{c.last_error}</span>}
+              </span>
+              <span className="stack-s" style={{ alignItems: 'flex-end' }}>
+                <Pill tone={TONE[c.status]}>{LABEL[c.status]}</Pill>
+                {manage && <button className="btn sm quiet" disabled={busy} onClick={() => void run(async () => { await api.checkChannel(c.id); await refresh() }, 'Login checked')}>Check login</button>}
+              </span>
+            </div>
+          ))}
+        </div>
       )}
-      <Card>
-        {channels === null ? <p className="muted">Loading…</p> : channels.length === 0 ? <p className="muted">No channels yet.</p> :
-          channels.map((c) => (
-            <div className="item" key={c.id}>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <h3>{c.name}</h3>
-                <Badge tone={c.status === 'connected' ? 'ok' : c.status === 'error' ? 'warn' : 'muted'}>{c.status}</Badge></div>
-              <div className="muted">{label(c.provider)}{c.external_name && ` · ${c.external_name}`}{c.last_checked_at && ` · checked ${when(c.last_checked_at)}`}</div>
-              {c.last_error && <p className="err">{c.last_error}</p>}
-              {can(me, 'channels.manage') && <button disabled={busy} onClick={() => void run(async () => { await api.checkChannel(c.id); await load() })}>Check login</button>}
-            </div>))}
-      </Card>
+      {adding && <AddSheet providers={providers.data ?? []} onClose={() => setAdding(false)} onAdded={async () => { await refresh(); setAdding(false) }} />}
     </>
+  )
+}
+
+function AddSheet({ providers, onClose, onAdded }: { providers: { key: string; label: string }[]; onClose: () => void; onAdded: () => void }) {
+  const [f, setF] = useState({ provider: providers[0]?.key ?? '', name: '', external_id: '', token: '' })
+  const { busy, run } = useDo()
+  return (
+    <Sheet title="Add a channel" eyebrow="Channels" onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.addChannel(f), 'Channel added. Check its login next.')) onAdded() }}>
+        <Field label="Kind"><select className="select" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value })}>{providers.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select></Field>
+        <Field label="Name you'll recognize"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
+        <Field label="Page or account ID"><input className="input" value={f.external_id} onChange={(e) => setF({ ...f, external_id: e.target.value })} /></Field>
+        <Field label="Access token"><input className="input" type="password" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} autoComplete="off" /></Field>
+        <p className="faint">The token is sealed on the server and never shown again.</p>
+        <button className="btn primary block" disabled={busy}>Add channel</button>
+      </form>
+    </Sheet>
   )
 }
