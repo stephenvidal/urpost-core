@@ -29,6 +29,8 @@ const PATHS = {
   history: 'M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5M12 8v4l3 2',
   spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0',
+  mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
   key: 'M14.5 9.5a4.5 4.5 0 1 0-1.3 3.2L21 20.5V17h-2.5v-2.5H16l-2.8-2.8M8.5 9.5h.01',
 } as const
 export type IconName = keyof typeof PATHS

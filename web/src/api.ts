@@ -113,6 +113,21 @@ export type BrandState = {
   defaults: BrandData; can: { edit: boolean; approve: boolean }
 }
 
+export type AlertKind = 'problem' | 'update'
+export type AlertSettings = {
+  kinds: Record<AlertKind, boolean>
+  telegram: { enabled: boolean; chat_id: string; chat_name: string; has_token: boolean; ready: boolean }
+  email: { enabled: boolean; host: string; port: number; security: 'starttls' | 'ssl' | 'none'; user: string; sender: string; to: string[]; has_password: boolean; ready: boolean }
+}
+/** What a save sends: a token or password of null keeps the saved one, '' removes it. */
+export type AlertSettingsIn = {
+  kinds: Record<AlertKind, boolean>
+  telegram: { enabled: boolean; chat_id: string; chat_name: string; token: string | null }
+  email: { enabled: boolean; host: string; port: number; security: string; user: string; sender: string; to: string[]; password: string | null }
+}
+export type AlertRow = { id: number; kind: AlertKind; title: string; body: string; entry_id: number | null; delivery: Record<string, string>; pending: boolean; created_at: string }
+export type TelegramChat = { id: string; name: string; type: string }
+
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer']
 
 export class ApiError extends Error {
@@ -201,6 +216,11 @@ export const api = {
   saveBrand: (data: BrandData, expected_edits: number) => call<BrandState>('PATCH', '/api/brand/draft', { data, expected_edits }),
   discardBrand: () => call<BrandState>('DELETE', '/api/brand/draft'),
   approveBrand: (rev: number, edits: number) => call<BrandState>('POST', '/api/brand/draft/approve', { rev, edits }),
+  alerts: () => call<AlertRow[]>('GET', '/api/alerts'),
+  alertSettings: () => call<AlertSettings>('GET', '/api/alerts/settings'),
+  saveAlertSettings: (b: AlertSettingsIn) => call<AlertSettings>('PUT', '/api/alerts/settings', b),
+  testAlert: (b: { outlet?: 'telegram' | 'email'; samples?: boolean }) => call<{ results: Record<string, string> }>('POST', '/api/alerts/test', b),
+  telegramChats: (token: string | null) => call<{ chats: TelegramChat[] }>('POST', '/api/alerts/telegram/chats', { token }),
   people: () => call<Person[]>('GET', '/api/people'),
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
     call<Person>('POST', '/api/people', b),

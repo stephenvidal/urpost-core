@@ -352,3 +352,11 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .readout { align-items: baseline; min-height: 52px; }
 .readout > .faint { flex: none; width: 84px; font-size: 13px; }
 .seg button:disabled { opacity: .6; }
+
+/* Numbered setup steps (Alerts › Telegram) */
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 10px; }
+.steps li { counter-increment: step; position: relative; padding-left: 36px; color: var(--ink2); line-height: 1.45; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand); font-weight: 700; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.steps code { font-size: 13px; padding: 1px 5px; border-radius: 6px; background: var(--surface2); }
+.icon-btn[aria-current='page'] { background: var(--surface2); color: var(--ink); }
