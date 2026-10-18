@@ -109,8 +109,8 @@ class Publisher:
             t.join(timeout)
 
     # ---- sending --------------------------------------------------------------------------------
-    def _item(self, scope: Scope, content: ContentItem, rev: Revision) -> tuple[OutItem, str | None]:
-        item = OutItem(title=content.title, text=rev.body)
+    def _item(self, scope: Scope, content: ContentItem, rev: Revision, privacy: str = "public") -> tuple[OutItem, str | None]:
+        item = OutItem(title=content.title, text=rev.body, privacy=privacy)
         media = scope.get(MediaItem, content.media_id) if content.media_id else None
         kind = None
         if media is not None:
@@ -130,7 +130,7 @@ class Publisher:
                 scope = Scope(db, entry.org_id)
                 rev, content = db.get(Revision, entry.revision_id), db.get(ContentItem, entry.content_id)
                 existing = {d.channel_id: d for d in scope.all(Delivery, Delivery.entry_id == entry.id)}
-                item, media = self._item(scope, content, rev)
+                item, media = self._item(scope, content, rev, entry.privacy or "public")
                 for cid in list(entry.destinations or []):
                     d = existing.get(cid)
                     if d and d.status in FINAL:

@@ -17,7 +17,7 @@ class EntryIn(BaseModel):
     rev: int
     scheduled_at: datetime
     destinations: list[int] = Field(default_factory=list)  # channel ids
-    privacy: str = "public"  # live broadcasts only: public | unlisted | private
+    privacy: str = "public"  # who can watch a YouTube video or live broadcast: public | unlisted | private
 
 
 class EntryPatch(BaseModel):
@@ -90,14 +90,14 @@ def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("sche
     dest = _channels(auth, body.destinations)
     bcaster = request.app.state.broadcaster
     live = bcaster.live_media(auth.scope.db, auth.scope.get(ContentItem, body.content_id)) is not None
+    if body.privacy not in ("public", "unlisted", "private"):
+        raise HTTPException(422, "Privacy must be public, unlisted or private")
     if live:
-        if body.privacy not in ("public", "unlisted", "private"):
-            raise HTTPException(422, "Privacy must be public, unlisted or private")
         _live_channels(request, auth, dest)
     e = auth.scope.add(
         CalendarEntry(
             content_id=body.content_id, revision_id=r.id, scheduled_at=_aware(body.scheduled_at),
-            destinations=dest, created_by=auth.user.id,
+            destinations=dest, privacy=body.privacy, created_by=auth.user.id,
         )
     )
     if live:
