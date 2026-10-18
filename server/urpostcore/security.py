@@ -20,7 +20,13 @@ PERMISSIONS: dict[str, set[str]] = {
     "content.approve": {"owner", "admin", "producer", "reviewer"},
     "schedule.edit": {"owner", "admin", "producer"},
     "channels.manage": {"owner", "admin"},
+    "addons.manage": {"owner", "admin"},
+    "jobs.create": {"owner", "admin", "producer"},
 }
+
+# What an add-on token can be given. There is deliberately no approval scope: approving is a person's act,
+# done by cookie sign-in only, and tests fail if a scope with that meaning is ever added.
+ADDON_SCOPES = ("media.read", "media.attach", "drafts.create", "events.read", "jobs.work")
 
 
 def can(role: str, permission: str) -> bool:

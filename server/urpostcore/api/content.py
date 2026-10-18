@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from .. import addons
 from ..deps import Auth, current, require
 from ..models import Approval, ContentItem, MediaItem, Revision
 
@@ -86,6 +87,7 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
     last = max(r.rev for r in auth.scope.all(Revision, Revision.content_id == c.id))
     auth.scope.add(Revision(content_id=c.id, rev=last + 1, body=body.body, data=body.data, author_id=auth.user.id))
     auth.scope.audit("content.edit", str(c.id), rev=last + 1)
+    addons.emit(auth.scope, "revision.created", content_id=c.id, rev=last + 1, by="user")
     return detail(auth, c)
 
 
@@ -96,4 +98,5 @@ def approve(content_id: int, rev: int, auth: Auth = Depends(require("content.app
     if not auth.scope.one(Approval, Approval.revision_id == r.id):
         auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id))
         auth.scope.audit("content.approve", str(content_id), rev=rev)
+        addons.emit(auth.scope, "revision.approved", content_id=content_id, rev=rev)
     return detail(auth, auth.scope.get(ContentItem, content_id))

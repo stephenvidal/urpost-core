@@ -39,6 +39,7 @@ from typing import Any, Callable
 from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from .. import addons
 from ..config import Settings
 from ..crypto import SecretBox
 from ..models import (
@@ -943,6 +944,7 @@ class Broadcaster:
         bc.receipt = {**(bc.receipt or {}), "reason": reason, "ended_at": utcnow().isoformat() + "Z", "destinations": outcomes}
         self._emit(db, bc, "broadcast.status", {"status": "completed", "reason": reason})
         self._record_deliveries(db, bc)
+        addons.emit(Scope(db, bc.org_id), "broadcast.ended", broadcast_id=bc.id, reason=reason)
         db.commit()
         log.info("broadcast %s completed (%s)", bid, reason)
 
