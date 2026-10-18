@@ -183,8 +183,9 @@ def _words(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9']+", text.lower().replace("’", "'")))
 
 
-def check(answer: dict, segments: list[dict]) -> tuple[list[str], str, list[dict], list[str]]:
-    """Keeps only what holds up: titles that fit YouTube, clips inside the recording whose quote was really said."""
+def check(answer: dict, segments: list[dict], opening_s: float = 0, avoid: list[str] | None = None) -> tuple[list[str], str, list[dict], list[str]]:
+    """Keeps only what holds up: titles that fit YouTube, clips inside the message whose quote was really said.
+    Words the brand avoids are flagged for the person reviewing, not silently rewritten."""
     notes: list[str] = []
     titles: list[str] = []
     for t in answer.get("titles") or []:
@@ -206,12 +207,22 @@ def check(answer: dict, segments: list[dict]) -> tuple[list[str], str, list[dict
         if not caption or start < 0 or end > duration + 2 or not CLIP_MIN_S <= end - start <= CLIP_MAX_S:
             notes.append(f"Left out a clip at {clock(max(0.0, start))}: its times don't fit the recording")
             continue
+        if start < opening_s:
+            notes.append(f"Left out a clip at {clock(start)}: it's in the opening, before the message")
+            continue
         said = _words(" ".join(s["text"] for s in segments if s["end"] >= start - 10 and s["start"] <= end + 10))
         if quote and _words(quote) not in said:
             notes.append(f"Left out a clip at {clock(start)}: its quote isn't in the transcript there")
             continue
         clips.append({"start": round(start, 2), "end": round(end, 2), "quote": quote, "caption": caption})
-    return titles, description, clips[:5], notes
+    clips = clips[:5]
+    for w in avoid or []:
+        pat = re.compile(rf"(?<!\w){re.escape(w)}(?!\w)", re.I)
+        where = [name for name, text in [("the description", description), *((f"clip at {clock(c['start'])}", c["caption"]) for c in clips),
+                                         *(("a title", t) for t in titles)] if pat.search(text)]
+        if where:
+            notes.append(f"Uses \"{w}\", a word the brand voice avoids, in {', '.join(dict.fromkeys(where))}")
+    return titles, description, clips, notes
 
 
 def _get_transcript(client: httpx.Client, media_id: int, payload: dict) -> dict:
@@ -233,17 +244,23 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> di
     text = transcript_text(segments)
     if len(text) > MAX_TRANSCRIPT_CHARS:
         raise AIError("This transcript is too long to draft from in one go", retry=False)
+    voice = client.get("/api/addon/brand").raise_for_status().json()
     prompt = (f"Recording: {info['title']}\nLength: {clock(segments[-1]['end'])}\n\n"
               f"Transcript (each line starts with its time):\n{text}")
-    raw = writer.write(SYSTEM.format(org=org_name or "the organization"), prompt)
+    system = SYSTEM.format(org=org_name or "the organization")
+    if voice.get("structure"):
+        system += f"\n\nService structure: {voice['structure']} Clips and the description come from the message only."
+    if voice.get("block"):
+        system += f"\n\n{voice['block']}"
+    raw = writer.write(system, prompt)
     try:
         answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
     except ValueError as e:
         raise AIError("The AI didn't answer in the expected format") from e
-    titles, description, clips, notes = check(answer, segments)
+    titles, description, clips, notes = check(answer, segments, voice.get("opening_s") or 0, voice.get("avoid_words") or [])
 
     made: list[int] = []
-    base = {"recording_id": media_id, "job_id": job["id"], "model": writer.name}
+    base = {"recording_id": media_id, "job_id": job["id"], "model": writer.name, "brand_rev": voice.get("rev")}
     video = client.post("/api/addon/drafts", json={
         "title": titles[0], "body": description, "media_id": media_id,
         "data": {"ai": {**base, "part": "video", "title_options": titles[1:], "notes": notes}},
@@ -255,7 +272,7 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> di
             "data": {"ai": {**base, "part": "clip", "start": c["start"], "end": c["end"], "quote": c["quote"]}},
         }).raise_for_status().json()
         made.append(d["content_id"])
-    return {"content_ids": made, "clips": len(clips), "left_out": len(notes), "model": writer.name}
+    return {"content_ids": made, "clips": len(clips), "notes": len(notes), "model": writer.name, "brand_rev": voice.get("rev")}
 
 
 class _Beat:

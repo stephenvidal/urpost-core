@@ -218,7 +218,7 @@ def test_drafts_from_a_transcript_are_checked_and_never_approved(app, owner):
     system, prompt = ai.calls[0]
     assert "RORE" in system and "[0:30] God is not finished" in prompt and "Recording: Sunday" in prompt
     done = next(j for j in owner.get("/api/jobs").json() if j["id"] == job["id"])
-    assert done["status"] == "succeeded" and done["result"]["clips"] == 2 and done["result"]["left_out"] == 2
+    assert done["status"] == "succeeded" and done["result"]["clips"] == 2 and done["result"]["notes"] == 2
 
     items = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])
     assert len(items) == 3 and all(c["latest_approved_rev"] is None for c in items)

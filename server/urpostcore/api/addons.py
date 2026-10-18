@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import addons, security
+from .. import addons, brand, security
 from ..deps import Auth, get_db, require
 from ..models import AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, now
 from ..scope import Scope
@@ -304,6 +304,20 @@ def addon_settings(request: Request, a: AddonAuth = Depends(addon("jobs.work")))
     row = _settings_of(a.scope, a.token.bundle) if a.token.bundle else None
     return {"org": {"name": org.name if org else "", "timezone": org.timezone if org else "UTC"},
             "settings": request.app.state.box.open(row.sealed) if row else {}}
+
+
+@router.get("/api/addon/brand")
+def addon_brand(a: AddonAuth = Depends(addon("drafts.create"))):
+    """The approved brand voice, as drafts receive it. Without one, only the organization's name."""
+    found = brand.approved(a.scope)
+    org = a.scope.db.get(Organization, a.scope.org_id)
+    data = found[1] if found else brand.BrandData()
+    data.name = data.name or (org.name if org else "")
+    return {"rev": found[0] if found else None,
+            "block": brand.prompt_block(data, ["youtube", "facebook", "instagram"], approved=found is not None),
+            "structure": brand.structure_text(data) if found else "",
+            "opening_s": round(data.service.opening_min * 60) if found else 0,
+            "avoid_words": data.avoid_words if found else []}
 
 
 @router.get("/api/addon/media/{media_id}/file")

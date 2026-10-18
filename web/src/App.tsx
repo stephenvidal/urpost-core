@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, can, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
+import { BrandScreen } from './screens/BrandVoice'
 import { CalendarScreen } from './screens/Calendar'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
@@ -97,7 +98,9 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
   }, [toast, refresh])
 
   const tabs = TABS.filter((t) => !t.perm || can(me, t.perm))
-  const active = tabs.some((t) => t.id === tab) ? tab : 'today'
+  // Brand voice is a page of its own, reached from Add-ons and Content rather than the nav.
+  const active = tabs.some((t) => t.id === tab) || tab === 'brand' ? tab : 'today'
+  const lit = active === 'brand' ? (can(me, 'addons.manage') ? 'addons' : 'content') : active
   useEffect(() => { try { localStorage.setItem('tab', active) } catch { /* optional */ } }, [active])
 
   const needsYou = useMemo(() => {
@@ -133,6 +136,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
           {active === 'channels' && <ChannelsScreen />}
           {active === 'addons' && <AddOnsScreen />}
           {active === 'people' && <PeopleScreen />}
+          {active === 'brand' && <BrandScreen />}
         </div></main>
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">
@@ -141,7 +145,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
             <span className="org"><strong className="clip">{me.org.name}</strong><span>urPost</span></span>
           </div>
           {tabs.map((t) => (
-            <button key={t.id} aria-current={active === t.id ? 'page' : undefined} onClick={() => store.go(t.id)}>
+            <button key={t.id} aria-current={lit === t.id ? 'page' : undefined} onClick={() => store.go(t.id)}>
               <Icon name={t.icon} size={22} />
               <span>{t.label}</span>
               {t.id === 'today' && needsYou > 0 && <span className="badge-dot num" aria-label={`${needsYou} need you`}>{needsYou}</span>}

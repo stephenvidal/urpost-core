@@ -91,8 +91,27 @@ export type Job = { id: number; kind: string; subject: Record<string, unknown>; 
 export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean }
 export type Bundled = { slug: string; name: string; blurb: string; kinds: string[]; scopes: string[]; installed: boolean; on: boolean; token_id: number | null; last_used_at: string | null; settings: AISettings | null }
 /** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */
-export type AIDraft = { part: 'video' | 'clip'; recording_id: number; job_id: number; model: string; title_options?: string[]; notes?: string[]; start?: number; end?: number; quote?: string }
+export type AIDraft = { part: 'video' | 'clip'; recording_id: number; job_id: number; model: string; title_options?: string[]; notes?: string[]; brand_rev?: number | null; start?: number; end?: number; quote?: string }
 export const aiOf = (r: Revision | undefined): AIDraft | null => (r?.data && typeof r.data.ai === 'object' && r.data.ai ? (r.data.ai as AIDraft) : null)
+
+export type BrandSpeaker = { name: string; title: string; refer_as: string; usual: boolean }
+export type BrandPlatform = 'facebook' | 'instagram' | 'youtube'
+export type BrandData = {
+  name: string; also_known_as: string[]; tagline: string; mission: string; pillars: string[]; audience: string
+  speakers: BrandSpeaker[]; voice: string[]; do: string[]; dont: string[]; phrases: string[]; avoid_words: string[]
+  language: string; scripture_rule: string; greeting: string; sign_off: string; emoji: 'none' | 'sparing' | 'free'
+  hashtags: { policy: 'none' | 'few' | 'always'; tags: string[] }; platforms: Record<BrandPlatform, string>
+  examples: { platform: string; text: string }[]; service: { opening_min: number; closing: string }
+  misheard: { heard: string; correct: string }[]
+}
+export type BrandVersion = {
+  rev: number; status: 'draft' | 'approved' | 'superseded'; edits: number; based_on_rev: number | null; data: BrandData
+  created_by: string | null; approved_by: string | null; approved_at: string | null; updated_at: string
+}
+export type BrandState = {
+  approved: BrandVersion | null; draft: BrandVersion | null; history: BrandVersion[]; preview: string
+  defaults: BrandData; can: { edit: boolean; approve: boolean }
+}
 
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer']
 
@@ -177,6 +196,11 @@ export const api = {
   jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
   createJob: (kind: string, subject: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject }),
   jobs: () => call<Job[]>('GET', '/api/jobs'),
+  brand: () => call<BrandState>('GET', '/api/brand'),
+  startBrand: () => call<BrandState>('POST', '/api/brand/draft'),
+  saveBrand: (data: BrandData, expected_edits: number) => call<BrandState>('PATCH', '/api/brand/draft', { data, expected_edits }),
+  discardBrand: () => call<BrandState>('DELETE', '/api/brand/draft'),
+  approveBrand: (rev: number, edits: number) => call<BrandState>('POST', '/api/brand/draft/approve', { rev, edits }),
   people: () => call<Person[]>('GET', '/api/people'),
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
     call<Person>('POST', '/api/people', b),

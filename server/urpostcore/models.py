@@ -316,8 +316,28 @@ class AddonSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ProfileVersion(Base):
+    """A versioned profile a person approves (the brand voice). An approved version never changes; editing
+    starts a draft that copies it, and approval names the exact draft seen (its rev and number of saves)."""
+
+    __tablename__ = "profile_versions"
+    __table_args__ = (UniqueConstraint("org_id", "scope", "rev"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    scope: Mapped[str] = mapped_column(String(40))  # brand
+    rev: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | approved | superseded | discarded
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    edits: Mapped[int] = mapped_column(Integer, default=0)
+    based_on_rev: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    approved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 # Tables that hold one organization's data. scope.py and the tests rely on this list.
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
-    BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting,
+    BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
 )
