@@ -35,13 +35,34 @@ export type Media = {
   sha256: string
   created_at: string
 }
+export type Delivery = {
+  channel_id: number
+  status: 'sending' | 'sent' | 'failed' | 'skipped' | 'unknown'
+  url: string | null
+  error: string | null
+  attempts: number
+  sent_at: string | null
+}
 export type Entry = {
   id: number
   content_id: number
   rev: number | null
   scheduled_at: string
-  destinations: string[]
-  status: 'scheduled' | 'held' | 'done' | 'cancelled'
+  destinations: number[]
+  status: 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'held' | 'cancelled'
+  note: string | null
+  deliveries: Delivery[]
+}
+export type Channel = {
+  id: number
+  provider: string
+  name: string
+  external_id: string
+  external_name: string
+  status: 'unchecked' | 'connected' | 'error'
+  last_error: string | null
+  last_checked_at: string | null
+  has_login: boolean
 }
 export type Person = { user_id: number; email: string; name: string; role: string }
 
@@ -96,8 +117,16 @@ export const api = {
   },
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
-  schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: string[] }) =>
+  schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[] }) =>
     call<Entry>('POST', '/api/calendar', b),
+  retryEntry: (id: number) => call('POST', `/api/calendar/${id}/retry`),
+  resolve: (id: number, channel: number, decision: 'sent' | 'resend') =>
+    call<Entry>('POST', `/api/calendar/${id}/deliveries/${channel}/resolve`, { decision }),
+  channels: () => call<Channel[]>('GET', '/api/channels'),
+  providers: () => call<{ key: string; label: string }[]>('GET', '/api/channels/providers'),
+  addChannel: (b: { provider: string; name: string; external_id: string; token: string }) =>
+    call<Channel>('POST', '/api/channels', b),
+  checkChannel: (id: number) => call<Channel>('POST', `/api/channels/${id}/check`),
   changeEntry: (id: number, b: Record<string, unknown>) => call<Entry>('PATCH', `/api/calendar/${id}`, b),
   people: () => call<Person[]>('GET', '/api/people'),
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>

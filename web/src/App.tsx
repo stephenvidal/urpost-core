@@ -5,12 +5,14 @@ import { ContentScreen } from './screens/Content'
 import { LibraryScreen } from './screens/Library'
 import { CalendarScreen } from './screens/Calendar'
 import { PeopleScreen } from './screens/People'
+import { ChannelsScreen } from './screens/Channels'
 
-type Tab = 'content' | 'calendar' | 'library' | 'people'
+type Tab = 'content' | 'calendar' | 'library' | 'channels' | 'people'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'content', label: 'Content' },
   { id: 'calendar', label: 'Calendar' },
   { id: 'library', label: 'Library' },
+  { id: 'channels', label: 'Channels' },
   { id: 'people', label: 'People' },
 ]
 
@@ -49,7 +51,7 @@ export function App() {
   if (me === undefined) return <p className="center muted">Loading…</p>
   if (me === null) return <Auth onDone={load} needsSetup={needsSetup} setNeedsSetup={setNeedsSetup} />
 
-  const tabs = TABS.filter((t) => t.id !== 'people' || can(me, 'people.manage'))
+  const tabs = TABS.filter((t) => (t.id !== 'people' || can(me, 'people.manage')) && (t.id !== 'channels' || can(me, 'channels.manage')))
   const active = tabs.some((t) => t.id === tab) ? tab : 'content'
   return (
     <>
@@ -64,6 +66,7 @@ export function App() {
         {active === 'content' && <ContentScreen me={me} />}
         {active === 'calendar' && <CalendarScreen me={me} />}
         {active === 'library' && <LibraryScreen me={me} />}
+        {active === 'channels' && <ChannelsScreen me={me} />}
         {active === 'people' && <PeopleScreen me={me} />}
       </main>
       <nav className="tabs" aria-label="Sections">

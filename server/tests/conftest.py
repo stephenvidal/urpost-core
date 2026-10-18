@@ -12,7 +12,7 @@ PASSWORD = "correct horse battery"
 
 @pytest.fixture
 def app(tmp_path):
-    return create_app(Settings(_env_file=None, data_dir=tmp_path), engine=make_memory_engine())
+    return create_app(Settings(_env_file=None, data_dir=tmp_path, publisher=False), engine=make_memory_engine())
 
 
 @pytest.fixture

@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     secure_cookies: bool = False
     session_days: int = 30
+    secret_key: str | None = None  # else <data_dir>/secret.key is made on first run
+    publisher: bool = True  # the background clock that sends what is due; tests turn it off
+    publish_tick_s: float = 15
+    late_hold_s: int = 2 * 3600  # an entry that missed its time by more than this is held, not sent
     # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
     web_dir: Path | None = None
 
@@ -21,6 +25,10 @@ class Settings(BaseSettings):
     @property
     def db_path(self) -> Path:
         return self.data_dir / "core.db"
+
+    @property
+    def key_file(self) -> Path:
+        return self.data_dir / "secret.key"
 
     @property
     def media_dir(self) -> Path:

@@ -11,7 +11,7 @@ def web_app(tmp_path):
     (dist / "index.html").write_text("<html>app</html>")
     (dist / "assets" / "a.js").write_text("x")
     (tmp_path / "secret.txt").write_text("nope")
-    return TestClient(create_app(Settings(_env_file=None, data_dir=tmp_path / "d", web_dir=dist), engine=make_memory_engine()))
+    return TestClient(create_app(Settings(_env_file=None, data_dir=tmp_path / "d", web_dir=dist, publisher=False), engine=make_memory_engine()))
 
 
 def test_serves_app_assets_and_falls_back_to_index(tmp_path):

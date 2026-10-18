@@ -13,6 +13,9 @@ Python 3.11+, FastAPI, SQLAlchemy 2, SQLite WAL, uv. Web: React 19 + Vite + Type
 5. Posts never double-send; a post late by more than 2 h is held; an unknown state after restart waits for a person. When an outside outcome is unclear, ask the platform, never retry blind.
 6. Organization data is reached only through `scope.Scope`. Routes in `api/` never query an org-owned model directly; `tests/test_scope.py` enforces it. New org-owned tables go in `models.ORG_OWNED`.
 
+## Publishing (built)
+`publisher.py` sends due calendar entries to channels (`platforms/`: Facebook Page text and photo, and a Test provider that records). Same contracts as the hub: conditional-UPDATE claim, one Delivery receipt per channel, hold if over 2 h late, unknown after a restart until a person decides, only the approved revision's text. A channel must have had its login checked (`connected`) before anything is sent to it. Not built yet: YouTube and Instagram posts, live broadcasts (port `broadcast/` from urpost-hub with its tests), OAuth connect flows (tokens are pasted for now).
+
 ## Working agreements
 - Show something visible early; every screen works at phone width.
 - Be straight about what is verified and what is not.

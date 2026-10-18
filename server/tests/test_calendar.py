@@ -14,7 +14,8 @@ def test_only_approved_revisions_can_be_scheduled(owner):
     r = owner.post("/api/calendar", json={"content_id": c["id"], "rev": 1, "scheduled_at": WHEN})
     assert r.status_code == 409
     owner.post(f"/api/content/{c['id']}/revisions/1/approve")
-    r = owner.post("/api/calendar", json={"content_id": c["id"], "rev": 1, "scheduled_at": WHEN, "destinations": ["youtube"]})
+    ch = owner.post("/api/channels", json={"provider": "test", "name": "Test"}).json()
+    r = owner.post("/api/calendar", json={"content_id": c["id"], "rev": 1, "scheduled_at": WHEN, "destinations": [ch["id"]]})
     assert r.status_code == 201
     assert r.json()["scheduled_at"] == "2026-10-25T23:30:00+00:00"
 
@@ -46,3 +47,9 @@ def test_viewers_see_the_calendar_but_cannot_change_it(owner, app):
     viewer = signed_in(app, "v@example.org")
     assert len(viewer.get("/api/calendar").json()) == 1
     assert viewer.post("/api/calendar", json={"content_id": cid, "rev": 1, "scheduled_at": WHEN}).status_code == 403
+
+
+def test_destinations_must_be_this_organizations_channels(owner):
+    cid = approved(owner)
+    r = owner.post("/api/calendar", json={"content_id": cid, "rev": 1, "scheduled_at": WHEN, "destinations": [999]})
+    assert r.status_code == 422
