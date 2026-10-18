@@ -76,6 +76,11 @@ export type Channel = {
   last_checked_at: string | null
   has_login: boolean
 }
+export type ConnectApps = {
+  google: { configured: boolean; client_id: string | null }
+  facebook: { configured: boolean; app_id: string | null }
+  redirect_uris: { google: string; facebook: string }
+}
 export type Provider = { key: string; label: string; posts: boolean; live: boolean; fields: string[] }
 export type Person = { user_id: number; email: string; name: string; role: string }
 
@@ -140,6 +145,12 @@ export const api = {
   addChannel: (b: { provider: string; name: string; external_id: string; token?: string; secrets?: Record<string, string> }) =>
     call<Channel>('POST', '/api/channels', b),
   checkChannel: (id: number) => call<Channel>('POST', `/api/channels/${id}/check`),
+  connectApps: () => call<ConnectApps>('GET', '/api/connect/apps'),
+  setGoogleApp: (b: { client_id: string; client_secret: string }) => call('PUT', '/api/connect/apps/google', b),
+  setFacebookApp: (b: { app_id: string; app_secret: string }) => call('PUT', '/api/connect/apps/facebook', b),
+  startConnect: (p: 'youtube' | 'facebook') => call<{ url: string }>('POST', `/api/connect/${p}/start`),
+  pendingPages: (nonce: string) => call<{ pages: { id: string; name: string }[] }>('GET', `/api/connect/facebook/pending/${nonce}`),
+  pickPage: (pending: string, page_id: string) => call<Channel>('POST', '/api/connect/facebook/pick', { pending, page_id }),
   broadcast: (entryId: number) => call<Broadcast>('GET', `/api/broadcasts/${entryId}`),
   runChecks: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/checks`),
   stopBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/stop`),

@@ -11,6 +11,7 @@ What the live runs taught:
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -19,6 +20,13 @@ from .providers import Provider
 
 VERSION = "v26.0"
 GRAPH = f"https://graph.facebook.com/{VERSION}"
+DIALOG = f"https://www.facebook.com/{VERSION}/dialog/oauth"
+SCOPES = "pages_show_list,pages_read_engagement,pages_manage_posts,publish_video,instagram_basic,instagram_content_publish"
+
+
+def auth_url(app_id: str, redirect_uri: str, state: str) -> str:
+    return DIALOG + "?" + urlencode({"client_id": app_id, "redirect_uri": redirect_uri, "state": state, "scope": SCOPES,
+                                     "response_type": "code"})
 
 
 def _send(method: str, url: str, **kw: Any) -> httpx.Response:
@@ -44,6 +52,14 @@ def _post(path: str, data: dict[str, Any], method: str = "POST") -> dict[str, An
     if r.status_code >= 400:
         raise ProviderError(f"Facebook: {http.describe_error(r)}", retryable=r.status_code >= 500)
     return r.json() if r.content else {}
+
+
+def exchange_code(app_id: str, app_secret: str, code: str, redirect_uri: str) -> str:
+    """Code, then a short-lived user token, then a long-lived one (whose page tokens don't expire)."""
+    short = _get("oauth/access_token", {"client_id": app_id, "client_secret": app_secret, "redirect_uri": redirect_uri, "code": code})
+    long = _get("oauth/access_token", {"grant_type": "fb_exchange_token", "client_id": app_id, "client_secret": app_secret,
+                                       "fb_exchange_token": short["access_token"]})
+    return long["access_token"]
 
 
 def pages(user_token: str) -> list[dict[str, Any]]:
