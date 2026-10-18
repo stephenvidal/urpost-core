@@ -52,9 +52,13 @@ jobs:
           npm run build
 
   # The production image must build, and its own health check must pass, before a commit can be deployed.
+  # On main it is pushed to GHCR tagged with the commit; the VPS pulls that exact image (nothing is built there).
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -71,6 +75,15 @@ jobs:
           docker inspect -f '{{.State.Health.Status}}' core | grep -qx healthy || { docker logs core; exit 1; }
           curl -fsS http://127.0.0.1:8291/api/setup/status
           docker exec core python -m urpostcore.healthcheck quiet
+      - name: Push to GHCR (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/urpost-core"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag urpost-core:ci "$repo:$GITHUB_SHA"
+          docker push "$repo:$GITHUB_SHA"
 
   # Both checks passed on main: move `deploy` to this commit. The VPS timer (deploy/vps/autodeploy.sh)
   # deploys whatever `deploy` points at, when no broadcast is near.
