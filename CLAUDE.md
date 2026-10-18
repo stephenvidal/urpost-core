@@ -3,7 +3,7 @@
 The lean base of urPost (see README.md and docs/BLUEPRINT.md). Owner: Stephen Vidal. Production runs on `stephenvidal/urpost-hub`; this repo never touches it. Cutover only after a clean live church service on core.
 
 ## Stack
-Python 3.11+, FastAPI, SQLAlchemy 2, SQLite WAL, uv. Tests: `cd server && uv sync && uv run pytest -q tests`.
+Python 3.11+, FastAPI, SQLAlchemy 2, SQLite WAL, uv. Web: React 19 + Vite + TypeScript in `web/`, built into `web/dist` and served by the server. Tests: `cd server && uv sync && uv run pytest -q tests`. Web check: `cd web && npm ci && npm run build`.
 
 ## Rules that never bend
 1. Approvals bind to a revision. A revision is never edited; an edit writes the next one, which needs approval again. Add-ons and AI write drafts only and never approve.

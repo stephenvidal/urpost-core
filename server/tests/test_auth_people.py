@@ -41,3 +41,9 @@ def test_admin_cannot_make_owners(owner, app):
     admin = signed_in(app, "admin@example.org")
     r = admin.post("/api/people", json={"email": "o2@example.org", "password": PASSWORD, "role": "owner"})
     assert r.status_code == 403
+
+
+def test_setup_status_flips_after_setup(client):
+    assert client.get("/api/setup/status").json() == {"needs_setup": True}
+    client.post("/api/setup", json={"org_name": "R", "slug": "rore", "email": "a@example.org", "password": PASSWORD})
+    assert client.get("/api/setup/status").json() == {"needs_setup": False}
