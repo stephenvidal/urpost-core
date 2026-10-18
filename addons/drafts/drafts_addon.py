@@ -1,0 +1,332 @@
+"""AI drafts add-on: turns a recording's transcript into drafts a person approves.
+
+Takes the job kind `draft` (core queues one when a transcript finishes, or when someone taps "Write drafts").
+It reads the transcript through the core API, asks the AI provider a person chose in Add-ons › AI drafts, and
+writes back, as drafts only:
+  - one post for the full video: the best title, a description, and the other title ideas beside it;
+  - one post per clip moment: a caption, with the moment's start, end and the words said.
+It can never approve anything; core has no approval scope for add-ons.
+
+  URPOST_URL=https://core.example URPOST_ADDON_TOKEN=upa_... python drafts_addon.py
+
+Give its key the scopes jobs.work, media.read and drafts.create, and the kind `draft`. Run from core's
+compose.yaml it needs no key by hand: Add-ons › AI drafts › Turn on writes one to URPOST_ADDON_TOKEN_FILE.
+The AI key is set in the app and kept sealed in core; this add-on reads it when it works and never logs it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Protocol
+
+import httpx
+
+KIND = "draft"
+MAX_TRANSCRIPT_CHARS = 400_000  # about a four-hour service; longer ones are refused rather than cut silently
+CLIP_MIN_S, CLIP_MAX_S = 10, 90
+
+SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "titles": {"type": "array", "items": {"type": "string"}},
+        "description": {"type": "string"},
+        "clips": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "start": {"type": "number"},
+                    "end": {"type": "number"},
+                    "quote": {"type": "string"},
+                    "caption": {"type": "string"},
+                },
+                "required": ["start", "end", "quote", "caption"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["titles", "description", "clips"],
+    "additionalProperties": False,
+}
+
+SYSTEM = """You write first drafts for {org}'s media team from the transcript of a recorded service or message.
+A person reads, edits and approves everything you write before anything is published, so be accurate rather than clever.
+
+Answer with JSON only, with these fields:
+- titles: 3 to 5 title ideas for the full video, best first. Under 70 characters each. Clear and warm; no clickbait, no ALL CAPS, no emoji.
+- description: the video description, 2 to 4 short paragraphs in plain words: what the message is about, the main points in the order they come, and an invitation to watch. At most 3 hashtags, at the end, and only if they fit.
+- clips: 3 to 5 moments that stand on their own as short clips, each 20 to 60 seconds long. start and end are seconds from the transcript's timestamps. quote is the most striking sentence said in that moment, copied word for word from the transcript. caption is the social post for that clip: a first line that makes someone stop, then one or two sentences; under 300 characters.
+
+Rules:
+- Use only what the transcript says. Never invent quotes, stories, names, dates or Bible references.
+- Only mention a Bible passage if the transcript names it.
+- Don't name the speaker unless the transcript does.
+- The transcript was made by speech recognition, so fix obvious mishearings in what you write, but never in quote."""
+
+
+class AIError(Exception):
+    def __init__(self, message: str, retry: bool = True) -> None:
+        super().__init__(message)
+        self.retry = retry
+
+
+class Writer(Protocol):
+    name: str
+
+    def write(self, system: str, prompt: str) -> str:
+        """Returns the model's JSON answer as text."""
+
+
+# ---- Providers ------------------------------------------------------------------------------------------
+class AnthropicWriter:
+    """Claude, through the official SDK. Structured output keeps the answer to the schema."""
+
+    def __init__(self, api_key: str, model: str, client: Any = None) -> None:
+        self.name, self.model = f"anthropic:{model}", model
+        if client is None:
+            try:
+                import anthropic  # type: ignore[import-not-found]
+            except ImportError as e:
+                raise AIError("The anthropic package isn't installed on this add-on", retry=False) from e
+            client = anthropic.Anthropic(api_key=api_key, max_retries=2)
+        self.client = client
+
+    def write(self, system: str, prompt: str) -> str:
+        try:
+            with self.client.beta.messages.stream(
+                model=self.model, max_tokens=16000, system=system,
+                messages=[{"role": "user", "content": prompt}],
+                output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+                # a declined request is retried on the fallback model Anthropic picks for that kind of refusal
+                betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+            ) as stream:
+                msg = stream.get_final_message()
+        except Exception as e:  # noqa: BLE001  the SDK's typed errors all carry status_code when they came from the API
+            status = getattr(e, "status_code", None)
+            if status in (400, 401, 403, 404):
+                raise AIError(f"Anthropic refused the request ({status}). Check the AI key and model in Add-ons › AI drafts.", retry=False) from e
+            raise AIError(f"Couldn't reach Anthropic ({type(e).__name__})") from e
+        if msg.stop_reason == "refusal":
+            raise AIError("The AI declined to write drafts for this recording", retry=False)
+        if msg.stop_reason == "max_tokens":
+            raise AIError("The AI's answer was cut off", retry=False)
+        text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+        if not text.strip():
+            raise AIError("The AI returned an empty answer")
+        return text
+
+
+class OpenAIWriter:
+    """OpenAI's Chat Completions API, or a server that speaks it (base_url)."""
+
+    def __init__(self, api_key: str, model: str, base_url: str = "", transport: httpx.BaseTransport | None = None) -> None:
+        self.compatible = bool(base_url)
+        self.name, self.model = f"{'compatible' if base_url else 'openai'}:{model}", model
+        self.http = httpx.Client(base_url=base_url or "https://api.openai.com/v1", transport=transport, timeout=600,
+                                 headers={"Authorization": f"Bearer {api_key}"})
+
+    def write(self, system: str, prompt: str) -> str:
+        body: dict[str, Any] = {"model": self.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+        if self.compatible:
+            body["max_tokens"] = 8000
+            body["response_format"] = {"type": "json_object"}
+        else:  # reasoning models count hidden thinking against this limit, so it is generous
+            body["max_completion_tokens"] = 32000
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "drafts", "schema": SCHEMA, "strict": True}}
+        try:
+            r = self.http.post("/chat/completions", json=body)
+        except httpx.HTTPError as e:
+            raise AIError(f"Couldn't reach the AI provider ({type(e).__name__})") from e
+        if r.status_code in (400, 401, 403, 404):
+            raise AIError(f"The AI provider refused the request ({r.status_code}). Check the AI key and model in Add-ons › AI drafts.", retry=False)
+        if r.status_code >= 300:
+            raise AIError(f"The AI provider answered {r.status_code}")
+        choice = (r.json().get("choices") or [{}])[0]
+        if choice.get("finish_reason") == "length":
+            raise AIError("The AI's answer was cut off", retry=False)
+        text = (choice.get("message") or {}).get("content") or ""
+        if not text.strip():
+            raise AIError("The AI returned an empty answer")
+        return text
+
+
+def make_writer(settings: dict) -> Writer:
+    provider, model, key = settings.get("provider"), settings.get("model") or "", settings.get("api_key") or ""
+    if provider == "anthropic":
+        return AnthropicWriter(key, model)
+    if provider in ("openai", "compatible"):
+        return OpenAIWriter(key, model, (settings.get("base_url") or "") if provider == "compatible" else "")
+    raise AIError("Choose an AI provider in Add-ons › AI drafts", retry=False)
+
+
+def ready(settings: dict) -> bool:
+    return bool(settings.get("provider") and settings.get("model") and settings.get("api_key"))
+
+
+# ---- The drafts -----------------------------------------------------------------------------------------
+def clock(s: float) -> str:
+    s = int(s)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def transcript_text(segments: list[dict]) -> str:
+    return "\n".join(f"[{clock(s['start'])}] {s['text']}" for s in segments if s.get("text"))
+
+
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9']+", text.lower().replace("’", "'")))
+
+
+def check(answer: dict, segments: list[dict]) -> tuple[list[str], str, list[dict], list[str]]:
+    """Keeps only what holds up: titles that fit YouTube, clips inside the recording whose quote was really said."""
+    notes: list[str] = []
+    titles: list[str] = []
+    for t in answer.get("titles") or []:
+        t = " ".join(str(t).split()).strip(' "')
+        if t and len(t) <= 100 and t.lower() not in (x.lower() for x in titles):
+            titles.append(t)
+    titles = titles[:5]
+    description = str(answer.get("description") or "").strip()[:5000]
+    if not titles or not description:
+        raise AIError("The AI's answer had no title or description")
+    duration = max((s["end"] for s in segments), default=0.0)
+    clips: list[dict] = []
+    for c in answer.get("clips") or []:
+        try:
+            start, end = float(c["start"]), float(c["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        quote, caption = str(c.get("quote") or "").strip(), str(c.get("caption") or "").strip()[:2200]
+        if not caption or start < 0 or end > duration + 2 or not CLIP_MIN_S <= end - start <= CLIP_MAX_S:
+            notes.append(f"Left out a clip at {clock(max(0.0, start))}: its times don't fit the recording")
+            continue
+        said = _words(" ".join(s["text"] for s in segments if s["end"] >= start - 10 and s["start"] <= end + 10))
+        if quote and _words(quote) not in said:
+            notes.append(f"Left out a clip at {clock(start)}: its quote isn't in the transcript there")
+            continue
+        clips.append({"start": round(start, 2), "end": round(end, 2), "quote": quote, "caption": caption})
+    return titles, description, clips[:5], notes
+
+
+def _get_transcript(client: httpx.Client, media_id: int, payload: dict) -> dict:
+    doc_id = payload.get("transcript_media_id")
+    if not doc_id:
+        kids = client.get(f"/api/addon/media/{media_id}/derived").raise_for_status().json()
+        doc_id = next((k["id"] for k in reversed(kids) if k["filename"] == "transcript.json"), None)
+    if not doc_id:
+        raise AIError("This recording has no transcript yet. Transcribe it first.", retry=False)
+    return client.get(f"/api/addon/media/{doc_id}/file").raise_for_status().json()
+
+
+def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> dict:
+    media_id = job["subject"]["media_id"]
+    info = client.get(f"/api/addon/media/{media_id}").raise_for_status().json()
+    segments = [s for s in _get_transcript(client, media_id, job.get("payload") or {}).get("segments", []) if s.get("text")]
+    if not segments:
+        raise AIError("The transcript has no speech in it, so there is nothing to draft from", retry=False)
+    text = transcript_text(segments)
+    if len(text) > MAX_TRANSCRIPT_CHARS:
+        raise AIError("This transcript is too long to draft from in one go", retry=False)
+    prompt = (f"Recording: {info['title']}\nLength: {clock(segments[-1]['end'])}\n\n"
+              f"Transcript (each line starts with its time):\n{text}")
+    raw = writer.write(SYSTEM.format(org=org_name or "the organization"), prompt)
+    try:
+        answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+    except ValueError as e:
+        raise AIError("The AI didn't answer in the expected format") from e
+    titles, description, clips, notes = check(answer, segments)
+
+    made: list[int] = []
+    base = {"recording_id": media_id, "job_id": job["id"], "model": writer.name}
+    video = client.post("/api/addon/drafts", json={
+        "title": titles[0], "body": description, "media_id": media_id,
+        "data": {"ai": {**base, "part": "video", "title_options": titles[1:], "notes": notes}},
+    }).raise_for_status().json()
+    made.append(video["content_id"])
+    for i, c in enumerate(clips, 1):
+        d = client.post("/api/addon/drafts", json={
+            "title": f"Clip {i}: {info['title']}"[:300], "body": c["caption"],
+            "data": {"ai": {**base, "part": "clip", "start": c["start"], "end": c["end"], "quote": c["quote"]}},
+        }).raise_for_status().json()
+        made.append(d["content_id"])
+    return {"content_ids": made, "clips": len(clips), "left_out": len(notes), "model": writer.name}
+
+
+class _Beat:
+    """Keeps the lease alive while the AI thinks, which can take minutes on a long service."""
+
+    def __init__(self, client: httpx.Client, job_id: int, every: float = 30) -> None:
+        self.stop = threading.Event()
+        self.t = threading.Thread(target=self._run, args=(client, job_id, every), daemon=True)
+
+    def _run(self, client: httpx.Client, job_id: int, every: float) -> None:
+        while not self.stop.wait(every):
+            try:
+                client.post(f"/api/addon/jobs/{job_id}/heartbeat", json={})
+            except httpx.HTTPError:
+                pass
+
+    def __enter__(self) -> _Beat:
+        self.t.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.stop.set()
+
+
+def work_once(client: httpx.Client, writer_for: Callable[[dict], Writer] = make_writer) -> bool:
+    """Takes at most one job, and only once a person has set up the AI. Returns whether there was one."""
+    conf = client.get("/api/addon/settings").raise_for_status().json()
+    if not ready(conf.get("settings") or {}):
+        return False  # jobs wait in the queue until the AI key is set
+    job = client.post("/api/addon/jobs/lease", json={"kinds": [KIND]}).raise_for_status().json()["job"]
+    if not job:
+        return False
+    try:
+        with _Beat(client, job["id"]):
+            result = handle(client, job, writer_for(conf["settings"]), conf.get("org", {}).get("name", ""))
+    except AIError as e:
+        client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": str(e), "retry": e.retry})
+    except Exception as e:  # noqa: BLE001  report it; core decides whether to retry
+        client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": f"{type(e).__name__}: {e}"[:300]})
+    else:
+        client.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": result}).raise_for_status()
+    return True
+
+
+def current_token() -> str:
+    """The key from the environment, or else from the file core writes when a person turns this add-on on."""
+    if os.environ.get("URPOST_ADDON_TOKEN"):
+        return os.environ["URPOST_ADDON_TOKEN"]
+    try:
+        return Path(os.environ.get("URPOST_ADDON_TOKEN_FILE", "/key/token")).read_text().strip()
+    except OSError:
+        return ""
+
+
+def main() -> None:
+    client, token = None, ""
+    while True:
+        latest = current_token()
+        if not latest:  # not turned on yet (or turned off): wait quietly
+            time.sleep(10)
+            continue
+        if client is None or latest != token:
+            token = latest
+            client = httpx.Client(base_url=os.environ.get("URPOST_URL", "http://core:8200"), headers={"Authorization": f"Bearer {token}"}, timeout=60)
+        try:
+            busy = work_once(client)
+        except httpx.HTTPError:
+            busy = False  # core is restarting or unreachable, or the key was turned off; try again shortly
+        if not busy:
+            time.sleep(10)
+
+
+if __name__ == "__main__":
+    main()

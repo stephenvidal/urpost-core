@@ -261,6 +261,8 @@ class AddonToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     scopes: Mapped[list] = mapped_column(JSON, default=list)
     kinds: Mapped[list] = mapped_column(JSON, default=list)  # job kinds this add-on takes
+    # Set for an add-on that ships with this server (addons.BUNDLED): its key is handed over through a file, not pasted.
+    bundle: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -301,8 +303,21 @@ class Event(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class AddonSetting(Base):
+    """What a person set for an included add-on (the AI provider and its key). Sealed; only that add-on reads it back."""
+
+    __tablename__ = "addon_settings"
+    __table_args__ = (UniqueConstraint("org_id", "bundle"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    bundle: Mapped[str] = mapped_column(String(40))
+    sealed: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 # Tables that hold one organization's data. scope.py and the tests rely on this list.
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
-    BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event,
+    BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting,
 )

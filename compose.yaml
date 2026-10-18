@@ -17,8 +17,12 @@ services:
       URPOST_PORT: "8200"
       URPOST_WEB_DIR: /app/web/dist
       URPOST_DISK_RESERVE_MB: "4096"
+      URPOST_ADDON_KEYS_DIR: /addon-keys
     volumes:
       - urpost-data:/data
+      # Core writes each included add-on's key into that add-on's own volume when a person turns it on.
+      - transcripts-key:/addon-keys/transcripts
+      - drafts-key:/addon-keys/ai-drafts
     healthcheck:
       test: ["CMD", "python", "-m", "urpostcore.healthcheck", "serve"]
       interval: 15s
@@ -31,5 +35,49 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Included add-ons. Each is its own container that talks to core over HTTP only and never sees core's data.
+  # They idle until turned on in Add-ons, and run at low CPU priority so a live push is never starved.
+  transcripts:
+    image: ${URPOST_IMAGE:-urpost-core:dev}-transcripts
+    build: addons/transcripts
+    restart: unless-stopped
+    init: true
+    cpu_shares: 128
+    mem_limit: 1600m
+    environment:
+      URPOST_URL: http://core:8200
+      URPOST_ADDON_TOKEN_FILE: /key/token
+      URPOST_WHISPER_MODEL: small
+      URPOST_WHISPER_THREADS: "1"
+    volumes:
+      - transcripts-key:/key:ro
+      - whisper-models:/root/.cache
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  drafts:
+    image: ${URPOST_IMAGE:-urpost-core:dev}-drafts
+    build: addons/drafts
+    restart: unless-stopped
+    init: true
+    cpu_shares: 128
+    mem_limit: 256m
+    environment:
+      URPOST_URL: http://core:8200
+      URPOST_ADDON_TOKEN_FILE: /key/token
+    volumes:
+      - drafts-key:/key:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   urpost-data: {}
+  transcripts-key: {}
+  drafts-key: {}
+  whisper-models: {}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { api, type AddonToken, type Job } from '../api'
+import { api, type AddonToken, type Bundled, type Job } from '../api'
 import { useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
+import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type IconName, type Tone } from '../ui'
 
 /** What each permission lets an add-on do, in plain words. There is deliberately no "approve". */
 const SCOPES: { key: string; label: string; hint: string }[] = [
@@ -12,17 +12,28 @@ const SCOPES: { key: string; label: string; hint: string }[] = [
   { key: 'events.read', label: 'Follow what happens', hint: 'See new recordings, approvals and finished broadcasts.' },
 ]
 const JOB_TONE: Record<Job['status'], Tone> = { queued: 'warn', leased: 'gold', succeeded: 'ok', failed: 'bad', canceled: '' }
+const JOB_LABEL: Record<string, string> = { transcribe: 'Transcript', draft: 'AI drafts' }
+const BUNDLED_ICON: Record<string, IconName> = { transcripts: 'mic', 'ai-drafts': 'spark' }
+const PROVIDERS: { key: 'anthropic' | 'openai' | 'compatible'; label: string; model: string; models: string[] }[] = [
+  { key: 'anthropic', label: 'Claude', model: 'claude-opus-5-5', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
+  { key: 'openai', label: 'OpenAI', model: 'gpt-5-mini', models: ['gpt-5-mini', 'gpt-5'] },
+  { key: 'compatible', label: 'Other server', model: '', models: [] },
+]
+const providerLabel = (k: string | null) => PROVIDERS.find((p) => p.key === k)?.label ?? 'AI'
 
 export function AddOnsScreen() {
   const { me } = useStore()
   const tokens = useLoad(() => api.addons())
   const jobs = useLoad(() => api.jobs())
+  const bundled = useLoad(() => api.bundled())
+  const [aiFor, setAiFor] = useState<Bundled | null>(null)
   const [adding, setAdding] = useState(false)
   const [made, setMade] = useState<AddonToken | null>(null)
   const { busy, run } = useDo()
   const tz = me.org.timezone
-  const live = (tokens.data ?? []).filter((t) => !t.revoked)
-  const old = (tokens.data ?? []).filter((t) => t.revoked)
+  const live = (tokens.data ?? []).filter((t) => !t.revoked && !t.bundle)
+  const old = (tokens.data ?? []).filter((t) => t.revoked && !t.bundle)
+  const reload = async () => { await Promise.all([tokens.reload(), bundled.reload(), jobs.reload()]) }
   return (
     <>
       <PageHead eyebrow="Add-ons" title="Helpers that plug in">
@@ -31,9 +42,17 @@ export function AddOnsScreen() {
       <p className="muted" style={{ marginBottom: 16, maxWidth: '60ch' }}>
         An add-on is a separate program, like transcripts, that does work for us. It can read files and write drafts, but it can never approve anything or touch a broadcast.
       </p>
+      <Section title="Included with this server">
+        {bundled.data === null ? <Skeleton rows={2} /> : (
+          <div className="list">
+            {bundled.data.map((b) => <BundledRow key={b.slug} b={b} tz={tz} onChanged={reload} onSetUp={() => setAiFor(b)} />)}
+          </div>
+        )}
+      </Section>
+      <Section title="Connected by hand">
       {tokens.data === null ? <Skeleton rows={2} /> : live.length === 0 ? (
-        <Empty icon="plug" title="No add-ons connected" action={<button className="btn primary" onClick={() => setAdding(true)}>Connect an add-on</button>}>
-          Each add-on gets its own key. You see the key once, then paste it into the add-on's settings.
+        <Empty icon="plug" title="Nothing connected by hand" action={<button className="btn" onClick={() => setAdding(true)}>Connect an add-on</button>}>
+          An add-on running somewhere else, like a GPU computer at church, gets its own key. You see the key once, then paste it into the add-on's settings.
         </Empty>
       ) : (
         <div className="list">
@@ -54,13 +73,14 @@ export function AddOnsScreen() {
         </div>
       )}
       {old.length > 0 && <p className="faint" style={{ marginTop: 12 }}>Turned off: {old.map((t) => t.name).join(', ')}</p>}
+      </Section>
       <Section title="Recent jobs" count={jobs.data?.length ?? ''}>
         {jobs.data === null ? <Skeleton rows={1} /> : jobs.data.length === 0 ? <p className="muted">Nothing queued yet.</p> : (
           <div className="list">
             {jobs.data.slice(0, 12).map((j) => (
               <div className="row" key={j.id}>
                 <span className="row-main">
-                  <span className="row-title">{j.kind}</span>
+                  <span className="row-title">{JOB_LABEL[j.kind] ?? j.kind}</span>
                   <span className="faint">{dateShort(j.created_at, tz)}, {timeOf(j.created_at, tz)}{j.error ? ` · ${j.error}` : ''}</span>
                 </span>
                 <Pill tone={JOB_TONE[j.status]}>{j.status === 'leased' ? `Working ${Math.round(j.progress * 100)}%` : j.status}</Pill>
@@ -71,6 +91,7 @@ export function AddOnsScreen() {
       </Section>
       {adding && <AddSheet onClose={() => setAdding(false)} onMade={async (t) => { setAdding(false); setMade(t); await tokens.reload() }} />}
       {made && <KeySheet token={made} onClose={() => setMade(null)} />}
+      {aiFor?.settings && <AISheet b={aiFor} onClose={() => setAiFor(null)} onSaved={async () => { setAiFor(null); await reload() }} />}
     </>
   )
 }
@@ -120,6 +141,80 @@ function KeySheet({ token, onClose }: { token: AddonToken; onClose: () => void }
         <button className="btn primary block" onClick={() => void copy()}>Copy key</button>
         <button className="btn block quiet" onClick={onClose}>I've saved it</button>
       </div>
+    </Sheet>
+  )
+}
+
+/** One included add-on: it runs beside this server and gets its key straight from it, so nobody copies one. */
+function BundledRow({ b, tz, onChanged, onSetUp }: { b: Bundled; tz: string; onChanged: () => Promise<void>; onSetUp: () => void }) {
+  const { busy, run } = useDo()
+  const needsAI = b.settings !== null && !b.settings.ready
+  const tone: Tone = !b.on ? '' : needsAI || !b.last_used_at ? 'warn' : 'ok'
+  const status = !b.installed ? 'Not installed on this server'
+    : !b.on ? 'Off'
+    : b.last_used_at ? `On · last heard from ${dateShort(b.last_used_at, tz)}, ${timeOf(b.last_used_at, tz)}`
+    : 'On · starting up'
+  return (
+    <div className="row" style={{ alignItems: 'flex-start' }}>
+      <Glyph name={BUNDLED_ICON[b.slug] ?? 'plug'} tone={tone} />
+      <span className="row-main">
+        <span className="spread"><span className="row-title">{b.name}</span>{b.on && <Pill tone={tone}>{needsAI ? 'Needs an AI key' : 'On'}</Pill>}</span>
+        <span className="muted">{b.blurb}</span>
+        <span className="faint">{status}</span>
+        {b.settings && (
+          <span className="faint">
+            <Icon name="key" size={13} /> {b.settings.provider ? `${providerLabel(b.settings.provider)} · ${b.settings.model} · key ${b.settings.has_key ? 'set' : 'not set'}` : 'No AI chosen yet'}
+          </span>
+        )}
+        <span className="cluster" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+          {b.installed && !b.on && (
+            <button className="btn sm primary" disabled={busy} onClick={() => void run(async () => { await api.turnOn(b.slug); await onChanged() }, `${b.name} turned on`)}>Turn on</button>
+          )}
+          {b.settings && <button className={`btn sm ${b.on && needsAI ? 'primary' : ''}`} onClick={onSetUp}>{b.settings.ready ? 'Change the AI' : 'Set up the AI'}</button>}
+          {b.on && (
+            <button className="btn sm quiet" disabled={busy} onClick={() => {
+              if (window.confirm(`Turn off ${b.name}? It stops taking new work; nothing already made is removed.`)) void run(async () => { await api.turnOff(b.slug); await onChanged() }, `${b.name} turned off`)
+            }}>Turn off</button>
+          )}
+        </span>
+      </span>
+    </div>
+  )
+}
+
+/** Which AI writes the drafts. The key goes in once and is never shown again, to anyone. */
+function AISheet({ b, onClose, onSaved }: { b: Bundled; onClose: () => void; onSaved: () => void }) {
+  const cur = b.settings!
+  const [provider, setProvider] = useState(cur.provider ?? 'anthropic')
+  const [model, setModel] = useState(cur.model || PROVIDERS[0].model)
+  const [base, setBase] = useState(cur.base_url)
+  const [key, setKey] = useState('')
+  const { busy, run } = useDo()
+  const p = PROVIDERS.find((x) => x.key === provider)!
+  const keepsKey = cur.has_key && cur.provider === provider
+  const pick = (k: typeof provider) => { setProvider(k); setModel(k === cur.provider ? cur.model : PROVIDERS.find((x) => x.key === k)!.model) }
+  return (
+    <Sheet title="Set up the AI" eyebrow={b.name} onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => {
+        e.preventDefault()
+        if (await run(() => api.saveAddonSettings(b.slug, { provider, model: model.trim(), base_url: base.trim(), api_key: key.trim() ? key.trim() : keepsKey ? null : '' }), 'AI saved')) onSaved()
+      }}>
+        <div><div className="seg" role="group" aria-label="AI provider">
+          {PROVIDERS.map((x) => <button type="button" key={x.key} aria-pressed={provider === x.key} onClick={() => pick(x.key)}>{x.label}</button>)}
+        </div></div>
+        <Field label="Model">
+          <input className="input" value={model} onChange={(e) => setModel(e.target.value)} list="ai-models" placeholder={p.model || 'the model name your server uses'} required={provider === 'compatible'} />
+          <datalist id="ai-models">{p.models.map((m) => <option key={m} value={m} />)}</datalist>
+        </Field>
+        {provider === 'compatible' && (
+          <Field label="Server address"><input className="input" value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://ai.example.org/v1" required /></Field>
+        )}
+        <Field label={keepsKey ? 'API key (saved; type a new one to replace it)' : 'API key'}>
+          <input className="input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={keepsKey ? '•••••••• saved' : provider === 'anthropic' ? 'sk-ant-…' : 'sk-…'} required={!keepsKey} />
+        </Field>
+        <Notice>The key is sealed on this server. It is never shown again, here or anywhere else; only the AI drafts add-on uses it. What the AI writes is always a draft for a person to approve.</Notice>
+        <button className="btn primary block" disabled={busy || (!key.trim() && !keepsKey)}>Save</button>
+      </form>
     </Sheet>
   )
 }

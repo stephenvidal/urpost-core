@@ -13,13 +13,13 @@ from sqlalchemy.orm import Session
 
 from .. import addons, security
 from ..deps import Auth, get_db, require
-from ..models import AddonToken, ContentItem, Event, Job, MediaItem, Revision, now
+from ..models import AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, now
 from ..scope import Scope
 from ..storage import media_path
 
 router = APIRouter(tags=["addons"])
 
-PREFIX = "upa_"
+PREFIX = addons.TOKEN_PREFIX
 
 
 # ---- Managed by people -------------------------------------------------------------------------------
@@ -31,7 +31,8 @@ class TokenIn(BaseModel):
 
 def _token_row(t: AddonToken) -> dict:
     return {"id": t.id, "name": t.name, "scopes": t.scopes, "kinds": t.kinds, "created_at": t.created_at.isoformat(),
-            "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None, "revoked": t.revoked_at is not None}
+            "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None, "revoked": t.revoked_at is not None,
+            "bundle": t.bundle}
 
 
 @router.get("/api/addons")
@@ -51,13 +52,109 @@ def create_token(body: TokenIn, auth: Auth = Depends(require("addons.manage"))):
 
 
 @router.delete("/api/addons/{token_id}")
-def revoke_token(token_id: int, auth: Auth = Depends(require("addons.manage"))):
+def revoke_token(token_id: int, request: Request, auth: Auth = Depends(require("addons.manage"))):
     t = auth.scope.get(AddonToken, token_id)
     if not t:
         raise HTTPException(404, "Not found")
     t.revoked_at = t.revoked_at or now()
+    addons.forget_key(request.app.state.settings.addon_keys_dir, t.bundle)
     auth.scope.audit("addon.revoke", str(t.id))
     return _token_row(t)
+
+
+# ---- Included with this server ---------------------------------------------------------------------------
+PROVIDERS = ("anthropic", "openai", "compatible")
+DEFAULT_MODEL = {"anthropic": "claude-opus-5-5", "openai": "gpt-5-mini", "compatible": ""}
+
+
+def _settings_of(scope: Scope, slug: str) -> AddonSetting | None:
+    return scope.one(AddonSetting, AddonSetting.bundle == slug)
+
+
+def _public_settings(request: Request, scope: Scope, slug: str) -> dict | None:
+    """What a person may see of an add-on's settings: never the key itself, only whether one is set."""
+    if not addons.BUNDLED[slug].settings:
+        return None
+    row = _settings_of(scope, slug)
+    data = request.app.state.box.open(row.sealed) if row else {}
+    return {"provider": data.get("provider") or None, "model": data.get("model") or "", "base_url": data.get("base_url") or "",
+            "has_key": bool(data.get("api_key")), "ready": bool(data.get("provider") and data.get("model") and data.get("api_key"))}
+
+
+def _bundled_row(request: Request, scope: Scope, slug: str) -> dict:
+    b = addons.BUNDLED[slug]
+    t = addons.bundle_token(scope, slug)
+    return {"slug": slug, "name": b.name, "blurb": b.blurb, "kinds": list(b.kinds), "scopes": list(b.scopes),
+            "installed": addons.key_file(request.app.state.settings.addon_keys_dir, slug) is not None,
+            "on": t is not None, "token_id": t.id if t else None,
+            "last_used_at": t.last_used_at.isoformat() if t and t.last_used_at else None,
+            "settings": _public_settings(request, scope, slug)}
+
+
+def _bundle(slug: str) -> addons.Bundled:
+    if slug not in addons.BUNDLED:
+        raise HTTPException(404, "Not found")
+    return addons.BUNDLED[slug]
+
+
+@router.get("/api/addons/bundled")
+def list_bundled(request: Request, auth: Auth = Depends(require("addons.manage"))):
+    return [_bundled_row(request, auth.scope, s) for s in addons.BUNDLED]
+
+
+@router.post("/api/addons/bundled/{slug}")
+def turn_on_bundled(slug: str, request: Request, auth: Auth = Depends(require("addons.manage"))):
+    """Turns an included add-on on (or gives it a fresh key). Nobody sees the key: it goes straight to the add-on."""
+    _bundle(slug)
+    keys_dir = request.app.state.settings.addon_keys_dir
+    if addons.key_file(keys_dir, slug) is None:
+        raise HTTPException(409, "This add-on isn't installed on this server")
+    if addons.used_elsewhere(auth.scope.db, auth.scope.org_id, slug):
+        raise HTTPException(409, "Another organization on this server uses this add-on; connect your own by hand")
+    t = addons.turn_on(auth.scope, keys_dir, slug, auth.user.id)
+    auth.scope.audit("addon.bundled.on", str(t.id), bundle=slug)
+    return _bundled_row(request, auth.scope, slug)
+
+
+@router.delete("/api/addons/bundled/{slug}")
+def turn_off_bundled(slug: str, request: Request, auth: Auth = Depends(require("addons.manage"))):
+    _bundle(slug)
+    t = addons.bundle_token(auth.scope, slug)
+    if t:
+        t.revoked_at = now()
+        auth.scope.audit("addon.bundled.off", str(t.id), bundle=slug)
+    addons.forget_key(request.app.state.settings.addon_keys_dir, slug)
+    return _bundled_row(request, auth.scope, slug)
+
+
+class BundledSettingsIn(BaseModel):
+    provider: str
+    model: str = Field(default="", max_length=200)
+    base_url: str = Field(default="", max_length=500)
+    api_key: str | None = Field(default=None, max_length=1000)  # None keeps the saved key; "" removes it
+
+
+@router.put("/api/addons/bundled/{slug}/settings")
+def save_bundled_settings(slug: str, body: BundledSettingsIn, request: Request, auth: Auth = Depends(require("addons.manage"))):
+    if not _bundle(slug).settings:
+        raise HTTPException(404, "This add-on has no settings")
+    if body.provider not in PROVIDERS:
+        raise HTTPException(422, "Unknown AI provider")
+    base = body.base_url.strip().rstrip("/")
+    if body.provider == "compatible" and not base.startswith(("https://", "http://")):
+        raise HTTPException(422, "Give the server's address, starting with https://")
+    box = request.app.state.box
+    row = _settings_of(auth.scope, slug) or auth.scope.add(AddonSetting(bundle=slug))
+    data = box.open(row.sealed)
+    if data.get("provider") != body.provider and body.api_key is None:
+        data.pop("api_key", None)  # a key belongs to its provider
+    data.update(provider=body.provider, model=body.model.strip() or DEFAULT_MODEL[body.provider],
+                base_url=base if body.provider == "compatible" else "")
+    if body.api_key is not None:
+        data["api_key"] = body.api_key.strip()
+    row.sealed, row.updated_by, row.updated_at = box.seal(data), auth.user.id, now()
+    auth.scope.audit("addon.settings", slug, provider=body.provider, key="set" if data.get("api_key") else "not set")
+    return _bundled_row(request, auth.scope, slug)
 
 
 class JobIn(BaseModel):
@@ -190,6 +287,23 @@ def media_info(media_id: int, a: AddonAuth = Depends(addon("media.read"))):
     m = _media(a, media_id)
     return {"id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename, "content_type": m.content_type,
             "size": m.size, "sha256": m.sha256, "parent_id": m.parent_id}
+
+
+@router.get("/api/addon/media/{media_id}/derived")
+def media_derived(media_id: int, a: AddonAuth = Depends(addon("media.read"))):
+    """Files other add-ons made from this one, such as its transcript."""
+    _media(a, media_id)
+    return [{"id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename, "content_type": m.content_type, "size": m.size}
+            for m in a.scope.all(MediaItem, MediaItem.parent_id == media_id, order_by=MediaItem.id)]
+
+
+@router.get("/api/addon/settings")
+def addon_settings(request: Request, a: AddonAuth = Depends(addon("jobs.work"))):
+    """An included add-on reads what a person set for it (its AI key, say). Other tokens get nothing."""
+    org = a.scope.db.get(Organization, a.scope.org_id)
+    row = _settings_of(a.scope, a.token.bundle) if a.token.bundle else None
+    return {"org": {"name": org.name if org else "", "timezone": org.timezone if org else "UTC"},
+            "settings": request.app.state.box.open(row.sealed) if row else {}}
 
 
 @router.get("/api/addon/media/{media_id}/file")

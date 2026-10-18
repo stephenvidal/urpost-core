@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from .. import addons
 from ..deps import Auth, current, require
-from ..models import Approval, ContentItem, MediaItem, Revision
+from ..models import AddonToken, Approval, ContentItem, MediaItem, Revision
 
 router = APIRouter(prefix="/api/content", tags=["content"])
 
@@ -24,9 +24,10 @@ class RevisionIn(BaseModel):
     data: dict = Field(default_factory=dict)
 
 
-def revision_row(r: Revision, approval: Approval | None) -> dict:
+def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, str] | None = None) -> dict:
     return {
         "rev": r.rev, "body": r.body, "data": r.data, "author_kind": r.author_kind,
+        "author_name": (addon_names or {}).get(r.author_id or 0) if r.author_kind == "addon" else None,
         "created_at": r.created_at.isoformat(),
         "approved": approval is not None,
         "approved_by": approval.approved_by if approval else None,
@@ -37,7 +38,8 @@ def revision_row(r: Revision, approval: Approval | None) -> dict:
 def detail(auth: Auth, c: ContentItem) -> dict:
     revs = auth.scope.all(Revision, Revision.content_id == c.id, order_by=Revision.rev)
     approvals = {a.revision_id: a for a in auth.scope.all(Approval)}
-    rows = [revision_row(r, approvals.get(r.id)) for r in revs]
+    names = {t.id: t.name for t in auth.scope.all(AddonToken)} if any(r.author_kind == "addon" for r in revs) else {}
+    rows = [revision_row(r, approvals.get(r.id), names) for r in revs]
     approved = [r["rev"] for r in rows if r["approved"]]
     return {
         "id": c.id, "kind": c.kind, "title": c.title, "media_id": c.media_id,

@@ -8,15 +8,50 @@ a broadcast: jobs are only queued work, and nothing in the publisher or the broa
 from __future__ import annotations
 
 import hashlib
+import os
+import secrets
+from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .models import AddonToken, Event, Job, as_utc, now
 from .scope import Scope
 
 LEASE_S = 120  # a worker must heartbeat inside this, or the job goes back to the queue
+TOKEN_PREFIX = "upa_"
+
+# Work that needs little CPU. Everything else waits while a broadcast is on air or about to start, because the
+# VPS has one CPU and a live push must never be starved. (A job already running keeps going at low priority.)
+LIGHT_KINDS = frozenset({"draft"})
+YIELD_MIN = 20
+
+# When a job of the first kind succeeds, the second is queued for the same subject (only if an add-on takes it).
+FOLLOW_UPS = {"transcribe": "draft"}
+
+
+@dataclass(frozen=True)
+class Bundled:
+    """An add-on that ships with this server, in its own container (compose.yaml)."""
+
+    slug: str
+    name: str
+    blurb: str
+    kinds: tuple[str, ...]
+    scopes: tuple[str, ...]
+    settings: tuple[str, ...] = field(default=())
+
+
+BUNDLED = {
+    b.slug: b for b in (
+        Bundled("transcripts", "Transcripts", "Writes a transcript and captions for every recording.",
+                ("transcribe",), ("jobs.work", "media.read", "media.attach")),
+        Bundled("ai-drafts", "AI drafts", "When a transcript is ready, drafts titles, a description and clip captions for you to approve.",
+                ("draft",), ("jobs.work", "media.read", "drafts.create"), settings=("provider", "model", "base_url", "api_key")),
+    )
+}
 
 
 def token_hash(token: str) -> str:
@@ -61,12 +96,21 @@ def requeue_expired(scope: Scope) -> int:
     return n
 
 
+def broadcast_near(db: Session) -> str | None:
+    """Why heavy work should wait, or None. Asked of the whole server: the CPU is shared by every organization."""
+    from .healthcheck import quiet_reason
+
+    return quiet_reason(db, now(), YIELD_MIN)
+
+
 def lease(scope: Scope, token: AddonToken, kinds: list[str] | None = None) -> Job | None:
     """The oldest queued job this token takes. The claim is a conditional UPDATE, so two workers never get one."""
     requeue_expired(scope)
     allowed = set(token.kinds or [])
     if kinds:
         allowed &= set(kinds)
+    if allowed - LIGHT_KINDS and broadcast_near(scope.db):
+        allowed &= LIGHT_KINDS
     if not allowed:
         return None
     t = now()
@@ -99,6 +143,8 @@ def heartbeat(job: Job, progress: float | None = None) -> None:
 def complete(scope: Scope, job: Job, result: dict) -> None:
     job.status, job.result, job.progress, job.lease_until, job.updated_at = "succeeded", result, 1.0, None, now()
     emit(scope, "job.succeeded", job_id=job.id, job_kind=job.kind, **job.subject)
+    if job.kind in FOLLOW_UPS:
+        queue_if_taken(scope, FOLLOW_UPS[job.kind], dict(job.subject), {"after_job": job.id, **(result or {})})
 
 
 def fail(scope: Scope, job: Job, error: str, retry: bool = True) -> None:
@@ -119,3 +165,45 @@ def queue_if_taken(scope: Scope, kind: str, subject: dict, payload: dict | None 
         if j.subject == subject:
             return None
     return enqueue(scope, kind, subject, payload)
+
+
+# ---- Included add-ons: the key goes to the add-on through a file in its own volume, never through a person ----
+def key_file(keys_dir: Path | None, slug: str) -> Path | None:
+    """Where this server hands an included add-on its key, or None when that add-on isn't installed here."""
+    if keys_dir is None or slug not in BUNDLED or not (keys_dir / slug).is_dir():
+        return None
+    return keys_dir / slug / "token"
+
+
+def bundle_token(scope: Scope, slug: str) -> AddonToken | None:
+    return scope.one(AddonToken, AddonToken.bundle == slug, AddonToken.revoked_at.is_(None))
+
+
+def used_elsewhere(db: Session, org_id: int, slug: str) -> bool:
+    """One copy of an included add-on serves one organization; another organization connects its own by hand."""
+    q = select(AddonToken.id).where(AddonToken.bundle == slug, AddonToken.revoked_at.is_(None), AddonToken.org_id != org_id)
+    return db.scalars(q.limit(1)).first() is not None
+
+
+def turn_on(scope: Scope, keys_dir: Path | None, slug: str, user_id: int | None) -> AddonToken:
+    """A fresh key for the included add-on, written where only it can read it. An older key stops working."""
+    b, path = BUNDLED[slug], key_file(keys_dir, slug)
+    assert path is not None
+    old = bundle_token(scope, slug)
+    if old:
+        old.revoked_at = now()
+    raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    t = scope.add(AddonToken(name=b.name, token_hash=token_hash(raw), scopes=list(b.scopes), kinds=list(b.kinds),
+                             bundle=slug, created_by=user_id))
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(raw)
+    os.replace(tmp, path)
+    return t
+
+
+def forget_key(keys_dir: Path | None, slug: str | None) -> None:
+    path = key_file(keys_dir, slug) if slug else None
+    if path is not None:
+        path.unlink(missing_ok=True)

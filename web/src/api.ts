@@ -10,6 +10,7 @@ export type Revision = {
   body: string
   data: Record<string, unknown>
   author_kind: string
+  author_name?: string | null
   created_at: string
   approved: boolean
   approved_by: number | null
@@ -85,8 +86,13 @@ export type ConnectApps = {
 export type Provider = { key: string; label: string; posts: boolean; live: boolean; fields: string[] }
 export type Person = { user_id: number; email: string; name: string; role: string }
 
-export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; token?: string }
-export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; progress: number; error: string | null; created_at: string }
+export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
+export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; progress: number; error: string | null; created_at: string; result?: Record<string, unknown> }
+export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean }
+export type Bundled = { slug: string; name: string; blurb: string; kinds: string[]; scopes: string[]; installed: boolean; on: boolean; token_id: number | null; last_used_at: string | null; settings: AISettings | null }
+/** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */
+export type AIDraft = { part: 'video' | 'clip'; recording_id: number; job_id: number; model: string; title_options?: string[]; notes?: string[]; start?: number; end?: number; quote?: string }
+export const aiOf = (r: Revision | undefined): AIDraft | null => (r?.data && typeof r.data.ai === 'object' && r.data.ai ? (r.data.ai as AIDraft) : null)
 
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer']
 
@@ -163,6 +169,11 @@ export const api = {
   addons: () => call<AddonToken[]>('GET', '/api/addons'),
   createAddon: (b: { name: string; scopes: string[]; kinds: string[] }) => call<AddonToken>('POST', '/api/addons', b),
   revokeAddon: (id: number) => call<AddonToken>('DELETE', `/api/addons/${id}`),
+  bundled: () => call<Bundled[]>('GET', '/api/addons/bundled'),
+  turnOn: (slug: string) => call<Bundled>('POST', `/api/addons/bundled/${slug}`),
+  turnOff: (slug: string) => call<Bundled>('DELETE', `/api/addons/bundled/${slug}`),
+  saveAddonSettings: (slug: string, b: { provider: string; model: string; base_url: string; api_key: string | null }) =>
+    call<Bundled>('PUT', `/api/addons/bundled/${slug}/settings`, b),
   jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
   createJob: (kind: string, subject: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject }),
   jobs: () => call<Job[]>('GET', '/api/jobs'),
