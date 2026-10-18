@@ -124,10 +124,49 @@ class CalendarEntry(Base):
     content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id"))
     revision_id: Mapped[int] = mapped_column(ForeignKey("revisions.id"))
     scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    destinations: Mapped[list] = mapped_column(JSON, default=list)
-    status: Mapped[str] = mapped_column(String(20), default="scheduled")  # scheduled | held | done | cancelled
+    destinations: Mapped[list] = mapped_column(JSON, default=list)  # channel ids
+    # scheduled | publishing | published | partial | failed | held (missed its time by over 2 h) | cancelled
+    status: Mapped[str] = mapped_column(String(20), default="scheduled")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Channel(Base):
+    """A connected account a post can go to (a Facebook Page). The login is sealed and never shown."""
+
+    __tablename__ = "channels"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(200))
+    external_id: Mapped[str] = mapped_column(String(100), default="")
+    external_name: Mapped[str] = mapped_column(String(200), default="")
+    sealed: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="unchecked")  # unchecked | connected | error
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Delivery(Base):
+    """The receipt for one channel of one calendar entry. Never deleted."""
+
+    __tablename__ = "deliveries"
+    __table_args__ = (UniqueConstraint("entry_id", "channel_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("calendar_entries.id"), index=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id"))
+    revision_id: Mapped[int] = mapped_column(ForeignKey("revisions.id"))
+    # sending | sent | failed | skipped | unknown (was mid-send when the server stopped; a person decides)
+    status: Mapped[str] = mapped_column(String(20), default="sending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class AuditEvent(Base):
@@ -144,4 +183,4 @@ class AuditEvent(Base):
 
 
 # Tables that hold one organization's data. scope.py and the tests rely on this list.
-ORG_OWNED = (Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, AuditEvent)
+ORG_OWNED = (Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, AuditEvent)

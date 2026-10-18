@@ -1,23 +1,38 @@
 from __future__ import annotations
 
+import threading
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
-from .api import auth, calendar, content, library, people
+from .api import auth, calendar, channels, content, library, people
 from .config import Settings
+from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
+from .publisher import Publisher
 
 
 def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
     settings = settings or Settings()
     engine = engine or make_engine(settings)
     init_db(engine)
-    app = FastAPI(title="urPost Core")
-    app.state.settings = settings
-    app.state.engine = engine
-    app.state.session_factory = make_session_factory(engine)
-    for module in (auth, people, library, content, calendar):
+    factory = make_session_factory(engine)
+    box = SecretBox(settings.key_file, settings.secret_key)
+    publisher = Publisher(settings, factory, box)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if settings.publisher:
+            threading.Thread(target=publisher.run_forever, name="urpost-publisher", daemon=True).start()
+        yield
+        publisher.stop()
+
+    app = FastAPI(title="urPost Core", lifespan=lifespan)
+    app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
+    app.state.box, app.state.publisher = box, publisher
+    for module in (auth, people, library, content, calendar, channels):
         app.include_router(module.router)
 
     @app.get("/api/health")

@@ -19,6 +19,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "content.write": {"owner", "admin", "producer", "contributor"},
     "content.approve": {"owner", "admin", "producer", "reviewer"},
     "schedule.edit": {"owner", "admin", "producer"},
+    "channels.manage": {"owner", "admin"},
 }
 
 

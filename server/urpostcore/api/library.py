@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -9,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..deps import Auth, current, get_db, require
 from ..models import ContentItem, MediaItem
+from ..storage import media_path
 
 router = APIRouter(prefix="/api/library", tags=["library"])
 
@@ -23,12 +23,8 @@ def _row(m: MediaItem) -> dict:
     }
 
 
-def _safe(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._")[:100] or "file"
-
-
 def _path(request: Request, m: MediaItem):
-    return request.app.state.settings.media_dir / str(m.org_id) / f"{m.id}-{_safe(m.filename)}"
+    return media_path(request.app.state.settings.media_dir, m)
 
 
 @router.get("")
