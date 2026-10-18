@@ -1,16 +1,18 @@
 # Deploying urPost Core to the VPS
 
 Core runs on the same VPS as the production hub, as its own Docker Compose project (`urpost-core`) with its own
-data volume, port (127.0.0.1:8291) and images (`urpost-core:<commit>`). It never touches the hub's stack.
+data volume, port (127.0.0.1:8291) and images (`ghcr.io/stephenvidal/urpost-core:<commit>`). It never touches the hub's stack.
 
 ## How a change reaches the VPS
 1. A PR merges to `main`.
-2. CI runs the Python and web checks. If both pass, the `release` job moves the `deploy` branch to that commit.
+2. CI runs the Python and web checks and builds the production image, starts it and waits for it to be healthy.
+   On `main` it then pushes that image to GitHub's registry (GHCR) tagged with the commit. If all of that
+   passes, the `release` job moves the `deploy` branch to that commit.
 3. The `urpost-core-autodeploy` timer on the VPS (every 10 minutes) sees a new `deploy` commit and, **only when no
    broadcast is on air or starts within 120 minutes** (on core, and on the production hub when it is installed on
-   the same host), it: builds the image, runs the full test suite inside it with no network, makes a database
-   backup, switches, and checks the app is healthy. If it isn't, it puts the previous image back by itself.
-4. A commit that failed is never retried; the next one is.
+   the same host), it pulls that exact image (nothing is built on the VPS), makes a database backup, switches,
+   and checks the app is healthy. If it isn't, it puts the previous image back by itself.
+4. A commit that failed is never retried; the next one is. A failed pull is retried on the next tick.
 
 Pause it: `touch /opt/urpost-core/autodeploy/paused` (remove the file to resume).
 Logs: `journalctl -u urpost-core-autodeploy`. Last result: `/opt/urpost-core/autodeploy/last.json`. Backups:
@@ -24,7 +26,7 @@ install -m 755 src/deploy/vps/autodeploy.sh bin/autodeploy
 install -m 644 src/deploy/vps/urpost-core-autodeploy.service src/deploy/vps/urpost-core-autodeploy.timer /etc/systemd/system/
 umask 077
 cat > private.env <<'ENV'
-URPOST_IMAGE=urpost-core:dev
+URPOST_IMAGE=ghcr.io/stephenvidal/urpost-core:none
 URPOST_ENV_FILE=/opt/urpost-core/private.env
 URPOST_SECURE_COOKIES=true
 URPOST_PUBLIC_URL=https://YOUR-CORE-ADDRESS
@@ -33,7 +35,14 @@ ENV
 `private.env` holds only those settings. Channel logins are added in the app, never in this file.
 `URPOST_PUBLIC_URL` is the address you will open core at (see "Reaching it" below); leave it out until you have one.
 
-Then deploy the first build in the foreground (15 to 25 minutes on one CPU), and turn the timer on:
+The image is private (it contains the app's source). Give the VPS read access to it once: create a GitHub personal
+access token (classic) with only the `read:packages` scope, then, as root:
+```
+echo 'THE_TOKEN' | docker login ghcr.io -u stephenvidal --password-stdin
+```
+(Docker keeps it in root's `~/.docker/config.json`; it is never put in `private.env`.)
+
+Then deploy the first build in the foreground (a pull and a start, a few minutes), and turn the timer on:
 ```
 git -C src checkout -q main && git -C src fetch origin deploy    # the `deploy` branch exists once CI has run on main
 /opt/urpost-core/bin/autodeploy
@@ -55,5 +64,5 @@ Check which ports your tailnet already serves (`tailscale serve status`) before 
 - Fresh data: core starts empty (`/api/setup` creates the organization). Nothing is copied from the hub.
 - Never connect the church's real YouTube or Facebook Page here until a clean rehearsal, and never let both the hub
   and core go live on the same channel: only one system may.
-- One CPU: builds and tests are `nice`d and wait for quiet times, but a build still slows the host a little.
-- Unverified until the first deploy: the image build and the timer have not been run on the VPS yet.
+- One CPU: nothing is built on the VPS, so a deploy is only a pull and a restart, and it waits for quiet times.
+- Unverified until the first deploy: the timer, the GHCR login and the first pull have not been run on the VPS yet.

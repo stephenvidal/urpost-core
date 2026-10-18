@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Deploys the newest commit CI marked good (branch `deploy`, moved only after both CI jobs pass on main)
-# to the VPS stack for urPost Core (docs/DEPLOY.md). Run by the urpost-core-autodeploy systemd timer every
+# Deploys the newest commit CI marked good (branch `deploy`, moved only after every CI job passes on main and
+# the image for that commit is pushed to GHCR) to the VPS stack for urPost Core (docs/DEPLOY.md). Nothing is
+# built here: it pulls the image CI built and tested. Run by the urpost-core-autodeploy systemd timer every
 # 10 minutes; safe to run by hand.
 #
 #   /opt/urpost-core/bin/autodeploy           # deploy if there's something new and it's quiet
@@ -8,9 +9,9 @@
 #
 # Never deploys while a broadcast is on air or starts within AUTODEPLOY_QUIET_MIN minutes, on this app or (when
 # it is installed on the same host) the production hub, whose live pushes a build on one CPU could starve.
-# Backs up the database first, builds and tests the image, switches, and rolls back on its own if the app isn't
-# healthy. A commit that failed is never retried; the next one is. It only ever touches the `urpost-core`
-# Compose project and `urpost-core:<commit>` images.
+# Backs up the database first, pulls the image, switches, and rolls back on its own if the app isn't healthy.
+# A commit that failed is never retried; the next one is. It only ever touches the `urpost-core` Compose
+# project and the ghcr.io/stephenvidal/urpost-core:<commit> images.
 set -euo pipefail
 
 ROOT=${URPOST_CORE_ROOT:-/opt/urpost-core}
@@ -20,7 +21,7 @@ STATE=$ROOT/autodeploy
 PROJECT=urpost-core
 HUB_VIEWER=${AUTODEPLOY_HUB_VIEWER:-/opt/urpost-hub/bin/viewer-api}   # read-only; optional
 QUIET_MIN=${AUTODEPLOY_QUIET_MIN:-120}
-RUN_TESTS=${AUTODEPLOY_TESTS:-1}
+IMAGE_REPO=${URPOST_CORE_IMAGE_REPO:-ghcr.io/stephenvidal/urpost-core}
 KEEP_IMAGES=${AUTODEPLOY_KEEP_IMAGES:-5}
 PORT=${URPOST_CORE_PORT:-8291}
 
@@ -38,7 +39,7 @@ if [ -e "$STATE/paused" ]; then log "paused ($STATE/paused exists)"; exit 0; fi
 git -C "$SRC" fetch -q origin main
 if ! git -C "$SRC" fetch -q origin deploy 2>/dev/null; then log "no deploy branch yet (CI makes it)"; exit 0; fi
 target=$(git -C "$SRC" rev-parse origin/deploy)
-current=$(sed -n 's/^URPOST_IMAGE=urpost-core://p' "$ENVF" | tail -n1)
+current=$(sed -n "s|^URPOST_IMAGE=$IMAGE_REPO:||p" "$ENVF" | tail -n1)
 [ "$target" = "$current" ] && exit 0
 if [ -e "$STATE/failed-$target" ]; then exit 0; fi
 if ! git -C "$SRC" merge-base --is-ancestor "$target" origin/main; then
@@ -91,32 +92,24 @@ set_image() {
 
 if ! quiet; then log "not now; $target waits for a quiet time"; exit 0; fi
 log "deploying $target (running ${current:-nothing})"
-status "$target" building
+status "$target" pulling
 
+# Compose and this script come from the checkout; the app comes from the registry. The tag is the commit.
 git -C "$SRC" checkout -q --detach "$target"
-if ! nice -n 10 docker build -q -t "urpost-core:$target" "$SRC" >/dev/null; then
-  touch "$STATE/failed-$target"; status "$target" build-failed; log "build failed; staying on ${current:-nothing}"; exit 1
-fi
-if [ "$RUN_TESTS" = 1 ]; then
-  # The suite runs in the image's test target (dev dependencies live only there), with no network.
-  if ! nice -n 10 docker build -q --target test -t "urpost-core-test:$target" "$SRC" >/dev/null \
-     || ! nice -n 10 docker run --rm --network none "urpost-core-test:$target" >"$STATE/tests-$target.log" 2>&1; then
-    docker image rm "urpost-core-test:$target" >/dev/null 2>&1 || true
-    touch "$STATE/failed-$target"; status "$target" tests-failed; log "tests failed (see $STATE/tests-$target.log); staying on ${current:-nothing}"; exit 1
-  fi
-  docker image rm "urpost-core-test:$target" >/dev/null 2>&1 || true
+if ! docker pull -q "$IMAGE_REPO:$target" >/dev/null; then
+  status "$target" pull-failed; log "couldn't pull $IMAGE_REPO:$target (is the GHCR login still valid? does the image exist?); will retry"; exit 1
 fi
 
-# The build and tests take a while: check again right before the switch.
+# The pull can take a while: check again right before the switch.
 if ! quiet; then status "$target" waiting; log "a broadcast came up; $target waits"; exit 0; fi
 
 # Application-consistent backup (SQLite's backup API), made with the image that's running, if there is one.
 if [ -n "$current" ] && docker volume inspect "${PROJECT}_urpost-data" >/dev/null 2>&1; then
-  docker run --rm --network none -v "${PROJECT}_urpost-data:/data" "urpost-core:$current" python -m urpostcore.backup
+  docker run --rm --network none -v "${PROJECT}_urpost-data:/data" "$IMAGE_REPO:$current" python -m urpostcore.backup
 fi
 
 install -m 600 "$ENVF" "$STATE/private.env.before-$target"
-set_image "urpost-core:$target"
+set_image "$IMAGE_REPO:$target"
 compose up -d --remove-orphans
 
 if healthy; then
@@ -131,9 +124,9 @@ else
   exit 1
 fi
 
-# Keep the newest few urpost-core:<commit> images (the running one and its predecessor are always among
+# Keep the newest few <registry>/urpost-core:<commit> images (the running one and its predecessor are always among
 # them); remove only those exact tags, never a prune.
-docker images urpost-core --format '{{.Tag}}' | { grep -E '^[0-9a-f]{40}$' || true; } | tail -n "+$((KEEP_IMAGES + 1))" \
+docker images "$IMAGE_REPO" --format '{{.Tag}}' | { grep -E '^[0-9a-f]{40}$' || true; } | tail -n "+$((KEEP_IMAGES + 1))" \
   | while read -r tag; do
-      [ "$tag" = "$target" ] || [ "$tag" = "$current" ] || docker image rm "urpost-core:$tag" >/dev/null 2>&1 || true
+      [ "$tag" = "$target" ] || [ "$tag" = "$current" ] || docker image rm "$IMAGE_REPO:$tag" >/dev/null 2>&1 || true
     done
