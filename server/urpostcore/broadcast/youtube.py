@@ -12,6 +12,7 @@ Gotchas kept: scheduledStartTime must be in the near future; DELETE returns 204 
 from __future__ import annotations
 
 import time
+from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -20,7 +21,29 @@ from .providers import BroadcastCtx, Provider
 
 API = "https://www.googleapis.com/youtube/v3"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+SCOPES = "https://www.googleapis.com/auth/youtube"
 PRIVACY = {"public", "unlisted", "private"}
+
+
+def auth_url(client_id: str, redirect_uri: str, state: str) -> str:
+    return AUTH_URL + "?" + urlencode({
+        "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": SCOPES,
+        "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true", "state": state,
+    })
+
+
+def exchange_code(client_id: str, client_secret: str, code: str, redirect_uri: str) -> dict[str, Any]:
+    with http.client() as c:
+        r = c.post(TOKEN_URL, data={"code": code, "client_id": client_id, "client_secret": client_secret,
+                                    "redirect_uri": redirect_uri, "grant_type": "authorization_code"})
+    if r.status_code != 200:
+        raise ProviderError(f"Google sign-in failed: {http.describe_error(r)}", retryable=False)
+    tok = r.json()
+    if not tok.get("refresh_token"):
+        raise ProviderError("Google didn't return a long-lived token. Remove urPost's access in your Google account "
+                            "settings and connect again.", retryable=False)
+    return tok
 
 
 def access_token(secrets: dict[str, Any]) -> str:

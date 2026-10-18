@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, can, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
 import { CalendarScreen } from './screens/Calendar'
-import { ChannelsScreen } from './screens/Channels'
+import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
 import { LibraryScreen } from './screens/Library'
 import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { StoreCtx, type Store, type Tab } from './store'
-import { Avatar, Icon, type IconName, Toasts } from './ui'
+import { Avatar, Icon, type IconName, Toasts, useToast } from './ui'
 
 const TABS: { id: Tab; label: string; icon: IconName; perm?: string }[] = [
   { id: 'today', label: 'Today', icon: 'today' },
@@ -68,6 +68,8 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
   const [entries, setEntries] = useState<Entry[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
   const [ready, setReady] = useState(false)
+  const [pick, setPick] = useState<string | null>(null)
+  const toast = useToast()
 
   const refresh = useCallback(async () => {
     const [c, e, ch] = await Promise.all([api.content(), api.calendar(), api.channels()])
@@ -78,6 +80,19 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
     const t = window.setInterval(() => void refresh(), 20_000)  // receipts appear on their own after a send
     return () => window.clearInterval(t)
   }, [refresh])
+
+  // Google and Facebook send the person back here with the outcome in the address; show it once and clear it.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const connected = q.get('connected'), error = q.get('error'), fbpick = q.get('fbpick')
+    if (!connected && !error && !fbpick) return
+    window.history.replaceState(null, '', window.location.pathname)
+    setTab('channels')
+    if (connected) toast(`${connected} connected`)
+    if (error) toast(error, 'bad')
+    if (fbpick) setPick(fbpick)
+    void refresh()
+  }, [toast, refresh])
 
   const tabs = TABS.filter((t) => !t.perm || can(me, t.perm))
   const active = tabs.some((t) => t.id === tab) ? tab : 'today'
@@ -116,6 +131,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
           {active === 'channels' && <ChannelsScreen />}
           {active === 'people' && <PeopleScreen />}
         </div></main>
+        {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">
           <div className="rail-brand">
             <span className="brand-tile">{initials}</span>

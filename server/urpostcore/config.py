@@ -10,6 +10,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     secure_cookies: bool = False
+    public_url: str | None = None  # the address people reach this at; sign-in redirects are built from it
     session_days: int = 30
     secret_key: str | None = None  # else <data_dir>/secret.key is made on first run
     publisher: bool = True  # the background clock that sends what is due; tests turn it off

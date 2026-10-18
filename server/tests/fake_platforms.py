@@ -22,6 +22,7 @@ class FakePlatforms:
         self.thumbnails: dict[str, list[bytes]] = {}  # video id -> every picture set on it, in order
         self.fb_videos: dict[str, dict] = {}
         self.fb_decayed: set[str] = set()
+        self.fb_pages = [FB_PAGE]  # what the signed-in Facebook login manages
         self._ids = itertools.count(1)
 
     def transport(self) -> httpx.MockTransport:
@@ -99,10 +100,16 @@ class FakePlatforms:
         form = self._form(req)
         label = path if not path.startswith(("v", "1")) or "/" in path else "<id>"
         self.calls.append(f"fb.{m} {label}" + (f" {form.get('status') or ('end' if form.get('end_live_video') else '')}".rstrip()))
+        if path == "oauth/access_token":
+            return httpx.Response(200, json={"access_token": "user-long" if q.get("grant_type") == "fb_exchange_token" else "user-short"})
+        if path == "me" and m == "GET":
+            return httpx.Response(200, json={"id": FB_PAGE[0] if q.get("access_token") == "page-token" else "user-123"})
         if path == "me/accounts":
-            return httpx.Response(200, json={"data": [{"id": FB_PAGE[0], "name": FB_PAGE[1], "access_token": "page-token"}]})
-        if path == FB_PAGE[0] and m == "GET":
-            return httpx.Response(200, json={"id": FB_PAGE[0], "name": FB_PAGE[1], "access_token": "page-token"})
+            return httpx.Response(200, json={"data": [{"id": p[0], "name": p[1], "access_token": f"page-token" if p == FB_PAGE else f"token-{p[0]}"}
+                                                      for p in self.fb_pages]})
+        for pid, pname in self.fb_pages:
+            if path == pid and m == "GET":
+                return httpx.Response(200, json={"id": pid, "name": pname, "access_token": "page-token"})
         if path == f"{FB_PAGE[0]}/live_videos" and m == "POST":
             vid = f"v{next(self._ids)}"
             self.fb_videos[vid] = {"status": form.get("status"), "description": form.get("description")}

@@ -149,6 +149,30 @@ class Channel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class OAuthApp(Base):
+    """The Google or Facebook app this organization registered. The client id is shown; the secret is sealed."""
+
+    __tablename__ = "oauth_apps"
+    __table_args__ = (UniqueConstraint("org_id", "provider"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(20))  # google | facebook
+    client_id: Mapped[str] = mapped_column(String(300), default="")
+    sealed: Mapped[str] = mapped_column(Text, default="")
+
+
+class PendingPick(Base):
+    """Pages a Facebook sign-in found when there was more than one: the person chooses, then this is deleted."""
+
+    __tablename__ = "pending_picks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    nonce: Mapped[str] = mapped_column(String(40), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    pages: Mapped[list] = mapped_column(JSON, default=list)  # id and name only
+    sealed: Mapped[str] = mapped_column(Text, default="")  # page id -> page token
+
+
 class Delivery(Base):
     """The receipt for one channel of one calendar entry. Never deleted."""
 
@@ -228,5 +252,5 @@ class AuditEvent(Base):
 # Tables that hold one organization's data. scope.py and the tests rely on this list.
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
-    BroadcastDestination, AuditEvent,
+    BroadcastDestination, AuditEvent, OAuthApp, PendingPick,
 )
