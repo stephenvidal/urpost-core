@@ -7,6 +7,9 @@ type View = 'upcoming' | 'past' | 'all'
 const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'gold', published: 'ok', partial: 'warn', failed: 'bad', held: 'warn', cancelled: '' }
 const LABEL: Record<Entry['status'], string> = { scheduled: 'Scheduled', publishing: 'Sending', published: 'Sent', partial: 'Partly sent', failed: 'Failed', held: 'Held', cancelled: 'Cancelled' }
 
+/** Older broadcasts stored times as "…+00:00Z", which Date can't read; drop the stray Z. */
+const stamp = (s: string) => +new Date(s.replace(/([+-]\d\d:\d\d)Z$/, '$1'))
+
 export function CalendarScreen() {
   const { me, content, entries, channels, ready, open, clearOpen } = useStore()
   const [view, setView] = useState<View>('upcoming')
@@ -21,7 +24,8 @@ export function CalendarScreen() {
     else if (open?.schedule) { setScheduling(true); clearOpen() }
   }, [open, clearOpen])
 
-  const done = (e: Entry) => ['published', 'cancelled'].includes(e.status)
+  // Finished either way: a partly sent or failed entry is in the past and waits on Today, not in Upcoming.
+  const done = (e: Entry) => ['published', 'partial', 'failed', 'cancelled'].includes(e.status)
   const shown = entries.filter((e) => (view === 'all' ? true : view === 'upcoming' ? !done(e) : done(e)))
     .sort((a, b) => (+new Date(a.scheduled_at) - +new Date(b.scheduled_at)) * (view === 'past' ? -1 : 1))
   const days = shown.reduce<{ key: string; at: string; items: Entry[] }[]>((acc, e) => {
@@ -60,7 +64,7 @@ export function CalendarScreen() {
                     <span className="row-title">{title(e.content_id)}</span>
                     <span className="faint clip">{e.destinations.map(channelName).join(' · ') || 'No channel'}</span>
                   </span>
-                  <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && <Pill tone="live">Live</Pill>}<Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill></span>
+                  <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && <Pill tone={e.status === 'publishing' ? 'live' : ''}>Live</Pill>}<Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill></span>
                 </button>
               ))}
             </div>
@@ -174,7 +178,7 @@ function LivePanel({ e }: { e: Entry }) {
   }, [running, bc.reload])
   if (!b) return <Skeleton rows={1} />
   const edit = can(me, 'schedule.edit')
-  const latest = Object.entries(b.checks).sort((x, y) => +new Date(y[1].at) - +new Date(x[1].at))[0]?.[1]
+  const latest = Object.values(b.checks).sort((x, y) => stamp(y.at) - stamp(x.at))[0]
   return (
     <div className="stack">
       <div className="cluster">

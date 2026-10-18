@@ -164,7 +164,7 @@ class _Push:
         return self.offset + (self.out_time if self.out_time > 0 else max(0.0, now - self.started))
 
     def note(self, event: str, **data: Any) -> None:
-        self.events.append({"event": event, **data, "at": utcnow().isoformat() + "Z"})
+        self.events.append({"event": event, **data, "at": utcnow().isoformat()})
 
 
 def overlap_s(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> float:
@@ -532,7 +532,7 @@ class Broadcaster:
 
             bc = db.get(Broadcast, bid)
             if not resuming:
-                bc.receipt = {"timeout_s": timeout, "duration_s": ctx.duration_s, "started_at": utcnow().isoformat() + "Z"}
+                bc.receipt = {"timeout_s": timeout, "duration_s": ctx.duration_s, "started_at": utcnow().isoformat()}
             bc.status = "live" if any(p.phase == "up" for p in pushes) else ("starting" if any(p.phase == "pending" for p in pushes) else "failed")
             self._emit(db, bc, "broadcast.status", {"status": bc.status})
             db.commit()
@@ -783,7 +783,7 @@ class Broadcaster:
                 live = {"phase": p.phase, "drops": p.drops, "off_air_s": round(off),
                         "position_s": round(p.media_pos(now)) if up else None,
                         "behind_s": max(0, round(pos - p.media_pos(now))) if up else None,
-                        "at": utcnow().isoformat() + "Z"}
+                        "at": utcnow().isoformat()}
                 if p.backup is not None:
                     live["backup"] = {"phase": p.backup.phase, "drops": p.backup.drops}
                     live["viewer_off_air_s"] = round(overlap_s(p.outages_until(now), p.backup.outages_until(now)))
@@ -941,7 +941,7 @@ class Broadcaster:
                 outcomes[ch.name] = {"status": "failed", "error": d.error}
         bc.status = "completed"
         bc.ended_at = utcnow()
-        bc.receipt = {**(bc.receipt or {}), "reason": reason, "ended_at": utcnow().isoformat() + "Z", "destinations": outcomes}
+        bc.receipt = {**(bc.receipt or {}), "reason": reason, "ended_at": utcnow().isoformat(), "destinations": outcomes}
         self._emit(db, bc, "broadcast.status", {"status": "completed", "reason": reason})
         self._record_deliveries(db, bc)
         addons.emit(Scope(db, bc.org_id), "broadcast.ended", broadcast_id=bc.id, reason=reason)
