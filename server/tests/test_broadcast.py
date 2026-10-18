@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from conftest import broadcast_done, needs_ffmpeg, schedule_live
+from conftest import broadcast_done, needs_ffmpeg, schedule_live, wait_until
 from urpostcore.broadcast.providers import Provider
 from urpostcore.models import Approval, Broadcast, Delivery
 
@@ -65,7 +65,8 @@ def test_the_clock_primes_then_starts_at_the_scheduled_time(live, short_video):
     at = datetime.fromisoformat(entry["scheduled_at"])
     bc.clock = lambda: at - timedelta(hours=1)
     assert bc.tick()["primed"] == 1
-    assert live.get(f"/api/broadcasts/{entry['id']}").json()["destinations"][0]["status"] == "primed"
+    wait_until(lambda: (d := live.get(f"/api/broadcasts/{entry['id']}").json()["destinations"])
+               and d[0]["status"] == "primed")  # priming runs on its own thread
     bc.clock = lambda: at
     assert bc.tick()["started"] == 1
     assert broadcast_done(live, entry["id"])["status"] == "completed"
