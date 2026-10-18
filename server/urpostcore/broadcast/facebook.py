@@ -88,6 +88,12 @@ def page_identity(page_id: str, token: str) -> dict[str, Any]:
             "info": {"picture": (p.get("picture") or {}).get("data", {}).get("url")}}
 
 
+def instagram_account(page_id: str, page_token: str) -> dict[str, Any] | None:
+    """The Instagram professional account linked to a Facebook Page, if there is one."""
+    data = _get(page_id, {"fields": "instagram_business_account{id,username,name}", "access_token": page_token})
+    return data.get("instagram_business_account")
+
+
 class FacebookProvider(Provider):
     key, label = "facebook", "Facebook Page"
     primes_early = False  # created minutes before go-live; see module notes

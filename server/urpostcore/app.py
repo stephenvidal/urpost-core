@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
-from .api import auth, broadcasts, calendar, channels, connect, content, library, people
+from .api import auth, broadcasts, calendar, channels, connect, content, library, people, public
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
@@ -36,7 +36,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
-    for module in (auth, people, library, content, calendar, channels, broadcasts, connect):
+    for module in (auth, people, library, content, calendar, channels, broadcasts, connect, public):
         app.include_router(module.router)
 
     @app.get("/api/health")
