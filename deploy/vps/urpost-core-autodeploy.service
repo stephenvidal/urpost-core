@@ -1,0 +1,10 @@
+[Unit]
+Description=urPost Core: deploy the newest commit CI marked good (docs/DEPLOY.md)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/urpost-core/bin/autodeploy
+# Build plus the test suite on 1 vCPU; both are niced.
+TimeoutStartSec=90min
