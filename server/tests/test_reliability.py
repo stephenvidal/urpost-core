@@ -6,7 +6,7 @@ failures on Oct 6, 2026, carried over with the engine."""
 
 import json
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -87,6 +87,7 @@ def test_a_dropped_push_reconnects_at_the_right_point(live, long_video, fast):
     assert took < 12 + 8  # and still ended on time
     assert dest_events(live.app, entry["bid"]) == ["dropped", "back"]
     assert "Recovered from 1 drop" in out["summary"]
+    assert all(datetime.fromisoformat(e["at"]).utcoffset() is not None for e in out["events"])
 
 
 def test_failed_connections_move_to_the_next_ingest_address(live, long_video, fast):
@@ -194,6 +195,8 @@ def test_preflight_catches_a_missing_recording(live, long_video, fast):
     assert next(i for i in res["items"] if i["label"] == "The recording is on the server")["ok"] is False
     shown = live.get(f"/api/broadcasts/{entry['id']}").json()["checks"]["manual"]
     assert shown["ok"] is False  # the app shows the same result
+    # a plain ISO time with its offset, so the app can sort checks by when they ran (a stray "Z" made it unreadable)
+    assert datetime.fromisoformat(shown["at"]).utcoffset() is not None and not shown["at"].endswith("Z")
 
 
 def test_the_broadcast_view_sees_live_health(live, long_video, fast, monkeypatch):

@@ -179,7 +179,7 @@ def run(pub: "Broadcaster", bid: int, stage: str) -> dict[str, Any] | None:
         bc = db.get(Broadcast, bid)
         if reprimed and bc.status == "primed":
             bc.status = "scheduled"  # the clock sets the missing event up again within a minute
-        result = {"at": utcnow().isoformat() + "Z", "ok": ok, "items": items}
+        result = {"at": utcnow().isoformat(), "ok": ok, "items": items}
         bc.checks = {**(bc.checks or {}), stage: result}
         pub._emit(db, bc, "broadcast.checks", {"stage": stage, "ok": ok,
                                                   "failed": [f"{i['label']}{': ' + i['detail'] if i['detail'] else ''}"
