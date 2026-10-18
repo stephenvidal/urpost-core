@@ -1,0 +1,95 @@
+"""The transcripts add-on, run end to end through the real API with a fake speech recognizer."""
+
+import sys
+from pathlib import Path
+
+from test_addons import addon_client, make_token
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "addons" / "transcripts"))
+import transcripts_addon as ta  # noqa: E402
+
+SEGMENTS = [{"start": 0.0, "end": 2.5, "text": "Welcome, church."}, {"start": 2.5, "end": 65.25, "text": "Open your Bibles to Acts two."}]
+
+
+class Fake:
+    def __init__(self, segments=None, fail=None):
+        self.segments, self.fail, self.heard = SEGMENTS if segments is None else segments, fail, None
+
+    def transcribe(self, path, on_segment):
+        self.heard = Path(path).read_bytes()
+        if self.fail:
+            raise RuntimeError(self.fail)
+        for s in self.segments:
+            on_segment(s["end"])
+        return "en", list(self.segments)
+
+
+def upload(owner, kind="recording"):
+    r = owner.post("/api/library", files={"file": ("sunday.mp4", b"VIDEOBYTES", "video/mp4")}, data={"kind": kind, "title": "Sunday"})
+    assert r.status_code == 201
+    return r.json()
+
+
+def token(owner):
+    return make_token(owner, scopes=["jobs.work", "media.read", "media.attach"], kinds=("transcribe",), name="Transcripts")
+
+
+def test_captions_format():
+    assert ta.to_vtt(SEGMENTS).startswith("WEBVTT\n\n00:00:00.000 --> 00:00:02.500\nWelcome, church.")
+    srt = ta.to_srt(SEGMENTS)
+    assert srt.startswith("1\n00:00:00,000 --> 00:00:02,500\n") and "2\n00:00:02,500 --> 00:01:05,250\nOpen your Bibles" in srt
+
+
+def test_a_new_recording_is_queued_only_when_an_addon_takes_transcribe(app, owner):
+    upload(owner)
+    assert owner.get("/api/jobs").json() == []
+    token(owner)
+    m = upload(owner)
+    jobs = owner.get("/api/jobs").json()
+    assert [(j["kind"], j["subject"]) for j in jobs] == [("transcribe", {"media_id": m["id"]})]
+    upload(owner, kind="image")
+    assert len(owner.get("/api/jobs").json()) == 1  # pictures aren't transcribed
+
+
+def test_the_same_work_is_not_queued_twice(app, owner):
+    token(owner)
+    m = upload(owner)
+    assert owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": m["id"]}}).status_code == 409
+    assert owner.get("/api/jobs/kinds").json() == ["transcribe"]
+
+
+def test_a_recording_gets_its_transcript_and_captions(app, owner):
+    t = token(owner)
+    m = upload(owner)
+    client, fake = addon_client(app, t["token"]), Fake()
+    assert ta.work_once(client, fake) is True and ta.work_once(client, fake) is False
+    assert fake.heard == b"VIDEOBYTES"  # it downloaded the recording through the API
+    job = owner.get("/api/jobs").json()[0]
+    assert job["status"] == "succeeded" and job["result"]["language"] == "en" and job["result"]["segments"] == 2
+    children = [x for x in owner.get("/api/library").json() if x["parent_id"] == m["id"]]
+    assert sorted(c["filename"] for c in children) == ["captions.srt", "captions.vtt", "transcript.json"]
+    doc = next(c for c in children if c["filename"] == "transcript.json")
+    body = owner.get(f"/api/library/{doc['id']}/file").json()
+    assert body["segments"] == SEGMENTS and body["language"] == "en"
+
+
+def test_silence_makes_a_transcript_but_no_empty_caption_files(app, owner):
+    t = token(owner)
+    m = upload(owner)
+    ta.work_once(addon_client(app, t["token"]), Fake(segments=[]))
+    names = sorted(x["filename"] for x in owner.get("/api/library").json() if x["parent_id"] == m["id"])
+    assert names == ["transcript.json"]
+
+
+def test_a_recognizer_failure_is_reported_and_retried(app, owner):
+    t = token(owner)
+    upload(owner)
+    ta.work_once(addon_client(app, t["token"]), Fake(fail="out of memory"))
+    job = owner.get("/api/jobs").json()[0]
+    assert job["status"] == "queued" and "out of memory" in job["error"] and job["attempts"] == 1
+
+
+def test_this_key_can_neither_approve_nor_write_drafts(app, owner):
+    c = addon_client(app, token(owner)["token"])
+    assert c.post("/api/addon/drafts", json={"body": "x"}).status_code == 403
+    assert c.post("/api/content/1/revisions/1/approve").status_code == 401

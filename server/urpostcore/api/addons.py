@@ -72,6 +72,12 @@ def _job_row(j: Job) -> dict:
             "created_at": j.created_at.isoformat()}
 
 
+@router.get("/api/jobs/kinds")
+def job_kinds(auth: Auth = Depends(require("jobs.create"))):
+    """Which kinds of work an add-on is turned on for, so the app only offers buttons that can do something."""
+    return sorted(addons.registered_kinds(auth.scope))
+
+
 @router.get("/api/jobs")
 def list_jobs(auth: Auth = Depends(require("jobs.create"))):
     return [_job_row(j) for j in auth.scope.all(Job, order_by=Job.id.desc())][:200]
@@ -85,7 +91,9 @@ def create_job(body: JobIn, auth: Auth = Depends(require("jobs.create"))):
     mid = body.subject.get("media_id")
     if mid is not None and not auth.scope.get(MediaItem, mid):
         raise HTTPException(422, "No such library item")
-    j = addons.enqueue(auth.scope, body.kind, body.subject, body.payload)
+    j = addons.queue_if_taken(auth.scope, body.kind, body.subject, body.payload)
+    if j is None:
+        raise HTTPException(409, "That work is already queued")
     auth.scope.audit("job.create", str(j.id), kind=j.kind)
     return _job_row(j)
 

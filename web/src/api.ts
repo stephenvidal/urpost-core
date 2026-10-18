@@ -33,6 +33,7 @@ export type Media = {
   content_type: string
   size: number
   sha256: string
+  parent_id: number | null
   created_at: string
 }
 export type Delivery = {
@@ -162,11 +163,20 @@ export const api = {
   addons: () => call<AddonToken[]>('GET', '/api/addons'),
   createAddon: (b: { name: string; scopes: string[]; kinds: string[] }) => call<AddonToken>('POST', '/api/addons', b),
   revokeAddon: (id: number) => call<AddonToken>('DELETE', `/api/addons/${id}`),
+  jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
+  createJob: (kind: string, subject: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject }),
   jobs: () => call<Job[]>('GET', '/api/jobs'),
   people: () => call<Person[]>('GET', '/api/people'),
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
     call<Person>('POST', '/api/people', b),
   setRole: (id: number, role: string) => call<Person>('PATCH', `/api/people/${id}`, { role }),
+}
+
+export type Transcript = { language: string; segments: { start: number; end: number; text: string }[] }
+export const getTranscript = async (mediaId: number): Promise<Transcript> => {
+  const r = await fetch(`/api/library/${mediaId}/file`, { credentials: 'same-origin' })
+  if (!r.ok) throw new ApiError(r.status, 'Couldn\'t open the transcript')
+  return (await r.json()) as Transcript
 }
 
 export const can = (me: Me, p: string) => me.permissions.includes(p)
