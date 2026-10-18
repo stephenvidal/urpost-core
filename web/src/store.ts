@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { Channel, Content, Entry, Me } from './api'
 
-export type Tab = 'today' | 'content' | 'calendar' | 'library' | 'channels' | 'people'
+export type Tab = 'today' | 'content' | 'calendar' | 'library' | 'channels' | 'addons' | 'people'
 
 /** What every screen shares: who is signed in and the working set (content, calendar, channels). */
 export interface Store {

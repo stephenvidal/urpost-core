@@ -84,6 +84,9 @@ export type ConnectApps = {
 export type Provider = { key: string; label: string; posts: boolean; live: boolean; fields: string[] }
 export type Person = { user_id: number; email: string; name: string; role: string }
 
+export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; token?: string }
+export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; progress: number; error: string | null; created_at: string }
+
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer']
 
 export class ApiError extends Error {
@@ -156,6 +159,10 @@ export const api = {
   stopBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/stop`),
   closeBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/close`),
   changeEntry: (id: number, b: Record<string, unknown>) => call<Entry>('PATCH', `/api/calendar/${id}`, b),
+  addons: () => call<AddonToken[]>('GET', '/api/addons'),
+  createAddon: (b: { name: string; scopes: string[]; kinds: string[] }) => call<AddonToken>('POST', '/api/addons', b),
+  revokeAddon: (id: number) => call<AddonToken>('DELETE', `/api/addons/${id}`),
+  jobs: () => call<Job[]>('GET', '/api/jobs'),
   people: () => call<Person[]>('GET', '/api/people'),
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
     call<Person>('POST', '/api/people', b),

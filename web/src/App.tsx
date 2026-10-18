@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, can, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
+import { AddOnsScreen } from './screens/AddOns'
 import { CalendarScreen } from './screens/Calendar'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
@@ -16,6 +17,7 @@ const TABS: { id: Tab; label: string; icon: IconName; perm?: string }[] = [
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
   { id: 'library', label: 'Library', icon: 'library' },
   { id: 'channels', label: 'Channels', icon: 'channels', perm: 'channels.manage' },
+  { id: 'addons', label: 'Add-ons', icon: 'plug', perm: 'addons.manage' },
   { id: 'people', label: 'People', icon: 'people', perm: 'people.manage' },
 ]
 
@@ -129,6 +131,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
           {active === 'calendar' && <CalendarScreen />}
           {active === 'library' && <LibraryScreen />}
           {active === 'channels' && <ChannelsScreen />}
+          {active === 'addons' && <AddOnsScreen />}
           {active === 'people' && <PeopleScreen />}
         </div></main>
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
