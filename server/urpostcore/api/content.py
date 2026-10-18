@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from ..deps import Auth, current, require
+from ..models import Approval, ContentItem, MediaItem, Revision
+
+router = APIRouter(prefix="/api/content", tags=["content"])
+
+KINDS = ("post", "broadcast")
+
+
+class ContentIn(BaseModel):
+    kind: str = "post"
+    title: str = ""
+    body: str = ""
+    data: dict = Field(default_factory=dict)
+    media_id: int | None = None
+
+
+class RevisionIn(BaseModel):
+    body: str
+    data: dict = Field(default_factory=dict)
+
+
+def revision_row(r: Revision, approval: Approval | None) -> dict:
+    return {
+        "rev": r.rev, "body": r.body, "data": r.data, "author_kind": r.author_kind,
+        "created_at": r.created_at.isoformat(),
+        "approved": approval is not None,
+        "approved_by": approval.approved_by if approval else None,
+        "approved_at": approval.approved_at.isoformat() if approval else None,
+    }
+
+
+def detail(auth: Auth, c: ContentItem) -> dict:
+    revs = auth.scope.all(Revision, Revision.content_id == c.id, order_by=Revision.rev)
+    approvals = {a.revision_id: a for a in auth.scope.all(Approval)}
+    rows = [revision_row(r, approvals.get(r.id)) for r in revs]
+    approved = [r["rev"] for r in rows if r["approved"]]
+    return {
+        "id": c.id, "kind": c.kind, "title": c.title, "media_id": c.media_id,
+        "created_at": c.created_at.isoformat(), "latest_rev": rows[-1]["rev"] if rows else 0,
+        "latest_approved_rev": max(approved) if approved else None, "revisions": rows,
+    }
+
+
+def find_revision(auth: Auth, content_id: int, rev: int) -> Revision:
+    r = auth.scope.one(Revision, Revision.content_id == content_id, Revision.rev == rev)
+    if not r:
+        raise HTTPException(404, "No such revision")
+    return r
+
+
+@router.get("")
+def list_content(auth: Auth = Depends(current)):
+    return [detail(auth, c) for c in auth.scope.all(ContentItem, order_by=ContentItem.id.desc())]
+
+
+@router.post("", status_code=201)
+def create(body: ContentIn, auth: Auth = Depends(require("content.write"))):
+    if body.kind not in KINDS:
+        raise HTTPException(422, "Unknown kind")
+    if body.media_id is not None and not auth.scope.get(MediaItem, body.media_id):
+        raise HTTPException(422, "No such library item")
+    c = auth.scope.add(ContentItem(kind=body.kind, title=body.title, media_id=body.media_id, created_by=auth.user.id))
+    auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, author_id=auth.user.id))
+    auth.scope.audit("content.create", str(c.id), kind=c.kind)
+    return detail(auth, c)
+
+
+@router.get("/{content_id}")
+def get_content(content_id: int, auth: Auth = Depends(current)):
+    c = auth.scope.get(ContentItem, content_id)
+    if not c:
+        raise HTTPException(404, "Not found")
+    return detail(auth, c)
+
+
+@router.post("/{content_id}/revisions", status_code=201)
+def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("content.write"))):
+    """An edit never changes an existing revision. It writes the next one, which needs approval again."""
+    c = auth.scope.get(ContentItem, content_id)
+    if not c:
+        raise HTTPException(404, "Not found")
+    last = max(r.rev for r in auth.scope.all(Revision, Revision.content_id == c.id))
+    auth.scope.add(Revision(content_id=c.id, rev=last + 1, body=body.body, data=body.data, author_id=auth.user.id))
+    auth.scope.audit("content.edit", str(c.id), rev=last + 1)
+    return detail(auth, c)
+
+
+@router.post("/{content_id}/revisions/{rev}/approve")
+def approve(content_id: int, rev: int, auth: Auth = Depends(require("content.approve"))):
+    """Approves exactly this revision, as the signed-in person. Nothing else can call this."""
+    r = find_revision(auth, content_id, rev)
+    if not auth.scope.one(Approval, Approval.revision_id == r.id):
+        auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id))
+        auth.scope.audit("content.approve", str(content_id), rev=rev)
+    return detail(auth, auth.scope.get(ContentItem, content_id))

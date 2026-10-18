@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import hashlib
+import secrets
+
+from argon2 import PasswordHasher
+from argon2.exceptions import Argon2Error
+
+_hasher = PasswordHasher()
+
+ROLES = ("owner", "admin", "producer", "reviewer", "contributor", "viewer")
+
+# Who may do what. Fixed roles, no plans or feature gates. Approval is a permission only people hold:
+# add-on tokens (a later phase) will never be given it.
+PERMISSIONS: dict[str, set[str]] = {
+    "people.manage": {"owner", "admin"},
+    "library.write": {"owner", "admin", "producer", "contributor"},
+    "library.delete": {"owner", "admin"},
+    "content.write": {"owner", "admin", "producer", "contributor"},
+    "content.approve": {"owner", "admin", "producer", "reviewer"},
+    "schedule.edit": {"owner", "admin", "producer"},
+}
+
+
+def can(role: str, permission: str) -> bool:
+    return role in PERMISSIONS.get(permission, set())
+
+
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def verify_password(password_hash: str, password: str) -> bool:
+    try:
+        return _hasher.verify(password_hash, password)
+    except Argon2Error:
+        return False
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
