@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .. import addons
 from ..deps import Auth, current, get_db, require
-from ..models import ContentItem, MediaItem
+from ..models import ContentItem, MediaItem, Revision
 from ..storage import media_path
 
 router = APIRouter(prefix="/api/library", tags=["library"])
@@ -83,7 +83,7 @@ def delete_media(media_id: int, request: Request, auth: Auth = Depends(require("
     m = auth.scope.get(MediaItem, media_id)
     if not m:
         raise HTTPException(404, "Not found")
-    if auth.scope.one(ContentItem, ContentItem.media_id == m.id):
+    if auth.scope.one(ContentItem, ContentItem.media_id == m.id) or auth.scope.one(Revision, Revision.media_id == m.id):
         raise HTTPException(409, "Content still uses this file")
     _path(request, m).unlink(missing_ok=True)
     db.delete(m)

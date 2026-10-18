@@ -264,6 +264,38 @@ def complete(job_id: int, body: DoneIn, a: AddonAuth = Depends(addon("jobs.work"
     return {"ok": True}
 
 
+class ClipVideoIn(BaseModel):
+    media_id: int
+    poster_id: int | None = None  # a frame of it, so the app can show the clip before it plays
+
+
+@router.post("/api/addon/jobs/{job_id}/clip-video", status_code=201)
+def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("jobs.work"))):
+    """Hands back a rendered clip: the post gets a new draft revision with the latest words and this video.
+    Only for the clip job leased to this add-on (a newer cut cancels an older one), and never approved here."""
+    if "drafts.create" not in (a.token.scopes or []):
+        raise HTTPException(403, "This token lacks the drafts.create scope")
+    j = _mine(a, job_id)
+    m = a.scope.get(MediaItem, body.media_id)
+    if j.kind != "clip" or not m or m.kind != "clip" or m.parent_id != j.subject.get("recording_id"):
+        raise HTTPException(422, "That isn't this job's clip")
+    c = a.scope.get(ContentItem, j.subject.get("content_id") or 0)
+    if not c:
+        raise HTTPException(404, "The post is gone")
+    last = max(a.scope.all(Revision, Revision.content_id == c.id), key=lambda r: r.rev)
+    p = j.payload or {}
+    clip = {k: p.get(k) for k in ("start", "end", "format", "captions")} | {"job_id": j.id}
+    cover = a.scope.get(MediaItem, body.poster_id) if body.poster_id else None
+    if cover and cover.kind == "image" and cover.parent_id == m.parent_id:
+        clip["poster_id"] = cover.id
+    data = (dict(last.data) if isinstance(last.data, dict) else {}) | {"clip": clip}
+    a.scope.add(Revision(content_id=c.id, rev=last.rev + 1, body=last.body, data=data, media_id=m.id,
+                         author_kind="addon", author_id=a.token.id))
+    addons.emit(a.scope, "revision.created", content_id=c.id, rev=last.rev + 1, by="addon")
+    a.scope.audit("addon.clip", str(c.id), addon=a.token.name, rev=last.rev + 1, media=m.id)
+    return {"content_id": c.id, "rev": last.rev + 1, "approved": False}
+
+
 class FailIn(BaseModel):
     error: str
     retry: bool = True
@@ -334,7 +366,7 @@ async def attach_derived(media_id: int, request: Request, filename: str, kind: s
                          a: AddonAuth = Depends(addon("media.attach"))):
     """A file made from this one (a transcript, a clip, a thumbnail). It lands in the library; the body is the raw file."""
     parent = _media(a, media_id)
-    if kind not in ("recording", "image", "document", "file"):
+    if kind not in ("recording", "clip", "image", "document", "file"):
         raise HTTPException(422, "Unknown kind")
     data = await request.body()
     m = a.scope.add(MediaItem(

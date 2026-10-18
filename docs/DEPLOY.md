@@ -61,11 +61,12 @@ Core listens only on `127.0.0.1:8291`. Pick one:
 Check which ports your tailnet already serves (`tailscale serve status`) before picking one; the hub uses another.
 
 ## Included add-ons
-Transcripts and AI drafts come with every deploy (services `transcripts` and `drafts` in `compose.yaml`, images
-`<commit>-transcripts` and `<commit>-drafts` beside core's). Nothing to do on the VPS: turn them on in the app under
+Transcripts, AI drafts and Clips come with every deploy (services `transcripts`, `drafts` and `clips` in `compose.yaml`,
+images `<commit>-transcripts`, `<commit>-drafts` and `<commit>-clips` beside core's). Nothing to do on the VPS: turn them on in the app under
 Add-ons › Included, and give AI drafts its AI key there. The first transcript downloads the speech model (about
 500 MB, kept in the `whisper-models` volume). On the one CPU a 50-minute recording takes a while to transcribe; it runs
-at low priority and gets no new work while a broadcast is near.
+at low priority and gets no new work while a broadcast is near. Clips render with ffmpeg the same way (low priority, no
+new work near a broadcast); a one-minute vertical clip takes about a minute on one CPU (estimate, not yet measured there).
 
 ## Things to know
 - Fresh data: core starts empty (`/api/setup` creates the organization). Nothing is copied from the hub.

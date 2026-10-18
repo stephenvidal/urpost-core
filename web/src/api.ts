@@ -9,6 +9,7 @@ export type Revision = {
   rev: number
   body: string
   data: Record<string, unknown>
+  media_id: number | null
   author_kind: string
   author_name?: string | null
   created_at: string
@@ -92,6 +93,9 @@ export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | nul
 export type Bundled = { slug: string; name: string; blurb: string; kinds: string[]; scopes: string[]; installed: boolean; on: boolean; token_id: number | null; last_used_at: string | null; settings: AISettings | null }
 /** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */
 export type AIDraft = { part: 'video' | 'clip'; recording_id: number; job_id: number; model: string; title_options?: string[]; notes?: string[]; brand_rev?: number | null; start?: number; end?: number; quote?: string }
+/** The cut a rendered clip was made with (Revision.data.clip), set by the clips add-on. */
+export type ClipCut = { start: number; end: number; format: 'vertical' | 'square' | 'landscape'; captions: boolean; job_id: number; poster_id?: number }
+export const clipOf = (r: Revision | undefined): ClipCut | null => (r?.data && typeof r.data.clip === 'object' && r.data.clip ? (r.data.clip as ClipCut) : null)
 export const aiOf = (r: Revision | undefined): AIDraft | null => (r?.data && typeof r.data.ai === 'object' && r.data.ai ? (r.data.ai as AIDraft) : null)
 
 export type BrandSpeaker = { name: string; title: string; refer_as: string; usual: boolean }
@@ -194,6 +198,8 @@ export const api = {
   saveAddonSettings: (slug: string, b: { provider: string; model: string; base_url: string; api_key: string | null }) =>
     call<Bundled>('PUT', `/api/addons/bundled/${slug}/settings`, b),
   jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
+  makeClip: (contentId: number, b: { start: number; end: number; format: string; captions: boolean }) =>
+    call<{ job_id: number; status: string }>('POST', `/api/content/${contentId}/clip`, b),
   createJob: (kind: string, subject: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject }),
   jobs: () => call<Job[]>('GET', '/api/jobs'),
   brand: () => call<BrandState>('GET', '/api/brand'),

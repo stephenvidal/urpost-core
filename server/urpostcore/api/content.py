@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from .. import addons
 from ..deps import Auth, current, require
-from ..models import AddonToken, Approval, ContentItem, MediaItem, Revision
+from ..models import AddonToken, Approval, ContentItem, Job, MediaItem, Revision
 
 router = APIRouter(prefix="/api/content", tags=["content"])
 
@@ -21,12 +21,23 @@ class ContentIn(BaseModel):
 
 class RevisionIn(BaseModel):
     body: str
-    data: dict = Field(default_factory=dict)
+    data: dict | None = None  # left out: the next revision keeps the last one's (an AI draft's moment, a clip's cut)
+
+
+class ClipIn(BaseModel):
+    start: float
+    end: float
+    format: str = "vertical"
+    captions: bool = True
+
+
+CLIP_FORMATS = ("vertical", "square", "landscape")
+CLIP_MIN_S, CLIP_MAX_S = 5.0, 180.0
 
 
 def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, str] | None = None) -> dict:
     return {
-        "rev": r.rev, "body": r.body, "data": r.data, "author_kind": r.author_kind,
+        "rev": r.rev, "body": r.body, "data": r.data, "media_id": r.media_id, "author_kind": r.author_kind,
         "author_name": (addon_names or {}).get(r.author_id or 0) if r.author_kind == "addon" else None,
         "created_at": r.created_at.isoformat(),
         "approved": approval is not None,
@@ -86,11 +97,48 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
     c = auth.scope.get(ContentItem, content_id)
     if not c:
         raise HTTPException(404, "Not found")
-    last = max(r.rev for r in auth.scope.all(Revision, Revision.content_id == c.id))
-    auth.scope.add(Revision(content_id=c.id, rev=last + 1, body=body.body, data=body.data, author_id=auth.user.id))
-    auth.scope.audit("content.edit", str(c.id), rev=last + 1)
-    addons.emit(auth.scope, "revision.created", content_id=c.id, rev=last + 1, by="user")
+    prev = _latest(auth, c.id)
+    # A rendered clip stays with the words: changing the caption keeps the video, and both need approval again.
+    auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=body.body, data=prev.data if body.data is None else body.data,
+                            media_id=prev.media_id, author_id=auth.user.id))
+    auth.scope.audit("content.edit", str(c.id), rev=prev.rev + 1)
+    addons.emit(auth.scope, "revision.created", content_id=c.id, rev=prev.rev + 1, by="user")
     return detail(auth, c)
+
+
+def _latest(auth: Auth, content_id: int) -> Revision:
+    return max(auth.scope.all(Revision, Revision.content_id == content_id), key=lambda r: r.rev)
+
+
+@router.post("/{content_id}/clip", status_code=201)
+def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.create"))):
+    """Queues the video for a clip post: this moment of its recording, cut and framed by the clips add-on.
+    The video comes back as the post's next revision, which a person approves like any other."""
+    c = auth.scope.get(ContentItem, content_id)
+    if not c:
+        raise HTTPException(404, "Not found")
+    last = _latest(auth, c.id)
+    ai = last.data.get("ai") if isinstance(last.data, dict) and isinstance(last.data.get("ai"), dict) else {}
+    rec = auth.scope.get(MediaItem, ai.get("recording_id") or 0) if ai.get("recording_id") else None
+    if rec is None or rec.kind != "recording":
+        raise HTTPException(422, "This post isn't a moment from a recording")
+    if body.format not in CLIP_FORMATS:
+        raise HTTPException(422, "Choose vertical, square or landscape")
+    start, end = round(max(0.0, body.start), 2), round(body.end, 2)
+    if end - start < CLIP_MIN_S:
+        raise HTTPException(422, f"A clip needs at least {int(CLIP_MIN_S)} seconds")
+    if end - start > CLIP_MAX_S:
+        raise HTTPException(422, "Keep clips under 3 minutes")
+    if "clip" not in addons.registered_kinds(auth.scope):
+        raise HTTPException(409, "Turn on the Clips add-on first")
+    subject = {"content_id": c.id, "recording_id": rec.id}
+    for j in auth.scope.all(Job, Job.kind == "clip", Job.status.in_(("queued", "leased"))):
+        if j.subject == subject:  # a newer cut replaces one still waiting or rendering
+            j.status, j.lease_until, j.error = "canceled", None, "Replaced by a newer cut"
+    j = addons.enqueue(auth.scope, "clip", subject, {"start": start, "end": end, "format": body.format,
+                                                     "captions": body.captions, "rev": last.rev, "title": c.title})
+    auth.scope.audit("content.clip", str(c.id), job=j.id)
+    return {"job_id": j.id, "status": j.status}
 
 
 @router.post("/{content_id}/revisions/{rev}/approve")
