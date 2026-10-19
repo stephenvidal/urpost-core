@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { aiOf, api, can, type Content } from '../api'
+import { aiOf, api, can, clipOf, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
+import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 
 type Filter = 'all' | 'needs' | 'approved'
 
@@ -96,6 +96,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
         <div className="stack">
           <p className="body-text">{last.body}</p>
           <AIDetails c={c} />
+          {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           <div className="cluster">
             {last.approved
               ? <Pill tone="ok">Revision {last.rev} approved</Pill>
@@ -120,7 +121,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
               <div className="row" key={r.rev} style={{ alignItems: 'flex-start' }}>
                 <span className="row-main">
                   <span className="spread"><span className="row-title">Revision {r.rev}</span><Pill tone={r.approved ? 'ok' : ''}>{r.approved ? 'Approved' : 'Not approved'}</Pill></span>
-                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind === 'addon' ? (r.author_name ?? 'an add-on') : 'a person'}</span>
+                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind === 'addon' ? (r.author_name ?? 'an add-on') : 'a person'}{r.media_id ? ' · with video' : ''}</span>
                   <span className="muted" style={{ overflowWrap: 'anywhere' }}>{r.body}</span>
                 </span>
               </div>
@@ -144,7 +145,6 @@ function AIDetails({ c }: { c: Content }) {
         <>
           <span className="row-title">Clip from {mmss(ai.start ?? 0)} to {mmss(ai.end ?? 0)}</span>
           {ai.quote && <blockquote className="quote">“{ai.quote}”</blockquote>}
-          <span className="faint">The clip video itself comes with the clips add-on. Until then this is the caption for it.</span>
         </>
       )}
       {ai.part === 'video' && (ai.title_options?.length ?? 0) > 0 && (
@@ -154,6 +154,81 @@ function AIDetails({ c }: { c: Content }) {
         </>
       )}
       {(ai.notes ?? []).map((n) => <span key={n} className="faint">{n}.</span>)}
+    </div>
+  )
+}
+
+const FORMATS: { key: ClipCut['format']; label: string }[] = [{ key: 'vertical', label: 'Vertical' }, { key: 'square', label: 'Square' }, { key: 'landscape', label: 'Landscape' }]
+const RATIO: Record<ClipCut['format'], string> = { vertical: '9 / 16', square: '1 / 1', landscape: '16 / 9' }
+
+/** "1:05" or "65" to seconds; null when it can't be read. */
+function seconds(t: string): number | null {
+  const m = t.trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/)
+  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null
+}
+
+/** The clip's video: the one the latest revision carries (what gets approved and posted), and the cut to make another. */
+function ClipPanel({ c }: { c: Content }) {
+  const { me, refresh } = useStore()
+  const ai = aiOf(c.revisions[0])!
+  const last = c.revisions[c.revisions.length - 1]
+  const cut = clipOf(last)
+  const kinds = useLoad(() => api.jobKinds())
+  const jobs = useLoad(() => api.jobs())
+  const job = (jobs.data ?? []).find((j) => j.kind === 'clip' && j.subject.content_id === c.id)
+  const working = !!job && (job.status === 'queued' || job.status === 'leased')
+  const [fmt, setFmt] = useState<ClipCut['format']>(cut?.format ?? 'vertical')
+  const [captions, setCaptions] = useState(cut?.captions ?? true)
+  const [from, setFrom] = useState(mmss(cut?.start ?? ai.start ?? 0))
+  const [to, setTo] = useState(mmss(cut?.end ?? ai.end ?? 0))
+  const [open, setOpen] = useState(!last.media_id)
+  const { busy, run } = useDo()
+  const s = seconds(from), e = seconds(to)
+  const len = s !== null && e !== null ? e - s : null
+  const bad = len === null ? 'Write times like 1:05' : len < 5 ? 'A clip needs at least 5 seconds' : len > 180 ? 'Keep clips under 3 minutes' : ''
+  const may = can(me, 'jobs.create'), on = (kinds.data ?? []).includes('clip')
+
+  const reloadJobs = jobs.reload
+  useEffect(() => {  // follow the render, then pick up the revision it makes
+    if (!working) return
+    const t = window.setInterval(() => { void reloadJobs(); void refresh() }, 4000)
+    return () => window.clearInterval(t)
+  }, [working, reloadJobs, refresh])
+
+  return (
+    <div className="clip-panel stack-s">
+      {last.media_id ? (
+        <div className="clip-frame" style={{ aspectRatio: RATIO[cut?.format ?? 'vertical'] }}>
+          <video key={last.media_id} src={`/api/library/${last.media_id}/file`} poster={cut?.poster_id ? `/api/library/${cut.poster_id}/file` : undefined} controls playsInline preload="metadata" />
+        </div>
+      ) : null}
+      {last.media_id && cut && (
+        <span className="faint">{FORMATS.find((f) => f.key === cut.format)?.label} · {mmss(cut.start)} to {mmss(cut.end)}{cut.captions ? ' · captions' : ''} · part of revision {last.rev}{last.approved ? ', approved' : ', approve it to post this video'}</span>
+      )}
+      {working ? (
+        <div className="cluster"><Pill tone="gold">{job!.status === 'leased' ? `Making the video ${Math.round(job!.progress * 100)}%` : 'Waiting to make the video'}</Pill></div>
+      ) : job?.status === 'failed' ? <Notice tone="bad">The last cut didn't work{job.error ? `: ${job.error}` : ''}.</Notice> : null}
+      {may && !working && (open ? (
+        <div className="stack-s">
+          <div className="two">
+            <Field label="Starts at"><input className="input" inputMode="decimal" value={from} onChange={(x) => setFrom(x.target.value)} /></Field>
+            <Field label="Ends at"><input className="input" inputMode="decimal" value={to} onChange={(x) => setTo(x.target.value)} /></Field>
+          </div>
+          <div><div className="seg" role="group" aria-label="Shape">
+            {FORMATS.map((f) => <button key={f.key} type="button" aria-pressed={fmt === f.key} onClick={() => setFmt(f.key)}>{f.label}</button>)}
+          </div></div>
+          <label className="check"><input type="checkbox" checked={captions} onChange={() => setCaptions(!captions)} />Captions from the transcript</label>
+          {!on && <span className="faint">Turn on Clips in Add-ons to make the video.</span>}
+          {on && bad && <span className="faint">{bad}.</span>}
+          <div className="cluster">
+            <button className="btn primary" disabled={busy || !on || !!bad} onClick={() => void run(async () => {
+              await api.makeClip(c.id, { start: s!, end: e!, format: fmt, captions }); await jobs.reload(); setOpen(false)
+            }, 'Making the video')}><Icon name="video" size={18} />{last.media_id ? 'Make it again' : 'Make the video'}</button>
+            {last.media_id && <button className="btn" onClick={() => setOpen(false)}>Cancel</button>}
+          </div>
+          <span className="faint">The video comes back as a new revision of this post, for approval.{len !== null && !bad ? ` ${Math.round(len)} seconds.` : ''}</span>
+        </div>
+      ) : last.media_id ? <div><button className="btn sm" onClick={() => setOpen(true)}><Icon name="edit" size={16} />Change the cut</button></div> : null)}
     </div>
   )
 }

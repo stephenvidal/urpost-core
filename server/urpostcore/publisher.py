@@ -111,10 +111,11 @@ class Publisher:
     # ---- sending --------------------------------------------------------------------------------
     def _item(self, scope: Scope, content: ContentItem, rev: Revision, privacy: str = "public") -> tuple[OutItem, str | None]:
         item = OutItem(title=content.title, text=rev.body, privacy=privacy)
-        media = scope.get(MediaItem, content.media_id) if content.media_id else None
+        mid = rev.media_id or content.media_id  # a revision's own file (a rendered clip) is what was approved
+        media = scope.get(MediaItem, mid) if mid else None
         kind = None
         if media is not None:
-            kind = {"image": "image", "recording": "video"}.get(media.kind)
+            kind = {"image": "image", "recording": "video", "clip": "video"}.get(media.kind)
             if kind:
                 item.media_kind, item.media_path = kind, media_path(self.settings.media_dir, media)
                 item.media_mime, item.media_filename = media.content_type, media.filename

@@ -1,13 +1,29 @@
 # urPost Core on the VPS, beside (never touching) the production hub. See docs/DEPLOY.md.
 name: urpost-core
 services:
+  # The only published port. It holds a request for up to a minute while core is being replaced (a deploy
+  # recreates it for a few seconds), so a visitor waits briefly instead of getting a 502 or a blank page.
+  # A deploy leaves it running (its definition doesn't change). After editing deploy/front/Caddyfile:
+  # `docker compose -p urpost-core ... up -d --force-recreate front`.
+  front:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8291:8080"
+    volumes:
+      - ./deploy/front/Caddyfile:/etc/caddy/Caddyfile:ro
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   core:
     image: ${URPOST_IMAGE:-urpost-core:dev}
     build: .
     restart: unless-stopped
     init: true
-    ports:
-      - "127.0.0.1:8291:8200"
     env_file:
       - path: ${URPOST_ENV_FILE:-private.env}
         required: false
@@ -23,6 +39,7 @@ services:
       # Core writes each included add-on's key into that add-on's own volume when a person turns it on.
       - transcripts-key:/addon-keys/transcripts
       - drafts-key:/addon-keys/ai-drafts
+      - clips-key:/addon-keys/clips
     healthcheck:
       test: ["CMD", "python", "-m", "urpostcore.healthcheck", "serve"]
       interval: 15s
@@ -76,8 +93,29 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  clips:
+    image: ${URPOST_IMAGE:-urpost-core:dev}-clips
+    build: addons/clips
+    restart: unless-stopped
+    init: true
+    cpu_shares: 128
+    mem_limit: 768m
+    environment:
+      URPOST_URL: http://core:8200
+      URPOST_ADDON_TOKEN_FILE: /key/token
+    volumes:
+      - clips-key:/key:ro
+    tmpfs:
+      - /tmp:size=2g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   urpost-data: {}
   transcripts-key: {}
   drafts-key: {}
+  clips-key: {}
   whisper-models: {}
