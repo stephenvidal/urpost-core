@@ -23,6 +23,7 @@ export type Content = {
   title: string
   media_id: number | null
   created_at: string
+  archived_at: string | null
   latest_rev: number
   latest_approved_rev: number | null
   revisions: Revision[]
@@ -74,10 +75,16 @@ export type Channel = {
   name: string
   external_id: string
   external_name: string
-  status: 'unchecked' | 'connected' | 'error'
+  status: 'unchecked' | 'connected' | 'error' | 'removed'
   last_error: string | null
   last_checked_at: string | null
   has_login: boolean
+  /** Removed channels stay in the list only so old receipts can still name them. */
+  removed: boolean
+}
+export type ChannelUsage = {
+  upcoming: { id: number; title: string; scheduled_at: string; status: string; only_channel: boolean; live: boolean }[]
+  busy: string | null
 }
 export type ConnectApps = {
   google: { configured: boolean; client_id: string | null }
@@ -182,6 +189,9 @@ export const api = {
     return call<Media>('POST', '/api/library', f)
   },
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
+  renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
+  archive: (id: number) => call<Content>('POST', `/api/content/${id}/archive`),
+  restore: (id: number) => call<Content>('POST', `/api/content/${id}/restore`),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
   schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
     call<Entry>('POST', '/api/calendar', b),
@@ -193,6 +203,10 @@ export const api = {
   addChannel: (b: { provider: string; name: string; external_id: string; token?: string; secrets?: Record<string, string> }) =>
     call<Channel>('POST', '/api/channels', b),
   checkChannel: (id: number) => call<Channel>('POST', `/api/channels/${id}/check`),
+  editChannel: (id: number, b: { name?: string; token?: string; secrets?: Record<string, string> }) => call<Channel>('PATCH', `/api/channels/${id}`, b),
+  channelUsage: (id: number) => call<ChannelUsage>('GET', `/api/channels/${id}/usage`),
+  removeChannel: (id: number) => call<{ ok: boolean; entries_changed: number; entries_cancelled: number }>('DELETE', `/api/channels/${id}`),
+  removeApp: (p: 'google' | 'facebook') => call('DELETE', `/api/connect/apps/${p}`),
   connectApps: () => call<ConnectApps>('GET', '/api/connect/apps'),
   setGoogleApp: (b: { client_id: string; client_secret: string }) => call('PUT', '/api/connect/apps/google', b),
   setFacebookApp: (b: { app_id: string; app_secret: string }) => call('PUT', '/api/connect/apps/facebook', b),
@@ -231,6 +245,8 @@ export const api = {
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
     call<Person>('POST', '/api/people', b),
   setRole: (id: number, role: string) => call<Person>('PATCH', `/api/people/${id}`, { role }),
+  editPerson: (id: number, b: { name?: string; role?: string }) => call<Person>('PATCH', `/api/people/${id}`, b),
+  removePerson: (id: number) => call('DELETE', `/api/people/${id}`),
 }
 
 export type Transcript = { language: string; segments: { start: number; end: number; text: string }[] }

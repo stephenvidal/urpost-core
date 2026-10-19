@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from .. import addons
 from ..deps import Auth, current, require
-from ..models import AddonToken, Approval, ContentItem, Job, MediaItem, Revision
+from ..models import AddonToken, Approval, Broadcast, CalendarEntry, ContentItem, Job, MediaItem, Revision, as_utc, now
 
 router = APIRouter(prefix="/api/content", tags=["content"])
 
@@ -54,7 +54,7 @@ def detail(auth: Auth, c: ContentItem) -> dict:
     approved = [r["rev"] for r in rows if r["approved"]]
     return {
         "id": c.id, "kind": c.kind, "title": c.title, "media_id": c.media_id,
-        "created_at": c.created_at.isoformat(), "latest_rev": rows[-1]["rev"] if rows else 0,
+        "created_at": c.created_at.isoformat(), "archived_at": as_utc(c.archived_at).isoformat() if c.archived_at else None, "latest_rev": rows[-1]["rev"] if rows else 0,
         "latest_approved_rev": max(approved) if approved else None, "revisions": rows,
     }
 
@@ -91,12 +91,61 @@ def get_content(content_id: int, auth: Auth = Depends(current)):
     return detail(auth, c)
 
 
-@router.post("/{content_id}/revisions", status_code=201)
-def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("content.write"))):
-    """An edit never changes an existing revision. It writes the next one, which needs approval again."""
+@router.post("/{content_id}/archive")
+def archive(content_id: int, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    """Puts content away. Anything still scheduled for it is cancelled and work queued for it is dropped.
+    Nothing is deleted, and nothing is archived while it is being sent or is on air."""
     c = auth.scope.get(ContentItem, content_id)
     if not c:
         raise HTTPException(404, "Not found")
+    if c.archived_at:
+        return detail(auth, c)
+    entries = auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id)
+    if any(e.status == "publishing" for e in entries):
+        raise HTTPException(409, "It's being sent right now. Archive it once that's done")
+    for e in entries:
+        b = auth.scope.one(Broadcast, Broadcast.entry_id == e.id)
+        if b and b.status in ("starting", "live", "finalizing", "recovery_required"):
+            raise HTTPException(409, "Its broadcast is on air or needs a decision. Archive it once that's settled")
+    cancelled = 0
+    for e in entries:
+        if e.status in ("scheduled", "held"):
+            e.status, e.note = "cancelled", "Cancelled because the content was archived"
+            request.app.state.broadcaster.sync_entry(auth.scope, e)
+            cancelled += 1
+    for j in auth.scope.all(Job, Job.status.in_(("queued", "leased"))):
+        if (j.subject or {}).get("content_id") == c.id:
+            j.status, j.lease_until, j.error = "canceled", None, "The content was archived"
+    c.archived_at = now()
+    auth.scope.audit("content.archive", str(c.id), entries_cancelled=cancelled)
+    return detail(auth, c)
+
+
+@router.post("/{content_id}/restore")
+def restore(content_id: int, auth: Auth = Depends(require("schedule.edit"))):
+    """Brings archived content back. Cancelled entries stay cancelled: schedule it again if it should go out."""
+    c = auth.scope.get(ContentItem, content_id)
+    if not c:
+        raise HTTPException(404, "Not found")
+    if c.archived_at:
+        c.archived_at = None
+        auth.scope.audit("content.restore", str(c.id))
+    return detail(auth, c)
+
+
+def _open(auth: Auth, content_id: int) -> ContentItem:
+    c = auth.scope.get(ContentItem, content_id)
+    if not c:
+        raise HTTPException(404, "Not found")
+    if c.archived_at:
+        raise HTTPException(409, "This is archived. Restore it first")
+    return c
+
+
+@router.post("/{content_id}/revisions", status_code=201)
+def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("content.write"))):
+    """An edit never changes an existing revision. It writes the next one, which needs approval again."""
+    c = _open(auth, content_id)
     prev = _latest(auth, c.id)
     # A rendered clip stays with the words: changing the caption keeps the video, and both need approval again.
     auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=body.body, data=prev.data if body.data is None else body.data,
@@ -114,9 +163,7 @@ def _latest(auth: Auth, content_id: int) -> Revision:
 def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.create"))):
     """Queues the video for a clip post: this moment of its recording, cut and framed by the clips add-on.
     The video comes back as the post's next revision, which a person approves like any other."""
-    c = auth.scope.get(ContentItem, content_id)
-    if not c:
-        raise HTTPException(404, "Not found")
+    c = _open(auth, content_id)
     last = _latest(auth, c.id)
     ai = last.data.get("ai") if isinstance(last.data, dict) and isinstance(last.data.get("ai"), dict) else {}
     rec = auth.scope.get(MediaItem, ai.get("recording_id") or 0) if ai.get("recording_id") else None

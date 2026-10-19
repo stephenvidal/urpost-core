@@ -45,7 +45,8 @@ def _row(auth: Auth, e: CalendarEntry) -> dict:
 
 def _channels(auth: Auth, ids: list[int]) -> list[int]:
     for cid in ids:
-        if not auth.scope.get(Channel, cid):
+        ch = auth.scope.get(Channel, cid)
+        if not ch or ch.status == "removed":
             raise HTTPException(422, f"No such channel: {cid}")
     return list(dict.fromkeys(ids))
 
@@ -57,8 +58,11 @@ def _aware(d: datetime) -> datetime:
 
 
 def _approved_revision(auth: Auth, content_id: int, rev: int) -> Revision:
-    if not auth.scope.get(ContentItem, content_id):
+    c = auth.scope.get(ContentItem, content_id)
+    if not c:
         raise HTTPException(404, "No such content")
+    if c.archived_at:
+        raise HTTPException(409, "This content is archived. Restore it first")
     r = find_revision(auth, content_id, rev)
     if not auth.scope.one(Approval, Approval.revision_id == r.id):
         raise HTTPException(409, "That revision hasn't been approved")

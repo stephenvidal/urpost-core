@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { aiOf, api, can, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { bytes, dateShort, Empty, Glyph, Icon, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
+import { bytes, dateShort, Empty, Field, Glyph, Icon, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
 
 const iconFor = (k: string, t: string): IconName => (t.startsWith('image/') ? 'image' : k === 'recording' || t.startsWith('video/') || t.startsWith('audio/') ? 'video' : 'file')
 
@@ -67,6 +67,7 @@ export function LibraryScreen() {
       )}
       {sel && (
         <Sheet title={sel.title} eyebrow={sel.kind} onClose={() => setSel(null)}>
+          {can(me, 'library.write') && <RenameForm m={sel} onSaved={async (m) => { setSel(m); await lib.reload() }} />}
           {sel.content_type.startsWith('image/') && <img src={`/api/library/${sel.id}/file`} alt={sel.title} style={{ width: '100%', borderRadius: 12 }} />}
           <p className="muted">{sel.content_type} · {bytes(sel.size)} · added {dateShort(sel.created_at, tz)}</p>
           {sel.kind === 'recording' && (
@@ -128,7 +129,7 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
 function DraftsPanel({ media, hasTranscript, job, canQueue, onChanged, onOpen }: { media: Media; hasTranscript: boolean; job?: Job; canQueue: boolean; onChanged: () => Promise<void>; onOpen: () => void }) {
   const { me, content, entries, go, refresh } = useStore()
   const { busy, run } = useDo()
-  const mine = content.filter((c) => aiOf(c.revisions[0])?.recording_id === media.id).sort((a, b) => a.id - b.id)
+  const mine = content.filter((c) => !c.archived_at && aiOf(c.revisions[0])?.recording_id === media.id).sort((a, b) => a.id - b.id)
   const open = job && (job.status === 'queued' || job.status === 'leased')
   if (!mine.length && !open && !canQueue) return null
   const waiting = mine.filter((c) => ['needs', 'edited'].includes(stageOf(c, entries))).length
@@ -172,3 +173,25 @@ function DraftsPanel({ media, hasTranscript, job, canQueue, onChanged, onOpen }:
 }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+/** Renames a library item. Only the label changes; the file and anything approved that uses it stay the same. */
+function RenameForm({ m, onSaved }: { m: Media; onSaved: (m: Media) => Promise<void> }) {
+  const [title, setTitle] = useState(m.title)
+  const [open, setOpen] = useState(false)
+  const { busy, run } = useDo()
+  if (!open) return <div><button className="btn sm quiet" onClick={() => { setTitle(m.title); setOpen(true) }}><Icon name="edit" size={16} />Rename</button></div>
+  return (
+    <form className="stack-s" onSubmit={async (e) => {
+      e.preventDefault()
+      const r = await run(() => api.renameMedia(m.id, title.trim()), 'Renamed')
+      if (r) { await onSaved(r); setOpen(false) }
+    }}>
+      <Field label="Name"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} required autoFocus /></Field>
+      <span className="faint">Only the name changes. The file, and anything approved that uses it, stays the same.</span>
+      <div className="cluster">
+        <button className="btn primary" disabled={busy || !title.trim() || title.trim() === m.title}>Save name</button>
+        <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
+  )
+}

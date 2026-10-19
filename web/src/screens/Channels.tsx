@@ -1,16 +1,17 @@
 import { useState } from 'react'
-import { api, can, type Channel, type ConnectApps, type Provider } from '../api'
+import { api, can, type Channel, type ChannelUsage, type ConnectApps, type Provider } from '../api'
 import { useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, type Tone } from '../ui'
 
-const TONE: Record<Channel['status'], Tone> = { connected: 'ok', error: 'bad', unchecked: 'warn' }
-const LABEL: Record<Channel['status'], string> = { connected: 'Connected', error: 'Needs attention', unchecked: 'Not checked' }
+const TONE: Record<Channel['status'], Tone> = { connected: 'ok', error: 'bad', unchecked: 'warn', removed: '' }
+const LABEL: Record<Channel['status'], string> = { connected: 'Connected', error: 'Needs attention', unchecked: 'Not checked', removed: 'Removed' }
 
 export function ChannelsScreen() {
-  const { me, channels, ready, refresh } = useStore()
+  const { me, channels: all, ready, refresh } = useStore()
+  const channels = all.filter((c) => !c.removed)
   const providers = useLoad(() => api.providers())
   const [adding, setAdding] = useState(false)
-  const { busy, run } = useDo()
+  const [openId, setOpenId] = useState<number | null>(null)
   const tz = me.org.timezone
   const label = (k: string) => providers.data?.find((p) => p.key === k)?.label ?? k
   const manage = can(me, 'channels.manage')
@@ -25,24 +26,29 @@ export function ChannelsScreen() {
         </Empty>
       ) : (
         <div className="list">
-          {channels.map((c) => (
-            <div className="row" key={c.id} style={{ alignItems: 'flex-start' }}>
+          {channels.map((c) => {
+            const inner = <>
               <Glyph name="channels" tone={TONE[c.status]} />
               <span className="row-main">
                 <span className="row-title">{c.name}</span>
-                <span className="muted">{label(c.provider)}{c.external_name && ` · ${c.external_name}`}</span>
+                <span className="muted">{label(c.provider)}{c.external_name && c.external_name !== c.name && ` · ${c.external_name}`}</span>
                 <span className="faint">{c.last_checked_at ? `Checked ${dateShort(c.last_checked_at, tz)}, ${timeOf(c.last_checked_at, tz)}` : 'Never checked'}</span>
                 {c.last_error && <span className="notice bad" style={{ marginTop: 6 }}>{c.last_error}</span>}
               </span>
-              <span className="stack-s" style={{ alignItems: 'flex-end' }}>
-                <Pill tone={TONE[c.status]}>{LABEL[c.status]}</Pill>
-                {manage && <button className="btn sm quiet" disabled={busy} onClick={() => void run(async () => { await api.checkChannel(c.id); await refresh() }, 'Login checked')}>Check login</button>}
-              </span>
-            </div>
-          ))}
+              <Pill tone={TONE[c.status]}>{LABEL[c.status]}</Pill>
+              {manage && <Icon name="chevron" size={18} />}
+            </>
+            return manage
+              ? <button className="row" key={c.id} style={{ alignItems: 'flex-start' }} aria-label={`Manage ${c.name}`} onClick={() => setOpenId(c.id)}>{inner}</button>
+              : <div className="row" key={c.id} style={{ alignItems: 'flex-start' }}>{inner}</div>
+          })}
         </div>
       )}
       {adding && <ConnectSheet providers={providers.data ?? []} onClose={() => setAdding(false)} onAdded={async () => { await refresh(); setAdding(false) }} />}
+      {openId !== null && channels.some((c) => c.id === openId) && (
+        <ChannelSheet c={channels.find((c) => c.id === openId)!} provider={providers.data?.find((p) => p.key === channels.find((c) => c.id === openId)!.provider)}
+          onClose={() => setOpenId(null)} />
+      )}
     </>
   )
 }
@@ -95,6 +101,7 @@ function SignInSheet({ provider, onBack, onClose }: { provider: 'youtube' | 'fac
   const [f, setF] = useState({ id: '', secret: '' })
   const { busy, run } = useDo()
   const [copied, setCopied] = useState(false)
+  const [forget, setForget] = useState(false)
   if (!apps.data) return <Sheet title={t.title} eyebrow="Channels" onClose={onClose}><Skeleton rows={2} /></Sheet>
   const app: ConnectApps['google'] | ConnectApps['facebook'] = provider === 'youtube' ? apps.data.google : apps.data.facebook
   const uri = provider === 'youtube' ? apps.data.redirect_uris.google : apps.data.redirect_uris.facebook
@@ -135,7 +142,14 @@ function SignInSheet({ provider, onBack, onClose }: { provider: 'youtube' | 'fac
           <>
             <Notice tone="ok">Your {t.who} app is set up{savedId ? ` (${savedId})` : ''}. You'll sign in on {t.who} and come straight back here.</Notice>
             <button className="btn primary block" disabled={busy} onClick={() => void run(go)}>Continue to {t.who}</button>
-            <button className="btn quiet block" onClick={() => setEdit(true)}>Change app details</button>
+            <div className="cluster" style={{ justifyContent: 'center' }}>
+              <button className="btn quiet" onClick={() => setEdit(true)}>Change app details</button>
+              {forget
+                ? <><button className="btn danger" disabled={busy} onClick={() => void run(async () => { await api.removeApp(provider === 'youtube' ? 'google' : 'facebook'); setForget(false); await apps.reload() }, 'App details removed')}>Yes, remove them</button>
+                  <button className="btn" onClick={() => setForget(false)}>Keep</button></>
+                : <button className="btn quiet danger" onClick={() => setForget(true)}>Remove app details</button>}
+            </div>
+            {forget && <p className="faint">Channels already connected keep working: each has its own login. Connecting another one by sign-in will ask for the app details again.</p>}
           </>
         )}
         <button className="btn quiet block" onClick={onBack}>Back</button>
@@ -183,5 +197,123 @@ function AddSheet({ providers, onClose, onAdded }: { providers: Provider[]; onCl
         <button className="btn primary block" disabled={busy}>Add channel</button>
       </form>
     </Sheet>
+  )
+}
+
+const SIGNS_IN: Record<string, 'youtube' | 'facebook'> = { youtube: 'youtube', facebook: 'facebook' }
+const WHERE: Record<string, string> = { youtube: 'your Google account’s third-party access page', facebook: 'Facebook’s Business Integrations settings', instagram: 'Facebook’s Business Integrations settings' }
+
+/** One channel: rename it, give it a new login, or remove it. Removing warns about what is still scheduled to it. */
+function ChannelSheet({ c, provider, onClose }: { c: Channel; provider?: Provider; onClose: () => void }) {
+  const { me, refresh } = useStore()
+  const tz = me.org.timezone
+  const { busy, run } = useDo()
+  const [name, setName] = useState(c.name)
+  const [mode, setMode] = useState<'view' | 'login' | 'signin' | 'remove'>('view')
+  const [secrets, setSecrets] = useState<Record<string, string>>({})
+  const [usage, setUsage] = useState<ChannelUsage | null>(null)
+  if (mode === 'signin' && SIGNS_IN[c.provider]) return <SignInSheet provider={SIGNS_IN[c.provider]} onBack={() => setMode('view')} onClose={onClose} />
+  const fields = provider?.fields ?? ['token']
+  const askRemove = async () => {
+    const u = await run(() => api.channelUsage(c.id))
+    if (u) { setUsage(u); setMode('remove') }
+  }
+  const changed = usage?.upcoming.filter((u) => !u.only_channel) ?? []
+  const cancelled = usage?.upcoming.filter((u) => u.only_channel) ?? []
+  return (
+    <Sheet title={c.name} eyebrow={provider?.label ?? c.provider} onClose={onClose}>
+      <div className="cluster">
+        <Pill tone={TONE[c.status]}>{LABEL[c.status]}</Pill>
+        {c.external_name && <span className="faint">{c.external_name}</span>}
+      </div>
+      {mode !== 'remove' && <>
+        <form className="stack-s" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.editChannel(c.id, { name: name.trim() }), 'Name saved')) await refresh() }}>
+          <Field label="Name you'll recognize">
+            <span className="cluster">
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} style={{ flex: 1, minWidth: 0 }} />
+              <button className="btn" disabled={busy || !name.trim() || name.trim() === c.name}>Save</button>
+            </span>
+          </Field>
+          <span className="faint">Only urPost shows this name. Nothing changes on {provider?.label ?? 'the platform'}.</span>
+        </form>
+        <div className="stack-s">
+          <p className="eyebrow">Login</p>
+          {mode === 'login' ? (
+            <form className="stack-s" onSubmit={async (e) => {
+              e.preventDefault()
+              if (await run(() => api.editChannel(c.id, { secrets }), 'New login saved. Checking it…')) {
+                await run(() => api.checkChannel(c.id)); await refresh(); setSecrets({}); setMode('view')
+              }
+            }}>
+              {fields.map((k) => (
+                <Field key={k} label={k.replace(/_/g, ' ')}>
+                  <input className="input" type="password" autoComplete="off" value={secrets[k] ?? ''} onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
+                </Field>
+              ))}
+              <p className="faint">The new login replaces the old one and is checked straight away. It must point at the same account; a different one is refused.</p>
+              <div className="cluster">
+                <button className="btn primary" disabled={busy || !Object.values(secrets).some((v) => v.trim())}>Save new login</button>
+                <button type="button" className="btn" onClick={() => { setSecrets({}); setMode('view') }}>Cancel</button>
+              </div>
+            </form>
+          ) : (
+            <div className="cluster">
+              {SIGNS_IN[c.provider] && <button className="btn" onClick={() => setMode('signin')}>Sign in again</button>}
+              <button className={SIGNS_IN[c.provider] ? 'btn quiet' : 'btn'} onClick={() => setMode('login')}>Paste a new {fields.length > 1 ? 'login' : fields[0].replace(/_/g, ' ')}</button>
+              <button className="btn quiet" disabled={busy} onClick={() => void run(async () => { await api.checkChannel(c.id); await refresh() }, 'Login checked')}>Check login</button>
+            </div>
+          )}
+          {c.last_checked_at && <span className="faint">Last checked {dateShort(c.last_checked_at, tz)}, {timeOf(c.last_checked_at, tz)}</span>}
+        </div>
+        <div className="danger-zone stack-s">
+          <p className="eyebrow">Remove</p>
+          <p className="muted">Disconnects this channel from urPost and erases its login here. What was already posted stays on {provider?.label ?? 'the platform'}.</p>
+          <div><button className="btn danger" disabled={busy} onClick={() => void askRemove()}><Icon name="x" size={18} />Remove channel</button></div>
+        </div>
+      </>}
+      {mode === 'remove' && usage && (
+        <div className="stack">
+          {usage.busy ? <Notice tone="bad">{usage.busy}.</Notice> : (
+            <>
+              <p className="body-text">Remove <strong>{c.name}</strong>?</p>
+              {usage.upcoming.length === 0
+                ? <Notice tone="ok">Nothing scheduled is going to this channel.</Notice>
+                : <Notice tone="warn">{usage.upcoming.length} scheduled {usage.upcoming.length === 1 ? 'item goes' : 'items go'} to this channel. They'll change like this:</Notice>}
+              {changed.length > 0 && <div className="stack-s">
+                <span className="eyebrow">Still goes out, without this channel</span>
+                <div className="list">{changed.map((u) => <UsageRow key={u.id} u={u} tz={tz} />)}</div>
+              </div>}
+              {cancelled.length > 0 && <div className="stack-s">
+                <span className="eyebrow">Cancelled: this was its only channel</span>
+                <div className="list">{cancelled.map((u) => <UsageRow key={u.id} u={u} tz={tz} />)}</div>
+              </div>}
+              <ul className="muted" style={{ margin: 0, paddingLeft: 20 }}>
+                <li>Its login is erased from urPost straight away.</li>
+                <li>Receipts of what was already sent keep its name.</li>
+                <li>Posts and videos on {provider?.label ?? 'the platform'} stay where they are.</li>
+                {WHERE[c.provider] && <li>To also take urPost's access away on the platform, remove it in {WHERE[c.provider]}.</li>}
+                <li>You can connect it again any time.</li>
+              </ul>
+            </>
+          )}
+          <div className="cluster">
+            {!usage.busy && <button className="btn danger" disabled={busy} onClick={async () => {
+              const r = await run(() => api.removeChannel(c.id), `${c.name} removed`)
+              if (r) { await refresh(); onClose() }
+            }}>Yes, remove {c.name}</button>}
+            <button className="btn" onClick={() => setMode('view')}>{usage.busy ? 'Back' : 'Keep it'}</button>
+          </div>
+        </div>
+      )}
+    </Sheet>
+  )
+}
+
+function UsageRow({ u, tz }: { u: ChannelUsage['upcoming'][number]; tz: string }) {
+  return (
+    <div className="row" style={{ minHeight: 0, padding: '10px 16px' }}>
+      <Glyph name={u.live ? 'video' : 'calendar'} tone={u.only_channel ? 'bad' : ''} />
+      <span className="row-main"><span className="row-title">{u.title}</span><span className="faint">{dateShort(u.scheduled_at, tz)}, {timeOf(u.scheduled_at, tz)}{u.live ? ' · live' : ''}{u.status === 'held' ? ' · held' : ''}</span></span>
+    </div>
   )
 }

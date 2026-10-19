@@ -3,7 +3,7 @@ import { aiOf, api, can, clipOf, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 
-type Filter = 'all' | 'needs' | 'approved'
+type Filter = 'all' | 'needs' | 'approved' | 'archived'
 
 export function ContentScreen() {
   const { me, content, entries, ready, refresh, go, open, clearOpen } = useStore()
@@ -16,7 +16,9 @@ export function ContentScreen() {
     if (open?.content) { setSelected(open.content); clearOpen() }
   }, [open, clearOpen])
 
+  const archived = content.filter((c) => c.archived_at)
   const shown = content.filter((c) => {
+    if (filter === 'archived' || c.archived_at) return filter === 'archived' && !!c.archived_at
     const st = stageOf(c, entries)
     return filter === 'all' || (filter === 'needs' ? st === 'needs' || st === 'edited' : st !== 'needs' && st !== 'edited')
   })
@@ -29,14 +31,14 @@ export function ContentScreen() {
         {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New</button>}
       </PageHead>
       <div><div className="seg" role="group" aria-label="Filter">
-        {(['all', 'needs', 'approved'] as Filter[]).map((f) => (
-          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'needs' ? 'Needs approval' : 'Approved'}</button>
+        {(['all', 'needs', 'approved', ...(archived.length || filter === 'archived' ? ['archived'] : [])] as Filter[]).map((f) => (
+          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'needs' ? 'Needs approval' : f === 'approved' ? 'Approved' : 'Archived'}</button>
         ))}
       </div></div>
 
       {!ready ? <Skeleton rows={4} /> : shown.length === 0 ? (
         <Empty icon="content" title={content.length ? 'Nothing here' : 'No content yet'} action={can(me, 'content.write') && !content.length ? <button className="btn primary" onClick={() => setCreating(true)}>Write the first one</button> : undefined}>
-          {content.length ? 'Try another filter.' : 'Posts and broadcast descriptions you write appear here, ready for approval.'}
+          {filter === 'archived' ? 'Archived content shows here. Nothing is archived now.' : content.length ? 'Try another filter.' : 'Posts and broadcast descriptions you write appear here, ready for approval.'}
         </Empty>
       ) : (
         <div className="list">
@@ -51,7 +53,7 @@ export function ContentScreen() {
                   <span className="muted clip">{last.body}</span>
                   <span className="faint">Revision {last.rev} · {dateShort(last.created_at, tz)}</span>
                 </span>
-                <Pill tone={STAGE_TONE[st]}>{STAGE_LABEL[st]}</Pill>
+                {c.archived_at ? <Pill>Archived</Pill> : <Pill tone={STAGE_TONE[st]}>{STAGE_LABEL[st]}</Pill>}
               </button>
             )
           })}
@@ -70,14 +72,24 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   const last = c.revisions[c.revisions.length - 1]
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(last.body)
+  const [archiving, setArchiving] = useState(false)
   const { busy, run } = useDo()
   const st = stageOf(c, entries)
+  const upcoming = entries.filter((e) => e.content_id === c.id && (e.status === 'scheduled' || e.status === 'held'))
+  const sending = entries.some((e) => e.content_id === c.id && e.status === 'publishing')
   const steps = [
     { label: 'Written', done: true },
     { label: 'Approved', done: last.approved },
     { label: 'Scheduled', done: st === 'scheduled' || st === 'sent' },
     { label: 'Sent', done: st === 'sent' },
   ]
+  if (c.archived_at) return (
+    <Sheet title={c.title || `Content ${c.id}`} eyebrow="Archived" onClose={onClose}>
+      <Notice>Archived {dateShort(c.archived_at, tz)}. It is kept exactly as it was, with every revision and approval, but can't be edited or scheduled until it's restored.</Notice>
+      <p className="body-text">{last.body}</p>
+      {can(me, 'schedule.edit') && <div><button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.restore(c.id), 'Restored')) await refresh() }}><Icon name="history" size={18} />Restore</button></div>}
+    </Sheet>
+  )
   return (
     <Sheet title={c.title || `Content ${c.id}`} eyebrow={c.kind === 'post' ? 'Post' : c.media_id ? 'Live broadcast' : 'Broadcast description'} onClose={onClose}>
       <Path steps={steps} />
@@ -111,6 +123,24 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
             {can(me, 'schedule.edit') && last.approved && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
             {can(me, 'content.write') && <button className="btn" onClick={() => { setText(last.body); setEditing(true) }}><Icon name="edit" size={18} />Edit</button>}
           </div>
+        </div>
+      )}
+      {!editing && can(me, 'schedule.edit') && (
+        <div className="danger-zone stack-s">
+          <p className="eyebrow">Archive</p>
+          {sending ? <p className="muted">It's being sent right now. You can archive it once that's done.</p>
+            : archiving ? (
+              <>
+                {upcoming.length > 0
+                  ? <Notice tone="warn">{upcoming.length === 1 ? 'Its scheduled time' : `Its ${upcoming.length} scheduled times`} ({upcoming.map((e) => `${dateShort(e.scheduled_at, tz)}, ${timeOf(e.scheduled_at, tz)}`).join('; ')}) will be cancelled{upcoming.some((e) => e.live) ? ', including a live broadcast' : ''}.</Notice>
+                  : <p className="muted">Nothing is scheduled for it.</p>}
+                <p className="muted">Archiving puts it away. Nothing is deleted: every revision, approval and receipt stays, and you can restore it.</p>
+                <div className="cluster">
+                  <button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api.archive(c.id), 'Archived')) { await refresh(); onClose() } }}>Yes, archive it</button>
+                  <button className="btn" onClick={() => setArchiving(false)}>Keep it</button>
+                </div>
+              </>
+            ) : <div><button className="btn quiet danger" onClick={() => setArchiving(true)}>Archive</button></div>}
         </div>
       )}
       {c.revisions.length > 1 && (
