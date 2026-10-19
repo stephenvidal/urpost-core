@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { api, ROLES } from '../api'
+import { api, ROLES, type Person } from '../api'
 import { useStore } from '../store'
-import { Avatar, Empty, Field, Icon, PageHead, Sheet, Skeleton, useDo, useLoad } from '../ui'
+import { Avatar, Empty, Field, Icon, Notice, PageHead, Sheet, Skeleton, useDo, useLoad } from '../ui'
 
 export function PeopleScreen() {
   const { me } = useStore()
   const people = useLoad(() => api.people())
   const [adding, setAdding] = useState(false)
+  const [sel, setSel] = useState<Person | null>(null)
   const { run } = useDo()
   const roles = me.role === 'owner' ? ROLES : ROLES.filter((r) => r !== 'owner')
   return (
@@ -25,10 +26,12 @@ export function PeopleScreen() {
                 onChange={(e) => void run(async () => { await api.setRole(p.user_id, e.target.value); await people.reload() }, 'Role changed')}>
                 {ROLES.map((r) => <option key={r}>{r}</option>)}
               </select>
+              <button className="icon-btn" aria-label={`Manage ${p.name || p.email}`} onClick={() => setSel(p)}><Icon name="edit" size={18} /></button>
             </div>
           ))}
         </div>
       )}
+      {sel && <PersonSheet p={sel} self={sel.email === me.email} canOwner={me.role === 'owner'} onClose={() => setSel(null)} onChanged={async () => { await people.reload() }} />}
       {adding && <AddSheet roles={roles} onClose={() => setAdding(false)} onAdded={async () => { await people.reload(); setAdding(false) }} />}
     </>
   )
@@ -46,6 +49,46 @@ function AddSheet({ roles, onClose, onAdded }: { roles: string[]; onClose: () =>
         <Field label="Role"><select className="select" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{roles.map((r) => <option key={r}>{r}</option>)}</select></Field>
         <button className="btn primary block" disabled={busy}>Add person</button>
       </form>
+    </Sheet>
+  )
+}
+
+/** One person: change their name, or take them off the team. Their account and history stay. */
+function PersonSheet({ p, self, canOwner, onClose, onChanged }: { p: Person; self: boolean; canOwner: boolean; onClose: () => void; onChanged: () => Promise<void> }) {
+  const [name, setName] = useState(p.name)
+  const [confirm, setConfirm] = useState(false)
+  const { busy, run } = useDo()
+  const locked = p.role === 'owner' && !canOwner
+  return (
+    <Sheet title={p.name || p.email} eyebrow={p.role} onClose={onClose}>
+      <p className="muted">{p.email}</p>
+      <form className="stack-s" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.editPerson(p.user_id, { name: name.trim() }), 'Name saved')) await onChanged() }}>
+        <Field label="Name">
+          <span className="cluster">
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} disabled={locked} maxLength={200} style={{ flex: 1, minWidth: 0 }} />
+            <button className="btn" disabled={busy || locked || name.trim() === p.name}>Save</button>
+          </span>
+        </Field>
+      </form>
+      <div className="danger-zone stack-s">
+        <p className="eyebrow">Remove</p>
+        {self ? <p className="muted">You can't remove yourself. Another owner or admin can.</p>
+          : locked ? <p className="muted">Only an owner can remove an owner.</p>
+          : confirm ? (
+            <>
+              <Notice tone="warn">{p.name || p.email} is signed out of this organization straight away. Everything they wrote, approved or sent stays, with their name on it.</Notice>
+              <div className="cluster">
+                <button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api.removePerson(p.user_id), 'Removed from the team')) { await onChanged(); onClose() } }}>Yes, remove them</button>
+                <button className="btn" onClick={() => setConfirm(false)}>Keep</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="muted">Takes them off the team. You can add them again later.</p>
+              <div><button className="btn danger" onClick={() => setConfirm(true)}><Icon name="x" size={18} />Remove from the team</button></div>
+            </>
+          )}
+      </div>
     </Sheet>
   )
 }

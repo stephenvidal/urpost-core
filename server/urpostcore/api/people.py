@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import security
 from ..deps import Auth, get_db, require
-from ..models import Membership, User
+from ..models import LoginSession, Membership, User
 
 router = APIRouter(prefix="/api/people", tags=["people"])
 
@@ -19,7 +19,8 @@ class PersonIn(BaseModel):
 
 
 class RoleIn(BaseModel):
-    role: str
+    role: str | None = None
+    name: str | None = Field(None, max_length=200)
 
 
 def _row(m: Membership, u: User) -> dict:
@@ -50,19 +51,50 @@ def add_person(body: PersonIn, auth: Auth = Depends(require("people.manage")), d
     return _row(m, user)
 
 
-@router.patch("/{user_id}")
-def change_role(user_id: int, body: RoleIn, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
-    if body.role not in security.ROLES:
-        raise HTTPException(422, "Unknown role")
+def _member(auth: Auth, user_id: int) -> Membership:
     m = auth.scope.one(Membership, Membership.user_id == user_id)
     if not m:
         raise HTTPException(404, "Not a member")
-    if (m.role == "owner" or body.role == "owner") and auth.role != "owner":
-        raise HTTPException(403, "Only an owner can change an owner")
-    if m.role == "owner" and body.role != "owner":
-        owners = auth.scope.all(Membership, Membership.role == "owner")
-        if len(owners) <= 1:
+    return m
+
+
+def _last_owner(auth: Auth, m: Membership) -> bool:
+    return m.role == "owner" and len(auth.scope.all(Membership, Membership.role == "owner")) <= 1
+
+
+@router.patch("/{user_id}")
+def change(user_id: int, body: RoleIn, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
+    m = _member(auth, user_id)
+    if body.role is not None and body.role != m.role:
+        if body.role not in security.ROLES:
+            raise HTTPException(422, "Unknown role")
+        if (m.role == "owner" or body.role == "owner") and auth.role != "owner":
+            raise HTTPException(403, "Only an owner can change an owner")
+        if _last_owner(auth, m):
             raise HTTPException(409, "An organization needs at least one owner")
-    m.role = body.role
-    auth.scope.audit("person.role", str(user_id), role=body.role)
-    return _row(m, db.get(User, user_id))
+        m.role = body.role
+        auth.scope.audit("person.role", str(user_id), role=body.role)
+    user = db.get(User, user_id)
+    if body.name is not None and body.name.strip() != user.name:
+        if m.role == "owner" and auth.role != "owner":
+            raise HTTPException(403, "Only an owner can change an owner")
+        user.name = body.name.strip()
+        auth.scope.audit("person.rename", str(user_id))
+    return _row(m, user)
+
+
+@router.delete("/{user_id}")
+def remove(user_id: int, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
+    """Takes a person off this organization and signs them out of it. Their account and everything they made,
+    approved or sent stays, so history keeps their name."""
+    m = _member(auth, user_id)
+    if user_id == auth.user.id:
+        raise HTTPException(409, "You can't remove yourself. Ask another owner or admin")
+    if m.role == "owner" and auth.role != "owner":
+        raise HTTPException(403, "Only an owner can remove an owner")
+    if _last_owner(auth, m):
+        raise HTTPException(409, "An organization needs at least one owner")
+    db.query(LoginSession).filter_by(user_id=user_id, org_id=auth.org_id).delete()
+    db.delete(m)
+    auth.scope.audit("person.remove", db.get(User, user_id).email)
+    return {"ok": True}

@@ -110,6 +110,19 @@ def set_facebook(body: FacebookApp, request: Request, auth: Auth = Depends(requi
     return _set_app(request, auth, "facebook", body.app_id, body.app_secret)
 
 
+@router.delete("/api/connect/apps/{provider}")
+def remove_app(provider: str, auth: Auth = Depends(require("channels.manage"))):
+    """Forgets the Google or Facebook app details. Channels already connected keep working: each holds its own
+    login. Connecting another channel by sign-in needs the app details again."""
+    if provider not in ("google", "facebook"):
+        raise HTTPException(404, "Not found")
+    row = auth.scope.one(OAuthApp, OAuthApp.provider == provider)
+    if row:
+        auth.scope.db.delete(row)
+        auth.scope.audit("oauth_app.remove", provider)
+    return {"configured": False}
+
+
 # ---- YouTube -------------------------------------------------------------------------------------
 
 @router.post("/api/connect/youtube/start")

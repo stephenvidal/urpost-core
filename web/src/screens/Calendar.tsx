@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
-import { dateLong, dayKey, Empty, Field, Glyph, Icon, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
+import { dateLong, dayKey, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'all'
 const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'gold', published: 'ok', partial: 'warn', failed: 'bad', held: 'warn', cancelled: '' }
@@ -83,6 +83,7 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
+  const [changing, setChanging] = useState(false)
   const t = content.find((c) => c.id === e.content_id)?.title || `Content ${e.content_id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const edit = can(me, 'schedule.edit')
@@ -114,21 +115,62 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
         </div>
       </div>}
       {edit && !e.live && (e.status === 'partial' || e.status === 'failed') && <button className="btn primary" disabled={busy} onClick={() => void act(() => api.retryEntry(e.id), 'Trying again')}>Try the failed ones again</button>}
-      {edit && (e.status === 'scheduled' || e.status === 'held') && (confirm
-        ? <div className="cluster"><button className="btn danger" disabled={busy} onClick={async () => { await act(() => api.changeEntry(e.id, { status: 'cancelled' }), 'Cancelled'); onClose() }}>Yes, cancel it</button><button className="btn" onClick={() => setConfirm(false)}>Keep it</button></div>
-        : <button className="btn danger" onClick={() => setConfirm(true)}>Cancel this</button>)}
+      {edit && (e.status === 'scheduled' || e.status === 'held') && (changing
+        ? <ChangeForm e={e} onDone={() => setChanging(false)} />
+        : confirm
+          ? <div className="cluster"><button className="btn danger" disabled={busy} onClick={async () => { await act(() => api.changeEntry(e.id, { status: 'cancelled' }), 'Cancelled'); onClose() }}>Yes, cancel it</button><button className="btn" onClick={() => setConfirm(false)}>Keep it</button></div>
+          : <div className="cluster">
+              <button className={e.status === 'held' ? 'btn primary' : 'btn'} onClick={() => setChanging(true)}><Icon name="edit" size={18} />{e.status === 'held' ? 'Pick a new time' : 'Change time or channels'}</button>
+              <button className="btn quiet danger" onClick={() => setConfirm(true)}>Cancel this</button>
+            </div>)}
     </Sheet>
   )
 }
 
+/** Moves a scheduled entry, or changes where it goes. A held entry picked up at a new time goes back on the schedule. */
+function ChangeForm({ e, onDone }: { e: Entry; onDone: () => void }) {
+  const { me, channels: all, refresh } = useStore()
+  const tz = me.org.timezone
+  const providers = useLoad(() => api.providers())
+  const live = new Set((providers.data ?? []).filter((p) => p.live).map((p) => p.key))
+  // A live broadcast can only move to channels that take a live stream.
+  const channels = all.filter((c) => !c.removed && (!e.live || live.has(c.provider) || e.destinations.includes(c.id)))
+  const [f, setF] = useState({ at: isoToZoned(e.scheduled_at, tz), dest: e.destinations.filter((id) => channels.some((c) => c.id === id)) })
+  const { busy, run } = useDo()
+  return (
+    <form className="stack" onSubmit={async (ev) => {
+      ev.preventDefault()
+      const b: Record<string, unknown> = { scheduled_at: zonedToIso(f.at, tz), destinations: f.dest }
+      if (e.status === 'held') b.status = 'scheduled'
+      if (await run(() => api.changeEntry(e.id, b), 'Changed')) { await refresh(); onDone() }
+    }}>
+      <Field label={`When (${tz})`}><input className="input" type="datetime-local" value={f.at} onChange={(ev) => setF({ ...f, at: ev.target.value })} required /></Field>
+      <div className="stack-s"><span className="eyebrow">Where</span>
+        {channels.map((c) => (
+          <label className="check" key={c.id}>
+            <input type="checkbox" checked={f.dest.includes(c.id)} onChange={(ev) => setF({ ...f, dest: ev.target.checked ? [...f.dest, c.id] : f.dest.filter((x) => x !== c.id) })} />
+            {c.name}{c.status !== 'connected' && <span className="faint">login not checked</span>}
+          </label>
+        ))}
+      </div>
+      {e.live && <p className="faint">A live event already set up on a platform is taken down and set up again for the new time.</p>}
+      <div className="cluster">
+        <button className="btn primary" disabled={busy || !f.at || f.dest.length === 0}>Save changes</button>
+        <button type="button" className="btn" onClick={onDone}>Keep as it was</button>
+      </div>
+    </form>
+  )
+}
+
 function ScheduleSheet({ onClose }: { onClose: () => void }) {
-  const { me, content, channels, refresh } = useStore()
+  const { me, content, channels: all, refresh } = useStore()
+  const channels = all.filter((c) => !c.removed)
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const [f, setF] = useState({ key: '', at: '', dest: [] as number[], privacy: 'public' })
   const isLive = (() => { const c = content.find((x) => x.id === Number(f.key.split(':')[0])); return !!c && c.kind === 'broadcast' && !!c.media_id })()
   // Only approved revisions can be scheduled.
-  const choices = content.flatMap((c) => c.revisions.filter((r) => r.approved).map((r) => ({ key: `${c.id}:${r.rev}`, label: `${c.title || `Content ${c.id}`} (revision ${r.rev})` })))
+  const choices = content.filter((c) => !c.archived_at).flatMap((c) => c.revisions.filter((r) => r.approved).map((r) => ({ key: `${c.id}:${r.rev}`, label: `${c.title || `Content ${c.id}`} (revision ${r.rev})` })))
   const ready = channels.filter((c) => c.status === 'connected')
   const toYouTube = f.dest.some((id) => channels.find((c) => c.id === id)?.provider === 'youtube')
   const askPrivacy = isLive || toYouTube
