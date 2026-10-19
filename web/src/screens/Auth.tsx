@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { Field, Icon, Notice } from '../ui'
+import { Field, Icon, LogoGlyph, Notice, Wordmark } from '../ui'
 
 export function Auth({ onDone, needsSetup, setNeedsSetup }: { onDone: () => void; needsSetup: boolean; setNeedsSetup: (b: boolean) => void }) {
   const [f, setF] = useState({ org_name: '', slug: '', email: '', name: '', password: '' })
@@ -24,7 +24,8 @@ export function Auth({ onDone, needsSetup, setNeedsSetup }: { onDone: () => void
   return (
     <div className="gate">
       <aside className="gate-side" aria-hidden="true">
-        <div className="cluster"><span className="brand-tile" style={{ width: 44, height: 44 }}>uP</span><strong style={{ fontFamily: 'var(--display)', fontSize: 20 }}>urPost</strong></div>
+        <Wordmark size={44} />
+        <LogoGlyph size={300} className="wm" />
         <div>
           <p className="eyebrow">Content operations</p>
           <h2>One recording, everywhere it belongs.</h2>
@@ -34,7 +35,7 @@ export function Auth({ onDone, needsSetup, setNeedsSetup }: { onDone: () => void
       </aside>
       <main className="gate-main">
         <form className="gate-card" onSubmit={submit}>
-          <span className="brand-tile">uP</span>
+          <Wordmark size={48} />
           <div>
             <h1 className="h-page" style={{ fontSize: 30 }}>{needsSetup ? 'Set up your organization' : 'Welcome back'}</h1>
             <p className="lede" style={{ marginTop: 6 }}>{needsSetup ? 'This creates your organization and its owner account.' : 'Sign in to see what is coming up.'}</p>

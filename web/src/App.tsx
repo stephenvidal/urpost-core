@@ -11,7 +11,7 @@ import { LibraryScreen } from './screens/Library'
 import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { StoreCtx, type Store, type Tab } from './store'
-import { Avatar, Icon, type IconName, Toasts, useToast } from './ui'
+import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
 
 const TABS: { id: Tab; label: string; icon: IconName; perm?: string }[] = [
   { id: 'today', label: 'Today', icon: 'today' },
@@ -53,7 +53,7 @@ export function App() {
   }, [])
   useEffect(() => { void load() }, [load])
 
-  if (me === undefined) return <div className="gate-main" aria-busy="true"><div className="skel" style={{ width: 160, height: 14 }} /></div>
+  if (me === undefined) return <div className="gate-main splash" aria-busy="true" aria-label="Loading"><Logo size={56} /></div>
   return (
     <Toasts>
       {me === null
@@ -118,14 +118,13 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
     go: (t, o) => { setTab(t); setOpen(o ?? null) },
     clearOpen: () => setOpen(null),
   }
-  const initials = me.org.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
   const who = me.name || me.email
 
   return (
     <StoreCtx.Provider value={store}>
       <div className="app">
         <header className="topbar">
-          <span className="brand-tile">{initials}</span>
+          <Logo />
           <span className="org"><strong className="clip">{me.org.name}</strong><span>{me.role}</span></span>
           <button className="icon-btn" aria-label="Alerts" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" /></button>
           <button className="icon-btn" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
@@ -145,7 +144,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">
           <div className="rail-brand">
-            <span className="brand-tile">{initials}</span>
+            <Logo />
             <span className="org"><strong className="clip">{me.org.name}</strong><span>urPost</span></span>
           </div>
           {tabs.map((t) => (
