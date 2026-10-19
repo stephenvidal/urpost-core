@@ -207,6 +207,7 @@ class Broadcaster:
             changed = as_utc(bc.publish_at) != as_utc(entry.scheduled_at) or bc.revision_id != entry.revision_id
             if bc.status in {"primed", "priming"} and (changed or entry.status == "cancelled"):
                 self.cancel_destinations(db, bc)  # the event was made for the old time, text or is not wanted
+            self._drop_unwanted(db, bc, entry)
             bc.revision_id, bc.media_id, bc.publish_at = entry.revision_id, m.id, entry.scheduled_at
             if entry.status == "cancelled":
                 bc.status = "canceled"
@@ -393,6 +394,22 @@ class Broadcaster:
             except Exception as e:  # leaving an unused event behind is untidy, not dangerous
                 log.warning("couldn't remove primed event on %s: %s", ch.name, e)
             d.status, d.external_id, d.watch_url, d.sealed, d.detail = "pending", None, None, "", {}
+
+    def _drop_unwanted(self, db: Session, bc: Broadcast, entry: CalendarEntry) -> None:
+        """A channel taken off a broadcast that hasn't started: its primed event is removed and it is forgotten."""
+        keep = set(entry.destinations or [])
+        for d in db.scalars(select(BroadcastDestination).where(BroadcastDestination.broadcast_id == bc.id)):
+            if d.channel_id in keep:
+                continue
+            ch = db.get(Channel, d.channel_id)
+            prov = self.providers.get(ch.provider) if ch else None
+            if ch and prov and d.status == "primed":
+                try:
+                    prov.cancel(ch, self.box.open(ch.sealed), self._state(d))
+                except Exception as e:  # leaving an unused event behind is untidy, not dangerous
+                    log.warning("couldn't remove primed event on %s: %s", ch.name, e)
+            db.delete(d)
+        db.flush()
 
     def close(self, bid: int, actor: int | None = None) -> bool:
         """A person closes a broadcast that needs recovery: end every event, mark it completed."""

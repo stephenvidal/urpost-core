@@ -88,11 +88,11 @@ export function AlertsScreen() {
           </div>
         )}
       </Section>
-      {sheet === 'telegram' && s && <TelegramSheet s={s} onClose={() => setSheet(null)} onSave={async (b, andTest) => {
-        if (await save(b, 'Telegram saved')) { setSheet(null); if (andTest) await test(false) }
+      {sheet === 'telegram' && s && <TelegramSheet s={s} onClose={() => setSheet(null)} onSave={async (b, andTest, done) => {
+        if (await save(b, done ?? 'Telegram saved')) { setSheet(null); if (andTest) await test(false) }
       }} />}
-      {sheet === 'email' && s && <EmailSheet s={s} onClose={() => setSheet(null)} onSave={async (b, andTest) => {
-        if (await save(b, 'Email saved')) { setSheet(null); if (andTest) await test(false) }
+      {sheet === 'email' && s && <EmailSheet s={s} onClose={() => setSheet(null)} onSave={async (b, andTest, done) => {
+        if (await save(b, done ?? 'Email saved')) { setSheet(null); if (andTest) await test(false) }
       }} />}
     </>
   )
@@ -139,7 +139,7 @@ function AlertItem({ a, tz, onOpen }: { a: AlertRow; tz: string; onOpen?: () => 
     : <div className="row" style={{ alignItems: 'flex-start' }}>{inner}</div>
 }
 
-function TelegramSheet({ s, onClose, onSave }: { s: AlertSettings; onClose: () => void; onSave: (b: AlertSettingsIn, andTest: boolean) => Promise<void> }) {
+function TelegramSheet({ s, onClose, onSave }: { s: AlertSettings; onClose: () => void; onSave: (b: AlertSettingsIn, andTest: boolean, done?: string) => Promise<void> }) {
   const [token, setToken] = useState('')
   const [chat, setChat] = useState({ id: s.telegram.chat_id, name: s.telegram.chat_name })
   const [chats, setChats] = useState<TelegramChat[] | null>(null)
@@ -192,11 +192,16 @@ function TelegramSheet({ s, onClose, onSave }: { s: AlertSettings; onClose: () =
         <Notice>The token is sealed on this server and never shown again, here or anywhere else.</Notice>
         <button className="btn primary block" disabled={busy || (enabled && (!hasToken || !chat.id.trim()))}>{enabled ? 'Save and send a test' : 'Save'}</button>
       </form>
+      {(s.telegram.has_token || s.telegram.chat_id) && <RemoveOutlet name="Telegram" what="the bot token and chat" onRemove={() => {
+        const b = asInput(s)
+        b.telegram = { enabled: false, chat_id: '', chat_name: '', token: '' }
+        return onSave(b, false, 'Telegram removed')
+      }} />}
     </Sheet>
   )
 }
 
-function EmailSheet({ s, onClose, onSave }: { s: AlertSettings; onClose: () => void; onSave: (b: AlertSettingsIn, andTest: boolean) => Promise<void> }) {
+function EmailSheet({ s, onClose, onSave }: { s: AlertSettings; onClose: () => void; onSave: (b: AlertSettingsIn, andTest: boolean, done?: string) => Promise<void> }) {
   const [f, setF] = useState({ ...s.email, to: s.email.to.join(', '), enabled: s.email.enabled || !s.email.host })
   const [password, setPassword] = useState('')
   const set = (k: keyof typeof f, v: string | number | boolean) => setF({ ...f, [k]: v })
@@ -228,6 +233,31 @@ function EmailSheet({ s, onClose, onSave }: { s: AlertSettings; onClose: () => v
         <Notice>For Gmail use smtp.gmail.com, port 587, STARTTLS and an app password. The password is sealed on this server and never shown again.</Notice>
         <button className="btn primary block" disabled={f.enabled && (!f.host.trim() || to.length === 0)}>{f.enabled ? 'Save and send a test' : 'Save'}</button>
       </form>
+      {(s.email.host || s.email.has_password) && <RemoveOutlet name="Email" what="the mail server, password and addresses" onRemove={() => {
+        const b = asInput(s)
+        b.email = { enabled: false, host: '', port: 587, security: 'starttls', user: '', sender: '', to: [], password: '' }
+        return onSave(b, false, 'Email removed')
+      }} />}
     </Sheet>
+  )
+}
+
+/** Stops alerts going to an outlet and forgets its settings, the sealed token or password included. */
+function RemoveOutlet({ name, what, onRemove }: { name: string; what: string; onRemove: () => Promise<void> }) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="danger-zone stack-s">
+      <p className="eyebrow">Remove</p>
+      {confirm ? (
+        <>
+          <p className="muted">Alerts stop going to {name}, and {what} are erased from this server. Past alerts stay in the list.</p>
+          <div className="cluster">
+            <button className="btn danger" disabled={busy} onClick={async () => { setBusy(true); try { await onRemove() } finally { setBusy(false) } }}>Yes, remove {name}</button>
+            <button className="btn" onClick={() => setConfirm(false)}>Keep</button>
+          </div>
+        </>
+      ) : <div><button className="btn quiet danger" onClick={() => setConfirm(true)}>Remove {name}</button></div>}
+    </div>
   )
 }

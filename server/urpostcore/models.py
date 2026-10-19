@@ -104,6 +104,8 @@ class ContentItem(Base):
     media_id: Mapped[int | None] = mapped_column(ForeignKey("media_items.id"), nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Archived content is put away, never deleted: its revisions, approvals and receipts stay. It can be restored.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Revision(Base):
