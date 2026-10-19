@@ -25,6 +25,7 @@ class Organization(Base):
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    upload_limit_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: the server's default
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -72,6 +73,24 @@ class MediaItem(Base):
     parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the item an add-on made this from
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Upload(Base):
+    """A file on its way into the library, sent in pieces so a big recording survives proxies with a body cap
+    (Cloudflare refuses requests over 100 MB) and a dropped connection resumes where the server says it stopped."""
+
+    __tablename__ = "uploads"
+    __table_args__ = {"sqlite_autoincrement": True}  # an id is never reused, so a stale client can't add to a new upload
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="file")
+    title: Mapped[str] = mapped_column(String(300))
+    filename: Mapped[str] = mapped_column(String(300))
+    content_type: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(Integer)
+    received: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class ContentItem(Base):
@@ -382,5 +401,5 @@ class ServerState(Base):
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
-    AlertSetting, Alert,
+    AlertSetting, Alert, Upload,
 )

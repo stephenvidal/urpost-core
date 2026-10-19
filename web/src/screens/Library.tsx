@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { aiOf, api, can, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { bytes, dateShort, Empty, Field, Glyph, Icon, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
+import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
+import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
+
+type Sending = { key: number; name: string; size: number; kind: string; file?: File; state: 'waiting' | 'sending' | 'done' | 'failed'; p?: Progress; error?: string; ctrl?: AbortController }
+let nextKey = 1
 
 const iconFor = (k: string, t: string): IconName => (t.startsWith('image/') ? 'image' : k === 'recording' || t.startsWith('video/') || t.startsWith('audio/') ? 'video' : 'file')
 
@@ -17,6 +21,11 @@ export function LibraryScreen() {
   const [confirm, setConfirm] = useState(false)
   const tz = me.org.timezone
   const { refresh } = useStore()
+  const toast = useToast()
+  const limits = useLoad(() => api.uploadLimits())
+  const [queue, setQueue] = useState<Sending[]>([])
+  const [limitOpen, setLimitOpen] = useState(false)
+  const sendingNow = useRef(false)
 
   // While this recording's transcript or drafts are being made, keep its sheet up to date.
   const working = !!sel && (jobs.data ?? []).some((j) => j.subject.media_id === sel.id && (j.status === 'queued' || j.status === 'leased'))
@@ -26,15 +35,52 @@ export function LibraryScreen() {
     return () => window.clearInterval(t)
   }, [working])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const upload = async (files: FileList | null) => {
+  const patch = (key: number, p: Partial<Sending>) => setQueue((q) => q.map((s) => (s.key === key ? { ...s, ...p } : s)))
+
+  // Files go up one at a time, in pieces, with their progress on screen. One over the limit is refused here,
+  // before a single byte is sent.
+  const upload = (files: FileList | null) => {
     if (!files?.length) return
-    for (const file of Array.from(files)) {
+    const limitMb = limits.data?.upload_limit_mb
+    const added: Sending[] = Array.from(files).map((file) => {
       const kind = file.type.startsWith('video/') || file.type.startsWith('audio/') ? 'recording' : file.type.startsWith('image/') ? 'image' : 'file'
-      await run(() => api.upload(file, file.name, kind), `Added ${file.name}`)
-    }
+      const over = limitMb && file.size > limitMb * 2 ** 20
+      return { key: nextKey++, name: file.name, size: file.size, kind, file, state: over ? 'failed' : 'waiting',
+        error: over ? `This file is ${bytes(file.size)}; the largest file allowed is ${gb(limitMb)}.${can(me, 'library.settings') ? ' Change limit raises it.' : ' An owner or admin can raise it.'}` : undefined }
+    })
     if (input.current) input.current.value = ''
-    await lib.reload()
+    setQueue((q) => [...q.filter((s) => s.state !== 'done'), ...added])
   }
+
+  useEffect(() => {
+    if (sendingNow.current) return
+    const next = queue.find((s) => s.state === 'waiting')
+    if (!next?.file) return
+    sendingNow.current = true
+    const ctrl = new AbortController()
+    patch(next.key, { state: 'sending', ctrl, p: { sent: 0, total: next.size, rate: 0 } })
+    void sendFile(next.file, next.kind, (p) => patch(next.key, { p }), ctrl.signal)
+      .then(async () => {
+        patch(next.key, { state: 'done', file: undefined, ctrl: undefined })
+        toast(`Added ${next.name}`)
+        await Promise.all([lib.reload(), limits.reload()])
+        window.setTimeout(() => setQueue((q) => q.filter((s) => s.key !== next.key)), 4000)
+      })
+      .catch((e: unknown) => {
+        if (ctrl.signal.aborted) setQueue((q) => q.filter((s) => s.key !== next.key))
+        else patch(next.key, { state: 'failed', ctrl: undefined, error: e instanceof Error ? e.message : String(e) })
+      })
+      .finally(() => { sendingNow.current = false; setQueue((q) => [...q]) })
+  }, [queue])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Leaving the page mid-upload would lose it; the browser asks first.
+  const active = queue.some((s) => s.state === 'sending' || s.state === 'waiting')
+  useEffect(() => {
+    if (!active) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [active])
 
   // Files an add-on made (transcripts, captions) live inside their recording's sheet, not as tiles of their own.
   const ids = new Set((lib.data ?? []).map((m) => m.id))
@@ -45,14 +91,29 @@ export function LibraryScreen() {
   return (
     <>
       <PageHead eyebrow="Library" title="Files" />
-      {can(me, 'library.write') && (
-        <label className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files) }}>
-          <span className="glyph gold"><Icon name="upload" size={20} /></span>
-          <span className="row-main"><span className="row-title">{busy ? 'Uploading…' : 'Add files'}</span><span className="muted">Tap to choose, or drop recordings and pictures here.</span></span>
-          <input ref={input} type="file" multiple hidden disabled={busy} onChange={(e) => void upload(e.target.files)} aria-label="Add files" />
-        </label>
-      )}
+      <div className="upload-zone">
+        {can(me, 'library.write') && (
+          <label className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files) }}>
+            <span className="glyph gold"><Icon name="upload" size={20} /></span>
+            <span className="row-main"><span className="row-title">Add files</span><span className="muted">Tap to choose, or drop recordings and pictures here.</span></span>
+            <input ref={input} type="file" multiple hidden onChange={(e) => upload(e.target.files)} aria-label="Add files" />
+          </label>
+        )}
+        {can(me, 'library.write') && limits.data && (
+          <div className="spread limit-line">
+            <span className="faint">Files up to {gb(limits.data.upload_limit_mb)} · {gb(limits.data.free_mb)} free on the server</span>
+            {can(me, 'library.settings') && <button className="link-btn" onClick={() => setLimitOpen(true)}>Change limit</button>}
+          </div>
+        )}
+        {queue.length > 0 && (
+          <div className="list uploads" aria-live="polite">
+            {queue.map((s) => <UploadRow key={s.key} s={s} onCancel={() => s.ctrl?.abort()}
+              onRetry={() => patch(s.key, { state: 'waiting', error: undefined, p: undefined })}
+              onDismiss={() => setQueue((q) => q.filter((x) => x.key !== s.key))} />)}
+          </div>
+        )}
+      </div>
       {lib.data === null ? <Skeleton rows={2} height={140} /> : lib.data.length === 0 ? (
         <Empty icon="library" title="No files yet">Recordings, pictures and documents you add live here and can be attached to content.</Empty>
       ) : (
@@ -87,7 +148,67 @@ export function LibraryScreen() {
           </div>
         </Sheet>
       )}
+      {limitOpen && limits.data && <LimitSheet limits={limits.data} onClose={() => setLimitOpen(false)} onSaved={async () => { await limits.reload(); setLimitOpen(false) }} />}
     </>
+  )
+}
+
+function UploadRow({ s, onCancel, onRetry, onDismiss }: { s: Sending; onCancel: () => void; onRetry: () => void; onDismiss: () => void }) {
+  const pct = s.p && s.p.total ? Math.min(100, Math.floor((s.p.sent / s.p.total) * 100)) : 0
+  const tone = s.state === 'failed' ? 'bad' : s.state === 'done' ? 'ok' : 'gold'
+  return (
+    <div className={`row upload ${s.state}`}>
+      <Glyph name={s.state === 'done' ? 'check' : s.state === 'failed' ? 'alert' : 'upload'} tone={tone} />
+      <span className="row-main">
+        <span className="spread"><span className="row-title clip">{s.name}</span>
+          <span className="faint num">{s.state === 'sending' ? `${pct}%` : s.state === 'done' ? 'Added' : s.state === 'waiting' ? 'Waiting' : ''}</span></span>
+        {(s.state === 'sending' || s.state === 'done') && (
+          <span className="meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.state === 'done' ? 100 : pct} aria-label={`Uploading ${s.name}`}>
+            <span style={{ width: `${s.state === 'done' ? 100 : pct}%` }} />
+          </span>
+        )}
+        <span className="faint">
+          {s.state === 'sending' && s.p?.retrying ? `${bytes(s.p.sent)} of ${bytes(s.size)} · connection dropped, picking up where it left off…`
+            : s.state === 'sending' && s.p ? `${bytes(s.p.sent)} of ${bytes(s.size)}${s.p.rate ? ` · ${bytes(s.p.rate)}/s · ${eta(s.p)}` : ''}`
+            : s.state === 'failed' ? <span className="bad-ink">{s.error}</span>
+            : bytes(s.size)}
+        </span>
+      </span>
+      {s.state === 'sending' && <button className="btn sm" onClick={onCancel}>Cancel</button>}
+      {s.state === 'failed' && (
+        <span className="cluster">
+          {s.file && !s.error?.includes('largest file') && <button className="btn sm" onClick={onRetry}>Try again</button>}
+          <button className="icon-btn" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={18} /></button>
+        </span>
+      )}
+    </div>
+  )
+}
+
+const PRESETS = [1, 2, 4, 8, 16]
+
+function LimitSheet({ limits, onClose, onSaved }: { limits: UploadLimits; onClose: () => void; onSaved: () => void }) {
+  const { busy, run } = useDo()
+  const [value, setValue] = useState(String(Math.round((limits.upload_limit_mb / 1024) * 10) / 10))
+  const mb = Math.round(Number(value) * 1024)
+  const valid = Number.isFinite(mb) && mb >= 1 && mb <= limits.max_mb
+  const tight = valid && mb > limits.free_mb - limits.reserve_mb
+  return (
+    <Sheet title="Upload limit" eyebrow="Library" onClose={onClose}>
+      <p className="muted">The largest single file anyone in your organization can add. Big recordings go up in small pieces, so a long service works at any address, and an upload that drops carries on where it stopped.</p>
+      <div className="seg" role="group" aria-label="Common sizes">
+        {PRESETS.map((g) => <button key={g} aria-pressed={mb === g * 1024} onClick={() => setValue(String(g))}>{g} GB</button>)}
+      </div>
+      <label className="field"><span>Largest file, in GB</span>
+        <input className="input" type="number" inputMode="decimal" min={0.1} max={limits.max_mb / 1024} step={0.5} value={value} onChange={(e) => setValue(e.target.value)} />
+      </label>
+      {!valid && <Notice tone="bad">Pick a size between 0.1 GB and {gb(limits.max_mb)}.</Notice>}
+      {tight && <Notice tone="warn">The server has {gb(limits.free_mb)} free and keeps {gb(limits.reserve_mb)} for broadcasts, so a file this big wouldn't fit right now. It's refused before it's sent.</Notice>}
+      <div className="cluster">
+        <button className="btn primary" disabled={busy || !valid} onClick={async () => { if (await run(() => api.setUploadLimit(mb), `Files up to ${gb(mb)}`)) onSaved() }}>Save</button>
+        {limits.custom && <button className="btn" disabled={busy} onClick={async () => { if (await run(() => api.setUploadLimit(null), `Back to ${gb(limits.default_mb)}`)) onSaved() }}>Use the default ({gb(limits.default_mb)})</button>}
+      </div>
+    </Sheet>
   )
 }
 

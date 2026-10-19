@@ -374,3 +374,16 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .clip-panel { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface2); }
 .clip-frame { width: min(100%, 260px); max-height: 60vh; border-radius: var(--r-m); overflow: hidden; background: #000; box-shadow: var(--shadow-1); }
 .clip-frame video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+/* ---- Uploads ------------------------------------------------------------------------------- */
+.upload-zone { display: flex; flex-direction: column; gap: 10px; }
+.upload-zone:empty { display: none; }
+.limit-line { padding: 0 4px; margin-top: -4px; }
+.link-btn { border: 0; background: none; padding: 6px 0; color: var(--brand-ink); font-weight: 650; font-size: 13.5px; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.bad-ink { color: var(--bad-ink); }
+.row.upload { align-items: center; }
+.row.upload .row-main { gap: 6px; }
+.meter { display: block; height: 6px; border-radius: 99px; background: var(--surface2); overflow: hidden; }
+.meter > span { display: block; height: 100%; border-radius: inherit; background: var(--gold); transition: width .3s var(--ease); }
+.row.upload.done .meter > span { background: var(--ok); }

@@ -16,6 +16,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "people.manage": {"owner", "admin"},
     "library.write": {"owner", "admin", "producer", "contributor"},
     "library.delete": {"owner", "admin"},
+    "library.settings": {"owner", "admin"},
     "content.write": {"owner", "admin", "producer", "contributor"},
     "content.approve": {"owner", "admin", "producer", "reviewer"},
     "schedule.edit": {"owner", "admin", "producer"},
