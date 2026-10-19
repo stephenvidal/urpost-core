@@ -16,7 +16,14 @@ data volume, port (127.0.0.1:8291) and images (`ghcr.io/stephenvidal/urpost-core
 
 Pause it: `touch /opt/urpost-core/autodeploy/paused` (remove the file to resume).
 Logs: `journalctl -u urpost-core-autodeploy`. Last result: `/opt/urpost-core/autodeploy/last.json`. Backups:
-in the data volume under `/data/backups` (the newest 14 are kept).
+in the data volume under `/data/backups` (the newest 14 are kept). Images: the newest 3 commits' are kept
+(about 1 GB each); set `AUTODEPLOY_KEEP_IMAGES` in the timer's service to change that.
+
+During a switch core is replaced for a few seconds. A small proxy in front of it (`front`, Caddy,
+`deploy/front/Caddyfile`) owns port 8291 and holds page loads and other reads until core answers again, so
+visitors wait a moment instead of seeing a 502 or a blank page. Writes (anything with a body) aren't held: in
+that window they get a 502 and the app says so. The page itself is never cached, so a browser always gets the
+current build's asset names.
 
 ## One-time setup on the VPS (as root)
 ```

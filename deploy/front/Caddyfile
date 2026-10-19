@@ -1,0 +1,20 @@
+# In front of core on 127.0.0.1:8291 (compose.yaml, service `front`). Plain HTTP: TLS ends at the tunnel.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	# While core is being replaced, the name `core` doesn't resolve or the port refuses. Reads (pages, assets,
+	# API reads) wait for it to come back. Anything with a body is never retried: Caddy can't resend a body it
+	# has started on, so a write gets an honest 502 that the app shows, never a silent empty answer.
+	@read method GET HEAD
+	reverse_proxy @read core:8200 {
+		lb_try_duration 60s
+		lb_try_interval 500ms
+		flush_interval -1
+	}
+	reverse_proxy core:8200 {
+		flush_interval -1
+	}
+}

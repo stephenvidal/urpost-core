@@ -59,5 +59,8 @@ def _serve_web(app: FastAPI, root) -> None:  # noqa: ANN001
             raise HTTPException(404, "Not found")
         target = (root / path).resolve()
         if path and target.is_file() and root in target.parents:
+            if path.startswith("assets/"):  # Vite names these by content hash, so they never change
+                return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
             return FileResponse(target)
-        return FileResponse(root / "index.html")
+        # Always asked again: a page cached from before a deploy names asset files the new image doesn't have.
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
