@@ -21,6 +21,13 @@ def test_serves_app_assets_and_falls_back_to_index(tmp_path):
     assert c.get("/calendar").text == "<html>app</html>"
 
 
+def test_the_page_is_revalidated_and_hashed_assets_are_cached(tmp_path):
+    c = web_app(tmp_path)
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    assert c.get("/calendar").headers["cache-control"] == "no-cache"
+    assert "immutable" in c.get("/assets/a.js").headers["cache-control"]
+
+
 def test_api_stays_api_and_files_outside_the_app_stay_private(tmp_path):
     c = web_app(tmp_path)
     assert c.get("/api/health").json() == {"ok": True}

@@ -22,7 +22,7 @@ PROJECT=urpost-core
 HUB_VIEWER=${AUTODEPLOY_HUB_VIEWER:-/opt/urpost-hub/bin/viewer-api}   # read-only; optional
 QUIET_MIN=${AUTODEPLOY_QUIET_MIN:-120}
 IMAGE_REPO=${URPOST_CORE_IMAGE_REPO:-ghcr.io/stephenvidal/urpost-core}
-KEEP_IMAGES=${AUTODEPLOY_KEEP_IMAGES:-5}
+KEEP_IMAGES=${AUTODEPLOY_KEEP_IMAGES:-3}   # each commit is ~1 GB of images
 ADDONS=(transcripts drafts clips)   # included add-ons; CI pushes each as <commit>-<name>
 PORT=${URPOST_CORE_PORT:-8291}
 
@@ -102,6 +102,10 @@ for tag in "$target" "${ADDONS[@]/#/$target-}"; do
     status "$target" pull-failed; log "couldn't pull $IMAGE_REPO:$tag (is the GHCR login still valid? does the image exist?); will retry"; exit 1
   fi
 done
+# The front proxy (compose.yaml) is pulled now too, so the switch itself never waits on Docker Hub.
+if compose config --services | grep -qx front && ! compose pull -q front; then
+  status "$target" pull-failed; log "couldn't pull the front proxy's image; will retry"; exit 1
+fi
 
 # The pull can take a while: check again right before the switch.
 if ! quiet; then status "$target" waiting; log "a broadcast came up; $target waits"; exit 0; fi
