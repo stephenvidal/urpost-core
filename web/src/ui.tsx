@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 
 // ---- Icons: one stroke set, so every screen shares weight and corners -----------------------------------
 const PATHS = {
@@ -44,6 +44,35 @@ export function Icon({ name, size = 22, stroke = 1.8 }: { name: IconName; size?:
   )
 }
 
+// ---- The urPost mark: a "u" that holds the post (gold) until it goes out. Same drawing as public/favicon.svg -
+const U_PATH = 'M140 139v118a116 116 0 0 0 232 0V139'
+
+export function Logo({ size = 36 }: { size?: number }) {
+  const id = `lg${useId().replace(/:/g, '')}`
+  return (
+    <svg className="logo" width={size} height={size} viewBox="0 0 512 512" aria-hidden="true">
+      <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#1f3870" /><stop offset="1" stopColor="#0f1b3a" /></linearGradient></defs>
+      <rect width="512" height="512" rx="116" fill={`url(#${id})`} />
+      <path d={U_PATH} fill="none" stroke="#fff" strokeWidth="58" strokeLinecap="round" />
+      <circle cx="256" cy="251" r="42" fill="#e2b45c" />
+    </svg>
+  )
+}
+
+/** The mark without its tile, in the text colour: for faint watermarks. */
+export function LogoGlyph({ size = 120, className = '' }: { size?: number; className?: string }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="96 96 320 320" fill="none" aria-hidden="true">
+      <path d={U_PATH} stroke="currentColor" strokeWidth="58" strokeLinecap="round" />
+      <circle cx="256" cy="251" r="42" fill="currentColor" />
+    </svg>
+  )
+}
+
+export function Wordmark({ size = 36 }: { size?: number }) {
+  return <span className="wordmark"><Logo size={size} /><span style={{ fontSize: size * 0.56 }}>ur<b>Post</b></span></span>
+}
+
 // ---- Small pieces -----------------------------------------------------------------------------------------
 export type Tone = 'ok' | 'warn' | 'bad' | 'gold' | 'live' | ''
 
@@ -82,6 +111,7 @@ export function Section({ title, count, children }: { title: string; count?: num
 export function Empty({ icon, title, children, action }: { icon: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty">
+      <LogoGlyph className="wm" />
       <Glyph name={icon} />
       <h3>{title}</h3>
       {children && <p>{children}</p>}
