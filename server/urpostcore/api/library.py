@@ -4,11 +4,12 @@ import hashlib
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import addons
+from .. import addons, uploads
 from ..deps import Auth, current, get_db, require
-from ..models import ContentItem, MediaItem, Revision
+from ..models import ContentItem, MediaItem, Organization, Revision, Upload
 from ..storage import media_path
 
 router = APIRouter(prefix="/api/library", tags=["library"])
@@ -33,6 +34,14 @@ def list_media(auth: Auth = Depends(current)):
     return [_row(m) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
 
 
+def _added(auth: Auth, m: MediaItem) -> dict:
+    auth.scope.audit("media.add", str(m.id), title=m.title)
+    addons.emit(auth.scope, "media.added", media_id=m.id, kind=m.kind, by="user")
+    if m.kind == "recording":  # a transcript is made for every recording when a transcripts add-on is on
+        addons.queue_if_taken(auth.scope, "transcribe", {"media_id": m.id})
+    return _row(m)
+
+
 @router.post("", status_code=201)
 def upload(
     request: Request,
@@ -41,24 +50,130 @@ def upload(
     kind: str = Form("file"),
     auth: Auth = Depends(require("library.write")),
 ):
+    """A whole file in one request. Fine for small files and scripts; the app sends pieces (below) instead."""
     if kind not in KINDS:
         raise HTTPException(422, "Unknown kind")
-    data = file.file.read()
+    settings = request.app.state.settings
+    file.file.seek(0, 2)
+    size = file.file.tell()
+    file.file.seek(0)
+    uploads.check_size(auth.scope, settings, size)
     m = auth.scope.add(
         MediaItem(
             kind=kind, title=title or file.filename or "Untitled", filename=file.filename or "file",
-            content_type=file.content_type or "application/octet-stream", size=len(data),
-            sha256=hashlib.sha256(data).hexdigest(), created_by=auth.user.id,
+            content_type=file.content_type or "application/octet-stream", size=size, created_by=auth.user.id,
         )
     )
     path = _path(request, m)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    auth.scope.audit("media.add", str(m.id), title=m.title)
-    addons.emit(auth.scope, "media.added", media_id=m.id, kind=m.kind, by="user")
-    if m.kind == "recording":  # a transcript is made for every recording when a transcripts add-on is on
-        addons.queue_if_taken(auth.scope, "transcribe", {"media_id": m.id})
-    return _row(m)
+    h = hashlib.sha256()
+    with path.open("wb") as out:  # copied a megabyte at a time: a big recording never sits in memory
+        for block in iter(lambda: file.file.read(uploads.MB), b""):
+            h.update(block)
+            out.write(block)
+    m.sha256 = h.hexdigest()
+    return _added(auth, m)
+
+
+# ---- the upload limit ---------------------------------------------------------------------------------------
+
+def _limits(request: Request, auth: Auth) -> dict:
+    settings = request.app.state.settings
+    org = auth.scope.db.get(Organization, auth.org_id)
+    return {
+        "upload_limit_mb": uploads.limit_mb(auth.scope, settings),
+        "default_mb": settings.upload_limit_mb,
+        "custom": bool(org and org.upload_limit_mb),
+        "max_mb": uploads.MAX_LIMIT_MB,
+        "free_mb": uploads.free_bytes(settings) // uploads.MB,
+        "reserve_mb": settings.disk_reserve_mb,
+        "chunk_bytes": uploads.CHUNK,
+    }
+
+
+class LimitIn(BaseModel):
+    upload_limit_mb: int | None = Field(None, ge=1, le=uploads.MAX_LIMIT_MB)  # None goes back to the default
+
+
+@router.get("/limits")
+def get_limits(request: Request, auth: Auth = Depends(current)):
+    return _limits(request, auth)
+
+
+@router.put("/limits")
+def set_limits(body: LimitIn, request: Request, auth: Auth = Depends(require("library.settings"))):
+    org = auth.scope.db.get(Organization, auth.org_id)
+    org.upload_limit_mb = body.upload_limit_mb
+    auth.scope.audit("library.limit", "", upload_limit_mb=body.upload_limit_mb)
+    auth.scope.db.flush()
+    return _limits(request, auth)
+
+
+# ---- uploads in pieces --------------------------------------------------------------------------------------
+
+class UploadIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=300)
+    size: int = Field(gt=0)
+    title: str = Field("", max_length=300)
+    kind: str = "file"
+    content_type: str = Field("", max_length=100)
+
+
+def _upload_row(u: Upload) -> dict:
+    return {"id": u.id, "filename": u.filename, "size": u.size, "received": u.received, "chunk_bytes": uploads.CHUNK}
+
+
+def _mine(auth: Auth, upload_id: int) -> Upload:
+    u = auth.scope.get(Upload, upload_id)
+    if not u or u.created_by != auth.user.id:
+        raise HTTPException(404, "Not found")
+    return u
+
+
+async def _piece(request: Request) -> bytes:
+    """The raw body of one piece, refused before it is read when it says it is bigger than a piece may be."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > uploads.CHUNK:
+        raise HTTPException(413, "A piece is at most 8 MB")
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > uploads.CHUNK:
+            raise HTTPException(413, "A piece is at most 8 MB")
+    return bytes(data)
+
+
+@router.post("/uploads", status_code=201)
+def start_upload(body: UploadIn, request: Request, auth: Auth = Depends(require("library.write"))):
+    if body.kind not in KINDS:
+        raise HTTPException(422, "Unknown kind")
+    u = uploads.start(auth.scope, request.app.state.settings, filename=body.filename, size=body.size,
+                      title=body.title, kind=body.kind, content_type=body.content_type)
+    return _upload_row(u)
+
+
+@router.get("/uploads/{upload_id}")
+def upload_status(upload_id: int, auth: Auth = Depends(require("library.write"))):
+    return _upload_row(_mine(auth, upload_id))
+
+
+@router.put("/uploads/{upload_id}")
+def upload_piece(upload_id: int, offset: int, request: Request, data: bytes = Depends(_piece),
+                 auth: Auth = Depends(require("library.write"))):
+    u = uploads.append(auth.scope, request.app.state.settings, _mine(auth, upload_id), offset, data)
+    return _upload_row(u)
+
+
+@router.post("/uploads/{upload_id}/finish", status_code=201)
+def finish_upload(upload_id: int, request: Request, auth: Auth = Depends(require("library.write"))):
+    m = uploads.finish(auth.scope, request.app.state.settings, _mine(auth, upload_id))
+    return _added(auth, m)
+
+
+@router.delete("/uploads/{upload_id}")
+def cancel_upload(upload_id: int, request: Request, auth: Auth = Depends(require("library.write"))):
+    uploads.cancel(auth.scope, request.app.state.settings, _mine(auth, upload_id))
+    return {"ok": True}
 
 
 @router.get("/{media_id}")
