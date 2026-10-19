@@ -4,6 +4,7 @@ import hashlib
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import addons
@@ -99,6 +100,21 @@ def get_file(media_id: int, request: Request, auth: Auth = Depends(current)):
     if not m or not path.exists():
         raise HTTPException(404, "Not found")
     return FileResponse(path, media_type=m.content_type, filename=m.filename)
+
+
+class MediaPatch(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+
+
+@router.patch("/{media_id}")
+def rename_media(media_id: int, body: MediaPatch, auth: Auth = Depends(require("library.write"))):
+    """Renames a library item. Only its label changes: the file, and anything approved that uses it, stays the same."""
+    m = auth.scope.get(MediaItem, media_id)
+    if not m:
+        raise HTTPException(404, "Not found")
+    m.title = body.title.strip() or m.title
+    auth.scope.audit("media.rename", str(media_id))
+    return _row(m)
 
 
 @router.delete("/{media_id}")

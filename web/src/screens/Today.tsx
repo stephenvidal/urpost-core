@@ -21,7 +21,7 @@ export function TodayScreen() {
 
   const needs: Need[] = []
   if (can(me, 'content.approve')) {
-    for (const c of content) {
+    for (const c of content.filter((x) => !x.archived_at)) {
       const last = c.revisions[c.revisions.length - 1]
       if (!last.approved) needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: c.latest_approved_rev ? 'Edited, approve again' : 'Approve', title: c.title || `Content ${c.id}`, detail: last.body.slice(0, 90), onClick: () => go('content', { content: c.id }) })
     }

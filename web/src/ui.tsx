@@ -283,6 +283,13 @@ export function countdown(toMs: number, nowMs: number) {
 
 export const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
 
+// The other way: an instant as the wall-clock time a datetime-local input shows for the organization's zone.
+export function isoToZoned(iso: string, tz: string): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    .formatToParts(new Date(iso)).map((x) => [x.type, x.value]))
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`
+}
+
 // Turns a wall-clock time typed for the organization's zone ("2026-10-25T19:30") into the real instant.
 export function zonedToIso(local: string, tz: string): string {
   const [d, t] = local.split('T')
