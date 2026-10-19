@@ -1,3 +1,4 @@
+import type { Doc } from './design/doc'
 export type Me = {
   email: string
   name: string
@@ -10,6 +11,7 @@ export type Revision = {
   body: string
   data: Record<string, unknown>
   media_id: number | null
+  thumbnail_id: number | null
   author_kind: string
   author_name?: string | null
   created_at: string
@@ -37,7 +39,10 @@ export type Media = {
   sha256: string
   parent_id: number | null
   created_at: string
+  design_id: number | null
 }
+export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string }
+export type DesignFull = DesignRow & { doc: Doc }
 export type Delivery = {
   channel_id: number
   status: 'sending' | 'sent' | 'failed' | 'skipped' | 'unknown'
@@ -171,7 +176,7 @@ export const api = {
   content: () => call<Content[]>('GET', '/api/content'),
   createContent: (b: { kind: string; title: string; body: string; media_id?: number | null }) =>
     call<Content>('POST', '/api/content', b),
-  edit: (id: number, body: string) => call<Content>('POST', `/api/content/${id}/revisions`, { body }),
+  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),
   upload: (file: File, title: string, kind: string) => {
@@ -182,6 +187,17 @@ export const api = {
     return call<Media>('POST', '/api/library', f)
   },
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
+  designs: () => call<DesignRow[]>('GET', '/api/designs'),
+  design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
+  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob }) => {
+    const f = new FormData()
+    f.append('name', b.name)
+    f.append('doc', JSON.stringify(b.doc))
+    if (b.version !== undefined) f.append('version', String(b.version))
+    f.append('file', b.picture, 'design.jpg')
+    return b.id ? call<DesignFull & { kept_previous: boolean }>('PUT', `/api/designs/${b.id}`, f) : call<DesignFull>('POST', '/api/designs', f)
+  },
+  deleteDesign: (id: number) => call<{ ok: boolean; kept_image: boolean }>('DELETE', `/api/designs/${id}`),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
   schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
     call<Entry>('POST', '/api/calendar', b),

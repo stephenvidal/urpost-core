@@ -27,6 +27,8 @@ class OutItem:
     media_filename: str | None = None
     privacy: str = "public"  # public | unlisted | private, for channels that have it (YouTube)
     media_url: str | None = None  # a temporary public https address, for channels that fetch the file themselves
+    thumbnail_path: Path | None = None  # the approved thumbnail, for channels that show one before play (YouTube)
+    thumbnail_mime: str | None = None
 
 
 class PostProvider:

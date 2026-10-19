@@ -100,6 +100,8 @@ class Revision(Base):
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     # The file this revision publishes, when it isn't the item's own (a clip's rendered video). Approval covers it.
     media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The picture shown before anyone presses play (a YouTube thumbnail). Part of what is approved.
+    thumbnail_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Who wrote it: a person, or an add-on drafting on a person's behalf. Add-ons only ever write drafts.
     author_kind: Mapped[str] = mapped_column(String(20), default="user")  # user | addon
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -368,6 +370,24 @@ class Alert(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class Design(Base):
+    """A picture made in the designer (a thumbnail, a title card). The layout is kept so it can be opened and
+    changed; each save renders a new library image, and the design points at the newest one."""
+
+    __tablename__ = "designs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    doc: Mapped[dict] = mapped_column(JSON, default=dict)  # background and layers, in the design's own pixels
+    media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the image the last save rendered
+    version: Mapped[int] = mapped_column(Integer, default=1)  # bumped by each save, so two editors can't overwrite each other
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class ServerState(Base):
     """Small values the server keeps for itself, such as how far the alerts have read. Not organization data."""
 
@@ -380,5 +400,5 @@ class ServerState(Base):
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
-    AlertSetting, Alert,
+    AlertSetting, Alert, Design,
 )

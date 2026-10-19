@@ -290,7 +290,7 @@ def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("job
         clip["poster_id"] = cover.id
     data = (dict(last.data) if isinstance(last.data, dict) else {}) | {"clip": clip}
     a.scope.add(Revision(content_id=c.id, rev=last.rev + 1, body=last.body, data=data, media_id=m.id,
-                         author_kind="addon", author_id=a.token.id))
+                         thumbnail_id=last.thumbnail_id, author_kind="addon", author_id=a.token.id))
     addons.emit(a.scope, "revision.created", content_id=c.id, rev=last.rev + 1, by="addon")
     a.scope.audit("addon.clip", str(c.id), addon=a.token.name, rev=last.rev + 1, media=m.id)
     return {"content_id": c.id, "rev": last.rev + 1, "approved": False}
@@ -396,13 +396,15 @@ def draft(body: DraftIn, a: AddonAuth = Depends(addon("drafts.create"))):
         c = a.scope.get(ContentItem, body.content_id)
         if not c:
             raise HTTPException(404, "Not found")
-        rev = max(r.rev for r in a.scope.all(Revision, Revision.content_id == c.id)) + 1
+        prev = max(a.scope.all(Revision, Revision.content_id == c.id), key=lambda r: r.rev)
+        rev, thumb = prev.rev + 1, prev.thumbnail_id
     else:
         if body.media_id is not None and not a.scope.get(MediaItem, body.media_id):
             raise HTTPException(422, "No such library item")
         c = a.scope.add(ContentItem(kind="post", title=body.title, media_id=body.media_id))
-        rev = 1
-    a.scope.add(Revision(content_id=c.id, rev=rev, body=body.body, data=body.data, author_kind="addon", author_id=a.token.id))
+        rev, thumb = 1, None
+    a.scope.add(Revision(content_id=c.id, rev=rev, body=body.body, data=body.data, thumbnail_id=thumb,
+                         author_kind="addon", author_id=a.token.id))
     addons.emit(a.scope, "revision.created", content_id=c.id, rev=rev, by="addon")
     a.scope.audit("addon.draft", str(c.id), addon=a.token.name, rev=rev)
     return {"content_id": c.id, "rev": rev, "approved": False}

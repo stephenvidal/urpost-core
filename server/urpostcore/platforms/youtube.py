@@ -57,11 +57,18 @@ class YouTubePosts(PostProvider):
                 r = c.put(session, content=_chunks(item.media_path, size),
                           headers={"content-type": mime, "content-length": str(size)})
                 if r.status_code < 500:
-                    return self._done(r)
+                    return self._with_thumbnail(token, item, self._done(r))
                 lost = f"YouTube answered {r.status_code}"
             except httpx.HTTPError as e:
                 lost = f"the connection broke ({type(e).__name__})"
-            return self._ask_youtube(c, session, size, lost)
+            return self._with_thumbnail(token, item, self._ask_youtube(c, session, size, lost))
+
+    @staticmethod
+    def _with_thumbnail(token: str, item: OutItem, res: dict[str, Any]) -> dict[str, Any]:
+        """The video is up whatever happens here; a thumbnail YouTube refuses is noted on the receipt, never retried."""
+        if item.thumbnail_path and res.get("external_id"):
+            res["thumbnail"] = yt.set_thumbnail(token, res["external_id"], item.thumbnail_path, item.thumbnail_mime)
+        return res
 
     @staticmethod
     def _done(r: httpx.Response) -> dict[str, Any]:

@@ -1,0 +1,162 @@
+"""Designs: thumbnails and title cards made in the app's designer.
+
+The designer runs in the browser, so what a person sees is exactly what is saved: the page draws the layout and
+sends both the layout (to open and change later) and the picture it drew. Each save writes a new library image;
+an image that content already uses is never changed or removed, so an approved thumbnail stays what was approved.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from sqlalchemy.orm import Session
+
+from .. import addons
+from ..deps import Auth, current, get_db, require
+from ..models import Design, MediaItem, now
+from ..security import can
+from ..storage import media_path, safe_name
+from .library import in_use, media_row
+
+router = APIRouter(prefix="/api/designs", tags=["designs"])
+
+MAX_DOC = 200_000  # characters of layout JSON
+MAX_IMAGE = 15 * 1024 * 1024
+MAX_LAYERS = 80
+MIN_SIDE, MAX_SIDE = 200, 4096
+IMAGE_TYPES = {"image/jpeg": (b"\xff\xd8\xff", "jpg"), "image/png": (b"\x89PNG\r\n\x1a\n", "png")}
+
+
+def media_refs(doc: dict) -> set[int]:
+    """Library pictures a layout draws (its background and picture layers)."""
+    ids = set()
+    bg = doc.get("bg") if isinstance(doc.get("bg"), dict) else {}
+    if isinstance(bg.get("media_id"), int):
+        ids.add(bg["media_id"])
+    for layer in doc.get("layers") or []:
+        if isinstance(layer, dict) and layer.get("type") == "image" and isinstance(layer.get("media_id"), int):
+            ids.add(layer["media_id"])
+    return ids
+
+
+def _row(d: Design, with_doc: bool = False) -> dict:
+    out = {"id": d.id, "name": d.name, "width": d.width, "height": d.height, "media_id": d.media_id, "version": d.version,
+           "created_by": d.created_by, "created_at": d.created_at.isoformat(), "updated_at": d.updated_at.isoformat()}
+    if with_doc:
+        out["doc"] = d.doc
+    return out
+
+
+def _doc(auth: Auth, raw: str) -> dict:
+    if len(raw) > MAX_DOC:
+        raise HTTPException(422, "This design is too big to save")
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        raise HTTPException(422, "The design couldn't be read") from None
+    if not isinstance(doc, dict) or not isinstance(doc.get("layers", []), list):
+        raise HTTPException(422, "The design couldn't be read")
+    w, h = doc.get("w"), doc.get("h")
+    if not (isinstance(w, int) and isinstance(h, int) and MIN_SIDE <= w <= MAX_SIDE and MIN_SIDE <= h <= MAX_SIDE):
+        raise HTTPException(422, f"A design is between {MIN_SIDE} and {MAX_SIDE} pixels on each side")
+    if len(doc.get("layers", [])) > MAX_LAYERS:
+        raise HTTPException(422, f"A design can have up to {MAX_LAYERS} layers")
+    for mid in media_refs(doc):
+        m = auth.scope.get(MediaItem, mid)
+        if not m or not m.content_type.startswith("image/"):
+            raise HTTPException(422, "A picture in this design isn't in the library any more")
+    return doc
+
+
+def _save_image(request: Request, auth: Auth, file: UploadFile, name: str, design_id: int) -> MediaItem:
+    data = file.file.read(MAX_IMAGE + 1)
+    if len(data) > MAX_IMAGE:
+        raise HTTPException(413, "The picture is too big")
+    kind = IMAGE_TYPES.get(file.content_type or "")
+    if not kind or not data.startswith(kind[0]):
+        raise HTTPException(422, "Save the design as a JPEG or PNG picture")
+    m = auth.scope.add(MediaItem(kind="image", title=name, filename=f"{safe_name(name)}.{kind[1]}", content_type=file.content_type,
+                                 size=len(data), sha256=hashlib.sha256(data).hexdigest(), created_by=auth.user.id))
+    path = media_path(request.app.state.settings.media_dir, m)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    addons.emit(auth.scope, "media.added", media_id=m.id, kind=m.kind, by="user", design_id=design_id)
+    return m
+
+
+def _drop_image(request: Request, auth: Auth, db: Session, media_id: int | None) -> bool:
+    """Removes a design's earlier picture unless something uses it (then it stays in the library as it is)."""
+    m = auth.scope.get(MediaItem, media_id) if media_id else None
+    if not m or in_use(auth.scope, m.id):
+        return False
+    media_path(request.app.state.settings.media_dir, m).unlink(missing_ok=True)
+    db.delete(m)
+    return True
+
+
+def _name(name: str) -> str:
+    name = " ".join(name.split())[:200]
+    if not name:
+        raise HTTPException(422, "Give the design a name")
+    return name
+
+
+def _get(auth: Auth, design_id: int) -> Design:
+    d = auth.scope.get(Design, design_id)
+    if not d:
+        raise HTTPException(404, "Not found")
+    return d
+
+
+@router.get("")
+def list_designs(auth: Auth = Depends(current)):
+    return [_row(d) for d in auth.scope.all(Design, order_by=Design.updated_at.desc())]
+
+
+@router.get("/{design_id}")
+def get_design(design_id: int, auth: Auth = Depends(current)):
+    return _row(_get(auth, design_id), with_doc=True)
+
+
+@router.post("", status_code=201)
+def create(request: Request, name: str = Form(...), doc: str = Form(...), file: UploadFile = File(...),
+           auth: Auth = Depends(require("library.write"))):
+    layout = _doc(auth, doc)
+    d = auth.scope.add(Design(name=_name(name), width=layout["w"], height=layout["h"], doc=layout, created_by=auth.user.id))
+    d.media_id = _save_image(request, auth, file, d.name, d.id).id
+    auth.scope.audit("design.create", str(d.id), name=d.name)
+    return {**_row(d, with_doc=True), "image": media_row(auth.scope.get(MediaItem, d.media_id))}
+
+
+@router.put("/{design_id}")
+def save(design_id: int, request: Request, name: str = Form(...), doc: str = Form(...), version: int = Form(...),
+         file: UploadFile = File(...), auth: Auth = Depends(require("library.write")), db: Session = Depends(get_db)):
+    """Saves a change. The previous picture is replaced only if nothing uses it; content that does keeps it."""
+    d = _get(auth, design_id)
+    if version != d.version:
+        raise HTTPException(409, "Someone else saved this design while you were editing. Reopen it to see their change.")
+    layout = _doc(auth, doc)
+    before = d.media_id
+    d.name, d.doc, d.width, d.height = _name(name), layout, layout["w"], layout["h"]
+    d.media_id = _save_image(request, auth, file, d.name, d.id).id
+    d.version, d.updated_at = d.version + 1, now()
+    db.flush()
+    kept = before is not None and not _drop_image(request, auth, db, before)
+    auth.scope.audit("design.save", str(d.id), version=d.version)
+    return {**_row(d, with_doc=True), "image": media_row(auth.scope.get(MediaItem, d.media_id)), "kept_previous": kept}
+
+
+@router.delete("/{design_id}")
+def delete(design_id: int, request: Request, auth: Auth = Depends(require("library.write")), db: Session = Depends(get_db)):
+    """Deletes the design and its picture. A picture content still uses stays in the library, so nothing scheduled breaks."""
+    d = _get(auth, design_id)
+    if d.created_by != auth.user.id and not can(auth.role, "library.delete"):
+        raise HTTPException(403, "Only the person who made it, an owner or an admin can delete this design")
+    image = d.media_id
+    db.delete(d)
+    db.flush()
+    kept = image is not None and not _drop_image(request, auth, db, image)
+    auth.scope.audit("design.delete", str(design_id))
+    return {"ok": True, "kept_image": kept}

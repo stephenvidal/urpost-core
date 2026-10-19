@@ -25,6 +25,8 @@ class BroadcastCtx:
     privacy: str
     duration_s: float | None
     media_root: Path
+    thumbnail_path: Path | None = None  # the approved thumbnail, shown on the event before it starts
+    thumbnail_mime: str | None = None
 
 
 class Provider:

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { aiOf, api, can, getTranscript, type Job, type Media, type Transcript } from '../api'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { aiOf, api, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { bytes, dateShort, Empty, Glyph, Icon, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, type IconName } from '../ui'
+
+export const Designer = lazy(() => import('./Designer'))
 
 const iconFor = (k: string, t: string): IconName => (t.startsWith('image/') ? 'image' : k === 'recording' || t.startsWith('video/') || t.startsWith('audio/') ? 'video' : 'file')
 
@@ -15,6 +17,9 @@ export function LibraryScreen() {
   const kinds = useLoad(() => api.jobKinds().catch(() => [] as string[]))
   const [sel, setSel] = useState<Media | null>(null)
   const [confirm, setConfirm] = useState(false)
+  const designs = useLoad(() => api.designs())
+  const [studio, setStudio] = useState<{ id?: number } | null>(null)
+  const [design, setDesign] = useState<DesignRow | null>(null)
   const tz = me.org.timezone
   const { refresh } = useStore()
 
@@ -38,13 +43,37 @@ export function LibraryScreen() {
 
   // Files an add-on made (transcripts, captions) live inside their recording's sheet, not as tiles of their own.
   const ids = new Set((lib.data ?? []).map((m) => m.id))
-  const tiles = (lib.data ?? []).filter((m) => m.parent_id === null || !ids.has(m.parent_id))
+  // A design's picture is shown with its design, not again among the files.
+  const tiles = (lib.data ?? []).filter((m) => (m.parent_id === null || !ids.has(m.parent_id)) && !m.design_id)
   const kidsOf = (id: number) => (lib.data ?? []).filter((m) => m.parent_id === id)
   const reloadAll = async () => { await Promise.all([lib.reload(), jobs.reload()]) }
+  const mayDesign = can(me, 'library.write')
 
   return (
     <>
-      <PageHead eyebrow="Library" title="Files" />
+      <PageHead eyebrow="Library" title="Files">
+        {mayDesign && <button className="btn sm quiet" onClick={() => setStudio({})}><Icon name="brush" size={18} />New design</button>}
+      </PageHead>
+      {(mayDesign || (designs.data ?? []).length > 0) && (
+        <Section title="Designs" count={designs.data?.length || ''}>
+          {designs.data === null ? <Skeleton rows={1} height={150} /> : (
+            <div className="design-strip">
+              {mayDesign && (
+                <button className="tile new-design" onClick={() => setStudio({})}>
+                  <span className="thumb wide"><Icon name="brush" size={30} /></span>
+                  <span className="meta"><span className="row-title">New design</span><span className="faint">Thumbnails and title cards</span></span>
+                </button>
+              )}
+              {designs.data.map((d) => (
+                <button className="tile" key={d.id} onClick={() => setDesign(d)}>
+                  <span className="thumb wide">{d.media_id ? <img src={`/api/library/${d.media_id}/file?v=${d.version}`} alt="" loading="lazy" /> : <Icon name="image" size={30} />}</span>
+                  <span className="meta"><span className="row-title clip">{d.name}</span><span className="faint num">{d.width} × {d.height} · {dateShort(d.updated_at, tz)}</span></span>
+                </button>
+              ))}
+            </div>
+          )}
+        </Section>
+      )}
       {can(me, 'library.write') && (
         <label className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files) }}>
@@ -86,7 +115,38 @@ export function LibraryScreen() {
           </div>
         </Sheet>
       )}
+      {design && <DesignSheet d={design} onClose={() => setDesign(null)} onEdit={() => { setStudio({ id: design.id }); setDesign(null) }}
+        onDeleted={async () => { setDesign(null); await Promise.all([designs.reload(), lib.reload()]) }} />}
+      {studio && (
+        <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}>
+          <Designer designId={studio.id} onClose={() => { setStudio(null); void designs.reload() }} onSaved={() => { void designs.reload(); void lib.reload() }} />
+        </Suspense>
+      )}
     </>
+  )
+}
+
+function DesignSheet({ d, onClose, onEdit, onDeleted }: { d: DesignRow; onClose: () => void; onEdit: () => void; onDeleted: () => void }) {
+  const { me } = useStore()
+  const { busy, run } = useDo()
+  const [confirm, setConfirm] = useState(false)
+  const mine = can(me, 'library.delete') || can(me, 'library.write')
+  return (
+    <Sheet title={d.name} eyebrow="Design" onClose={onClose}>
+      {d.media_id && <img src={`/api/library/${d.media_id}/file?v=${d.version}`} alt={d.name} style={{ width: '100%', borderRadius: 12, boxShadow: 'var(--shadow-1)' }} />}
+      <p className="muted" style={{ margin: 0 }}>{d.width} × {d.height} · saved {dateShort(d.updated_at, me.org.timezone)}. Choose it as a thumbnail from a post or broadcast in Content.</p>
+      <div className="cluster">
+        {can(me, 'library.write') && <button className="btn primary" onClick={onEdit}><Icon name="edit" size={18} />Edit design</button>}
+        {d.media_id && <a className="btn" href={`/api/library/${d.media_id}/file`} download><Icon name="upload" size={18} />Download</a>}
+        {mine && (confirm
+          ? <><button className="btn danger" disabled={busy} onClick={async () => {
+              const r = await run(() => api.deleteDesign(d.id), 'Design deleted')
+              if (r) onDeleted()
+            }}>Yes, delete</button><button className="btn" onClick={() => setConfirm(false)}>Keep</button></>
+          : <button className="btn danger" onClick={() => setConfirm(true)}><Icon name="trash" size={18} />Delete</button>)}
+      </div>
+      {confirm && <p className="faint" style={{ margin: 0 }}>If a post or broadcast uses this picture as its thumbnail, the picture stays in the Library so nothing scheduled changes.</p>}
+    </Sheet>
   )
 }
 
