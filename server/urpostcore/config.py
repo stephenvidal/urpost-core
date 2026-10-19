@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     start_grace_s: int = 15 * 60  # a broadcast that missed its start by more than this waits for a person
     prime_lead_s: int = 24 * 3600  # platform events are set up this long ahead
     disk_reserve_mb: int = 2048
+    upload_limit_mb: int = 4096  # the largest library file; an owner or admin can change it for their organization
     # Add-ons that ship with this server get their keys through files here, one folder per add-on (compose.yaml
     # mounts each add-on's own key volume at <dir>/<name>). Unset: they are connected by hand like any other.
     addon_keys_dir: Path | None = None

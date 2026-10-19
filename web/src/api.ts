@@ -193,6 +193,13 @@ export const api = {
     f.append('kind', kind)
     return call<Media>('POST', '/api/library', f)
   },
+  startUpload: (b: { filename: string; size: number; title: string; kind: string; content_type: string }) =>
+    call<{ id: number; size: number; received: number; chunk_bytes: number }>('POST', '/api/library/uploads', b),
+  uploadStatus: (id: number) => call<{ id: number; size: number; received: number; chunk_bytes: number }>('GET', `/api/library/uploads/${id}`),
+  finishUpload: (id: number) => call<Media>('POST', `/api/library/uploads/${id}/finish`),
+  cancelUpload: (id: number) => call('DELETE', `/api/library/uploads/${id}`),
+  uploadLimits: () => call<import('./upload').UploadLimits>('GET', '/api/library/limits'),
+  setUploadLimit: (mb: number | null) => call<import('./upload').UploadLimits>('PUT', '/api/library/limits', { upload_limit_mb: mb }),
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   designs: () => call<DesignRow[]>('GET', '/api/designs'),
   design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
