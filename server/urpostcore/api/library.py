@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from .. import addons, uploads
 from ..deps import Auth, current, get_db, require
-from ..models import ContentItem, MediaItem, Organization, Revision, Upload
+from ..models import ContentItem, Design, MediaItem, Organization, Revision, Upload
+from ..scope import Scope
 from ..storage import media_path
 
 router = APIRouter(prefix="/api/library", tags=["library"])
@@ -17,12 +18,33 @@ router = APIRouter(prefix="/api/library", tags=["library"])
 KINDS = ("recording", "image", "document", "file")
 
 
-def _row(m: MediaItem) -> dict:
+def media_row(m: MediaItem, design_id: int | None = None) -> dict:
     return {
         "id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename,
         "content_type": m.content_type, "size": m.size, "sha256": m.sha256,
         "parent_id": m.parent_id, "created_at": m.created_at.isoformat(),
+        "design_id": design_id,  # set when this is the picture a design last saved: it can be opened and changed
     }
+
+
+_row = media_row
+
+
+def in_use(scope: Scope, media_id: int) -> str | None:
+    """What still needs this file, in words, or None. A design's own picture doesn't count: deleting it deletes the design."""
+    if scope.one(ContentItem, ContentItem.media_id == media_id) or scope.one(Revision, Revision.media_id == media_id):
+        return "Content still uses this file"
+    if scope.one(Revision, Revision.thumbnail_id == media_id):
+        return "Content uses this picture as its thumbnail"
+    from .designs import media_refs  # designs import this module
+
+    if any(media_id in media_refs(d.doc or {}) for d in scope.all(Design)):
+        return "A design uses this picture"
+    return None
+
+
+def _designs_by_image(scope: Scope) -> dict[int, int]:
+    return {d.media_id: d.id for d in scope.all(Design) if d.media_id}
 
 
 def _path(request: Request, m: MediaItem):
@@ -31,7 +53,8 @@ def _path(request: Request, m: MediaItem):
 
 @router.get("")
 def list_media(auth: Auth = Depends(current)):
-    return [_row(m) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
+    designs = _designs_by_image(auth.scope)
+    return [media_row(m, designs.get(m.id)) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
 
 
 def _added(auth: Auth, m: MediaItem) -> dict:
@@ -181,7 +204,7 @@ def get_media(media_id: int, auth: Auth = Depends(current)):
     m = auth.scope.get(MediaItem, media_id)
     if not m:
         raise HTTPException(404, "Not found")
-    return _row(m)
+    return media_row(m, _designs_by_image(auth.scope).get(m.id))
 
 
 @router.get("/{media_id}/file")
@@ -213,8 +236,11 @@ def delete_media(media_id: int, request: Request, auth: Auth = Depends(require("
     m = auth.scope.get(MediaItem, media_id)
     if not m:
         raise HTTPException(404, "Not found")
-    if auth.scope.one(ContentItem, ContentItem.media_id == m.id) or auth.scope.one(Revision, Revision.media_id == m.id):
-        raise HTTPException(409, "Content still uses this file")
+    if why := in_use(auth.scope, m.id):
+        raise HTTPException(409, why)
+    for d in auth.scope.all(Design, Design.media_id == m.id):  # a design is its picture: removing one removes both
+        db.delete(d)
+        auth.scope.audit("design.delete", str(d.id), via="library")
     _path(request, m).unlink(missing_ok=True)
     db.delete(m)
     auth.scope.audit("media.delete", str(media_id))

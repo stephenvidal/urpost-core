@@ -16,6 +16,8 @@ from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import httpx
+
 from ..platforms import ProviderError, http
 from .providers import BroadcastCtx, Provider
 
@@ -75,6 +77,27 @@ def my_channel(token: str) -> dict[str, Any]:
                      "thumbnail": item["snippet"].get("thumbnails", {}).get("default", {}).get("url")}}
 
 
+THUMBNAILS = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+
+
+def set_thumbnail(token: str, video_id: str, path, mime: str | None) -> str:  # noqa: ANN001
+    """Puts a picture on a video or live event. Returns "set" or why not; a thumbnail never fails what it decorates.
+    YouTube takes JPEG or PNG up to 2 MB, and only on channels allowed custom thumbnails (a verified phone number)."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return "not set: the picture is missing from the library"
+    if len(data) > 2 * 1024 * 1024:
+        return "not set: YouTube takes thumbnails up to 2 MB"
+    try:
+        with http.client(60) as c:
+            r = c.post(THUMBNAILS, params={"videoId": video_id}, content=data,
+                       headers={"authorization": f"Bearer {token}", "content-type": mime or "image/jpeg"})
+    except httpx.HTTPError as e:
+        return f"not set: {type(e).__name__}"
+    return "set" if r.status_code < 400 else f"not set: {http.describe_error(r)}"
+
+
 def _lifecycle(token: str, broadcast_id: str) -> str:
     d = call("GET", "liveBroadcasts", token, params={"id": broadcast_id, "part": "status"})
     items = d.get("items") or []
@@ -117,7 +140,8 @@ class YouTubeProvider(Provider):
         if not urls or not key:
             raise ProviderError("YouTube didn't return a stream address")
         call("POST", "liveBroadcasts/bind", token, params={"id": b["id"], "streamId": s["id"], "part": "id"})
-        return {"external_id": b["id"], "watch_url": f"https://www.youtube.com/watch?v={b['id']}",
+        thumb = {"thumbnail": set_thumbnail(token, b["id"], ctx.thumbnail_path, ctx.thumbnail_mime)} if ctx.thumbnail_path else {}
+        return {**thumb, "external_id": b["id"], "watch_url": f"https://www.youtube.com/watch?v={b['id']}",
                 "secret": {"stream_url": urls[0], "alt_urls": urls[1:], "stream_id": s["id"]}}
 
     def backup_targets(self, state):

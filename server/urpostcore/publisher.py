@@ -120,6 +120,9 @@ class Publisher:
                 item.media_kind, item.media_path = kind, media_path(self.settings.media_dir, media)
                 item.media_mime, item.media_filename = media.content_type, media.filename
                 item.media_url = public_media_url(self.settings.public_url, self.box, media)
+        thumb = scope.get(MediaItem, rev.thumbnail_id) if rev.thumbnail_id else None
+        if thumb is not None:
+            item.thumbnail_path, item.thumbnail_mime = media_path(self.settings.media_dir, thumb), thumb.content_type
         link = rev.data.get("link") if isinstance(rev.data, dict) else None
         item.link = link if isinstance(link, str) else None
         return item, kind
@@ -184,7 +187,7 @@ class Publisher:
                 break
         if result is not None:
             d.status, d.external_id, d.url, d.sent_at = "sent", result.get("external_id"), result.get("url"), self.clock()
-            d.detail = {"text": item.text[:5000]}
+            d.detail = {"text": item.text[:5000]} | ({"thumbnail": result["thumbnail"]} if result.get("thumbnail") else {})
         else:
             d.status, d.error = "failed", (error or "Failed")[:2000]
         scope.audit("delivery." + d.status, f"{d.entry_id}:{d.channel_id}")

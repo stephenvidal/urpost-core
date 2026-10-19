@@ -460,9 +460,13 @@ class Broadcaster:
     def _ctx(self, db: Session, bc: Broadcast) -> BroadcastCtx:
         rev = db.get(Revision, bc.revision_id)
         content = db.get(ContentItem, rev.content_id)
+        thumb = db.get(MediaItem, rev.thumbnail_id) if rev.thumbnail_id else None
+        thumb = thumb if thumb is not None and thumb.org_id == bc.org_id else None
         return BroadcastCtx(ref=str(bc.id), title=content.title or "Broadcast", description=(rev.body or "").strip(),
                             publish_at=as_utc(bc.publish_at), privacy=bc.privacy, duration_s=bc.duration_s,
-                            media_root=self.settings.media_dir)
+                            media_root=self.settings.media_dir,
+                            thumbnail_path=media_path(self.settings.media_dir, thumb) if thumb else None,
+                            thumbnail_mime=thumb.content_type if thumb else None)
 
     def _destinations(self, db: Session, bc: Broadcast) -> list[BroadcastDestination]:
         entry = db.get(CalendarEntry, bc.entry_id)

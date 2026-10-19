@@ -17,11 +17,13 @@ class ContentIn(BaseModel):
     body: str = ""
     data: dict = Field(default_factory=dict)
     media_id: int | None = None
+    thumbnail_id: int | None = None
 
 
 class RevisionIn(BaseModel):
     body: str
     data: dict | None = None  # left out: the next revision keeps the last one's (an AI draft's moment, a clip's cut)
+    thumbnail_id: int | None = None  # left out: keeps the last one's; null removes it
 
 
 class ClipIn(BaseModel):
@@ -37,7 +39,8 @@ CLIP_MIN_S, CLIP_MAX_S = 5.0, 180.0
 
 def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, str] | None = None) -> dict:
     return {
-        "rev": r.rev, "body": r.body, "data": r.data, "media_id": r.media_id, "author_kind": r.author_kind,
+        "rev": r.rev, "body": r.body, "data": r.data, "media_id": r.media_id, "thumbnail_id": r.thumbnail_id,
+        "author_kind": r.author_kind,
         "author_name": (addon_names or {}).get(r.author_id or 0) if r.author_kind == "addon" else None,
         "created_at": r.created_at.isoformat(),
         "approved": approval is not None,
@@ -59,6 +62,15 @@ def detail(auth: Auth, c: ContentItem) -> dict:
     }
 
 
+def _thumbnail(auth: Auth, media_id: int | None) -> int | None:
+    if media_id is None:
+        return None
+    m = auth.scope.get(MediaItem, media_id)
+    if not m or m.content_type not in ("image/jpeg", "image/png"):
+        raise HTTPException(422, "A thumbnail is a JPEG or PNG picture from the library")
+    return m.id
+
+
 def find_revision(auth: Auth, content_id: int, rev: int) -> Revision:
     r = auth.scope.one(Revision, Revision.content_id == content_id, Revision.rev == rev)
     if not r:
@@ -77,8 +89,9 @@ def create(body: ContentIn, auth: Auth = Depends(require("content.write"))):
         raise HTTPException(422, "Unknown kind")
     if body.media_id is not None and not auth.scope.get(MediaItem, body.media_id):
         raise HTTPException(422, "No such library item")
+    thumb = _thumbnail(auth, body.thumbnail_id)
     c = auth.scope.add(ContentItem(kind=body.kind, title=body.title, media_id=body.media_id, created_by=auth.user.id))
-    auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, author_id=auth.user.id))
+    auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, thumbnail_id=thumb, author_id=auth.user.id))
     auth.scope.audit("content.create", str(c.id), kind=c.kind)
     return detail(auth, c)
 
@@ -147,9 +160,10 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
     """An edit never changes an existing revision. It writes the next one, which needs approval again."""
     c = _open(auth, content_id)
     prev = _latest(auth, c.id)
-    # A rendered clip stays with the words: changing the caption keeps the video, and both need approval again.
+    thumb = _thumbnail(auth, body.thumbnail_id) if "thumbnail_id" in body.model_fields_set else prev.thumbnail_id
+    # A rendered clip and its thumbnail stay with the words: changing the caption keeps both, and all need approval again.
     auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=body.body, data=prev.data if body.data is None else body.data,
-                            media_id=prev.media_id, author_id=auth.user.id))
+                            media_id=prev.media_id, thumbnail_id=thumb, author_id=auth.user.id))
     auth.scope.audit("content.edit", str(c.id), rev=prev.rev + 1)
     addons.emit(auth.scope, "revision.created", content_id=c.id, rev=prev.rev + 1, by="user")
     return detail(auth, c)

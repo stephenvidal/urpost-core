@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, api, can, clipOf, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
+import { Designer } from './Library'
 
 type Filter = 'all' | 'needs' | 'approved' | 'archived'
 
@@ -109,6 +110,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           <p className="body-text">{last.body}</p>
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
+          <ThumbnailPanel c={c} />
           <div className="cluster">
             {last.approved
               ? <Pill tone="ok">Revision {last.rev} approved</Pill>
@@ -151,7 +153,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
               <div className="row" key={r.rev} style={{ alignItems: 'flex-start' }}>
                 <span className="row-main">
                   <span className="spread"><span className="row-title">Revision {r.rev}</span><Pill tone={r.approved ? 'ok' : ''}>{r.approved ? 'Approved' : 'Not approved'}</Pill></span>
-                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind === 'addon' ? (r.author_name ?? 'an add-on') : 'a person'}{r.media_id ? ' · with video' : ''}</span>
+                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind === 'addon' ? (r.author_name ?? 'an add-on') : 'a person'}{r.media_id ? ' · with video' : ''}{r.thumbnail_id ? ' · with thumbnail' : ''}</span>
                   <span className="muted" style={{ overflowWrap: 'anywhere' }}>{r.body}</span>
                 </span>
               </div>
@@ -259,6 +261,72 @@ function ClipPanel({ c }: { c: Content }) {
           <span className="faint">The video comes back as a new revision of this post, for approval.{len !== null && !bad ? ` ${Math.round(len)} seconds.` : ''}</span>
         </div>
       ) : last.media_id ? <div><button className="btn sm" onClick={() => setOpen(true)}><Icon name="edit" size={16} />Change the cut</button></div> : null)}
+    </div>
+  )
+}
+
+/** The picture YouTube shows before play. It belongs to the revision, so choosing one needs approval again. */
+function ThumbnailPanel({ c }: { c: Content }) {
+  const { me, refresh } = useStore()
+  const last = c.revisions[c.revisions.length - 1]
+  const lib = useLoad(() => api.library())
+  const designs = useLoad(() => api.designs())
+  const [choosing, setChoosing] = useState(false)
+  const [studio, setStudio] = useState(false)
+  const made = useRef<number | null>(null)
+  const { busy, run } = useDo()
+  const media = (lib.data ?? []).find((m) => m.id === (last.media_id ?? c.media_id))
+  const video = c.kind === 'broadcast' || !!last.media_id || (!!media && (media.kind === 'recording' || media.content_type.startsWith('video/')))
+  if (!video || lib.data === null) return null
+  const may = can(me, 'content.write')
+  const pick = async (id: number | null) => {
+    const r = await run(() => api.edit(c.id, last.body, { thumbnail_id: id }), id ? `Thumbnail set in revision ${last.rev + 1}, ready to approve` : `Thumbnail removed in revision ${last.rev + 1}`)
+    if (r) { await refresh(); setChoosing(false) }
+  }
+  const designed = (designs.data ?? []).filter((d) => d.media_id)
+  const others = lib.data.filter((m) => !m.design_id && (m.content_type === 'image/jpeg' || m.content_type === 'image/png'))
+  const title = (id: number) => designed.find((d) => d.media_id === id)?.name ?? lib.data?.find((m) => m.id === id)?.title ?? 'Picture'
+  return (
+    <div className="thumb-panel">
+      <div className="spread"><span className="eyebrow" style={{ margin: 0 }}><Icon name="image" size={14} /> Thumbnail</span>
+        {last.thumbnail_id && <span className="faint clip">{title(last.thumbnail_id)}</span>}</div>
+      <button className="thumb-now" disabled={!may} onClick={() => setChoosing(!choosing)} aria-label="Choose a thumbnail">
+        {last.thumbnail_id ? <img src={`/api/library/${last.thumbnail_id}/file`} alt="" /> : <span>No thumbnail chosen.<br />YouTube picks a frame.</span>}
+      </button>
+      {may && !choosing && (
+        <div className="cluster">
+          <button className="btn sm" onClick={() => setChoosing(true)}><Icon name="image" size={16} />{last.thumbnail_id ? 'Change' : 'Choose a thumbnail'}</button>
+          {last.thumbnail_id && <button className="btn sm quiet" disabled={busy} onClick={() => void pick(null)}>Remove</button>}
+        </div>
+      )}
+      {choosing && (
+        <div className="stack-s">
+          <div className="pick-grid">
+            <button className="pick" onClick={() => { made.current = null; setStudio(true) }}>
+              <span className="thumb-now" style={{ width: '100%', background: 'var(--gold-soft)', color: 'var(--gold-ink)', border: 0 }}><Icon name="brush" size={26} /></span>
+              <span className="clip faint">Design a new one</span>
+            </button>
+            {[...designed.map((d) => ({ id: d.media_id!, name: d.name })), ...others.map((m) => ({ id: m.id, name: m.title }))].map((p) => (
+              <button key={p.id} className="pick" aria-pressed={p.id === last.thumbnail_id} disabled={busy} onClick={() => void pick(p.id)}>
+                <img src={`/api/library/${p.id}/file`} alt="" loading="lazy" />
+                <span className="clip faint">{p.name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="cluster"><button className="btn sm" onClick={() => setChoosing(false)}>Cancel</button></div>
+        </div>
+      )}
+      <span className="faint">Shown on YouTube before play{c.kind === 'broadcast' ? ' and while the broadcast is upcoming' : ''}. A new thumbnail makes a new revision that needs approval.</span>
+      {studio && (
+        <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}>
+          <Designer preset="youtube" onSaved={(d) => { made.current = d.media_id }} onClose={() => {
+            setStudio(false)
+            void designs.reload()
+            void lib.reload()
+            if (made.current) void pick(made.current)
+          }} />
+        </Suspense>
+      )}
     </div>
   )
 }
