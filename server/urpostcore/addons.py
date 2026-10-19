@@ -25,7 +25,7 @@ TOKEN_PREFIX = "upa_"
 
 # Work that needs little CPU. Everything else waits while a broadcast is on air or about to start, because the
 # VPS has one CPU and a live push must never be starved. (A job already running keeps going at low priority.)
-LIGHT_KINDS = frozenset({"draft"})
+LIGHT_KINDS = frozenset({"draft"})  # never "clip": rendering video is the heaviest work there is
 YIELD_MIN = 20
 
 # When a job of the first kind succeeds, the second is queued for the same subject (only if an add-on takes it).
@@ -50,6 +50,8 @@ BUNDLED = {
                 ("transcribe",), ("jobs.work", "media.read", "media.attach")),
         Bundled("ai-drafts", "AI drafts", "When a transcript is ready, drafts titles, a description and clip captions for you to approve.",
                 ("draft",), ("jobs.work", "media.read", "drafts.create"), settings=("provider", "model", "base_url", "api_key")),
+        Bundled("clips", "Clips", "Cuts a clip draft's moment from the recording as a vertical or square video, with captions.",
+                ("clip",), ("jobs.work", "media.read", "media.attach", "drafts.create")),
     )
 }
 

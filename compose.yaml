@@ -23,6 +23,7 @@ services:
       # Core writes each included add-on's key into that add-on's own volume when a person turns it on.
       - transcripts-key:/addon-keys/transcripts
       - drafts-key:/addon-keys/ai-drafts
+      - clips-key:/addon-keys/clips
     healthcheck:
       test: ["CMD", "python", "-m", "urpostcore.healthcheck", "serve"]
       interval: 15s
@@ -76,8 +77,29 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  clips:
+    image: ${URPOST_IMAGE:-urpost-core:dev}-clips
+    build: addons/clips
+    restart: unless-stopped
+    init: true
+    cpu_shares: 128
+    mem_limit: 768m
+    environment:
+      URPOST_URL: http://core:8200
+      URPOST_ADDON_TOKEN_FILE: /key/token
+    volumes:
+      - clips-key:/key:ro
+    tmpfs:
+      - /tmp:size=2g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   urpost-data: {}
   transcripts-key: {}
   drafts-key: {}
+  clips-key: {}
   whisper-models: {}

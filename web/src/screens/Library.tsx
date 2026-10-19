@@ -147,10 +147,10 @@ function DraftsPanel({ media, hasTranscript, job, canQueue, onChanged, onOpen }:
               const st = stageOf(c, entries)
               return (
                 <button className="row" key={c.id} onClick={() => { onOpen(); go('content', { content: c.id }) }}>
-                  <Glyph name={ai.part === 'video' ? 'video' : 'spark'} tone={STAGE_TONE[st] === 'warn' ? 'warn' : ''} />
+                  <Glyph name={ai.part === 'video' || last.media_id ? 'video' : 'spark'} tone={STAGE_TONE[st] === 'warn' ? 'warn' : ''} />
                   <span className="row-main">
                     <span className="row-title clip">{ai.part === 'video' ? c.title : `Clip at ${clock(ai.start ?? 0)}–${clock(ai.end ?? 0)}`}</span>
-                    <span className="muted clip">{last.body}</span>
+                    <span className="muted clip">{ai.part === 'clip' && last.media_id ? 'Video ready · ' : ''}{last.body}</span>
                   </span>
                   <Pill tone={STAGE_TONE[st]}>{st === 'needs' || st === 'edited' ? 'To approve' : STAGE_LABEL[st]}</Pill>
                 </button>

@@ -98,6 +98,8 @@ class Revision(Base):
     rev: Mapped[int] = mapped_column(Integer)
     body: Mapped[str] = mapped_column(Text, default="")
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+    # The file this revision publishes, when it isn't the item's own (a clip's rendered video). Approval covers it.
+    media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Who wrote it: a person, or an add-on drafting on a person's behalf. Add-ons only ever write drafts.
     author_kind: Mapped[str] = mapped_column(String(20), default="user")  # user | addon
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

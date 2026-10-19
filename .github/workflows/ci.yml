@@ -67,9 +67,10 @@ jobs:
         run: docker build -t urpost-core:ci .
       - name: Build the included add-ons
         run: |
-          for a in transcripts drafts; do docker build -t "urpost-core:ci-$a" "addons/$a"; done
+          for a in transcripts drafts clips; do docker build -t "urpost-core:ci-$a" "addons/$a"; done
           docker run --rm urpost-core:ci-transcripts python -c "import faster_whisper, httpx, transcripts_addon"
           docker run --rm urpost-core:ci-drafts python -c "import anthropic, httpx, drafts_addon"
+          docker run --rm urpost-core:ci-clips sh -c 'python -c "import httpx, clips_addon" && ffmpeg -hide_banner -filters | grep -q subtitles && test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
       - name: Start it and wait for healthy
         run: |
           docker run -d --name core -p 127.0.0.1:8291:8200 urpost-core:ci
@@ -87,7 +88,7 @@ jobs:
         run: |
           repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/urpost-core"
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for a in transcripts drafts; do
+          for a in transcripts drafts clips; do
             docker tag "urpost-core:ci-$a" "$repo:$GITHUB_SHA-$a"
             docker push "$repo:$GITHUB_SHA-$a"
           done
