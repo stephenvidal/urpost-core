@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     secret_key: str | None = None  # else <data_dir>/secret.key is made on first run
     publisher: bool = True  # the background clock that sends what is due; tests turn it off
     publish_tick_s: float = 15
+    alert_tick_s: float = 5  # how often new events are turned into alerts
     late_hold_s: int = 2 * 3600  # an entry that missed its time by more than this is held, not sent
     # Live broadcasts. ffmpeg and ffprobe are found on PATH unless these name them.
     ffmpeg: str | None = None

@@ -338,8 +338,47 @@ class ProfileVersion(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class AlertSetting(Base):
+    """Where this organization's alerts go (Telegram, email) and which kinds are on. The bot token and the
+    mail password are sealed and never returned."""
+
+    __tablename__ = "alert_settings"
+    __table_args__ = (UniqueConstraint("org_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    sealed: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Alert(Base):
+    """One message the team was told: made once from an audit event, then sent to each outlet once."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (UniqueConstraint("audit_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    audit_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None for tests and samples
+    kind: Mapped[str] = mapped_column(String(20))  # problem | update
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text, default="")
+    entry_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the calendar entry it is about
+    delivery: Mapped[dict] = mapped_column(JSON, default=dict)  # outlet -> "sent" | "failed: ..."
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ServerState(Base):
+    """Small values the server keeps for itself, such as how far the alerts have read. Not organization data."""
+
+    __tablename__ = "server_state"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 # Tables that hold one organization's data. scope.py and the tests rely on this list.
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
+    AlertSetting, Alert,
 )

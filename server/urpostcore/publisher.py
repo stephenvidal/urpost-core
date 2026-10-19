@@ -214,6 +214,7 @@ class Publisher:
                 d.status = "unknown"
                 d.error = (f"The server stopped while sending to {ch.name if ch else 'this channel'}. Check whether it "
                            "appeared there, then mark it sent or send it again.")
+                Scope(db, d.org_id).audit("delivery.unknown", f"{d.entry_id}:{d.channel_id}")
                 n += 1
             for entry in db.scalars(select(CalendarEntry).where(CalendarEntry.status == "publishing")):
                 self._finish(db, entry)

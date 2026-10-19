@@ -24,6 +24,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "jobs.create": {"owner", "admin", "producer"},
     "brand.write": {"owner", "admin", "producer"},
     "brand.approve": {"owner", "admin"},
+    "alerts.manage": {"owner", "admin"},
 }
 
 # What an add-on token can be given. There is deliberately no approval scope: approving is a person's act,

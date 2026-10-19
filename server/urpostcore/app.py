@@ -7,7 +7,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
-from .api import addons, auth, brand, broadcasts, calendar, channels, connect, content, library, people, public
+from .alerts import Alerter
+from .api import addons, alerts, auth, brand, broadcasts, calendar, channels, connect, content, library, people, public
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
@@ -23,20 +24,24 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     box = SecretBox(settings.key_file, settings.secret_key)
     publisher = Publisher(settings, factory, box)
     broadcaster = Broadcaster(settings, factory, box)
+    alerter = Alerter(settings, factory, box)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         if settings.publisher:
             threading.Thread(target=publisher.run_forever, name="urpost-publisher", daemon=True).start()
             threading.Thread(target=broadcaster.run_forever, name="urpost-broadcaster", daemon=True).start()
+            threading.Thread(target=alerter.run_forever, name="urpost-alerts", daemon=True).start()
         yield
         publisher.stop()
         broadcaster.stop_clock()
+        alerter.stop()
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
-    for module in (auth, people, library, content, calendar, channels, broadcasts, connect, public, addons, brand):
+    app.state.alerter = alerter
+    for module in (auth, people, library, content, calendar, channels, broadcasts, connect, public, addons, brand, alerts):
         app.include_router(module.router)
 
     @app.get("/api/health")

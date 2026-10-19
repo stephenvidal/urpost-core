@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, can, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
+import { AlertsScreen } from './screens/Alerts'
 import { BrandScreen } from './screens/BrandVoice'
 import { CalendarScreen } from './screens/Calendar'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
@@ -87,9 +88,10 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
   // Google and Facebook send the person back here with the outcome in the address; show it once and clear it.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
-    const connected = q.get('connected'), error = q.get('error'), fbpick = q.get('fbpick')
-    if (!connected && !error && !fbpick) return
+    const connected = q.get('connected'), error = q.get('error'), fbpick = q.get('fbpick'), entry = Number(q.get('entry'))
+    if (!connected && !error && !fbpick && !entry) return
     window.history.replaceState(null, '', window.location.pathname)
+    if (entry) { setTab('calendar'); setOpen({ entry }); return }  // an alert's link opens what it is about
     setTab('channels')
     if (connected) toast(`${connected} connected`)
     if (error) toast(error, 'bad')
@@ -98,8 +100,8 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
   }, [toast, refresh])
 
   const tabs = TABS.filter((t) => !t.perm || can(me, t.perm))
-  // Brand voice is a page of its own, reached from Add-ons and Content rather than the nav.
-  const active = tabs.some((t) => t.id === tab) || tab === 'brand' ? tab : 'today'
+  // Brand voice and Alerts are pages of their own, reached from Add-ons and Content, and from the bell.
+  const active = tabs.some((t) => t.id === tab) || tab === 'brand' || tab === 'alerts' ? tab : 'today'
   const lit = active === 'brand' ? (can(me, 'addons.manage') ? 'addons' : 'content') : active
   useEffect(() => { try { localStorage.setItem('tab', active) } catch { /* optional */ } }, [active])
 
@@ -125,6 +127,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
         <header className="topbar">
           <span className="brand-tile">{initials}</span>
           <span className="org"><strong className="clip">{me.org.name}</strong><span>{me.role}</span></span>
+          <button className="icon-btn" aria-label="Alerts" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" /></button>
           <button className="icon-btn" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
           <button className="icon-btn" aria-label="Sign out" onClick={onSignOut}><Icon name="out" /></button>
         </header>
@@ -137,6 +140,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
           {active === 'addons' && <AddOnsScreen />}
           {active === 'people' && <PeopleScreen />}
           {active === 'brand' && <BrandScreen />}
+          {active === 'alerts' && <AlertsScreen />}
         </div></main>
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">
@@ -153,6 +157,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
           ))}
           <div className="rail-foot">
             <div className="who"><Avatar name={who} /><span className="stack-s" style={{ minWidth: 0 }}><strong className="clip">{who}</strong><span className="faint">{me.role}</span></span></div>
+            <button className="btn sm quiet" style={{ justifyContent: 'flex-start' }} aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" size={18} />Alerts</button>
             <div className="cluster">
               <button className="btn sm quiet" onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} size={18} />{theme.dark ? 'Light' : 'Dark'}</button>
               <button className="btn sm quiet" onClick={onSignOut}><Icon name="out" size={18} />Sign out</button>
