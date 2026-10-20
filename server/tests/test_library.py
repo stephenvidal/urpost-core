@@ -143,3 +143,11 @@ def test_uploads_left_for_a_day_are_given_up(owner, app):
         db.commit()
     owner.post("/api/library/uploads", json={"filename": "b.bin", "size": 10})
     assert owner.get(f"/api/library/uploads/{uid}").status_code == 404
+
+
+def test_preview_serves_inline_and_supports_seeking(owner):
+    m = owner.post("/api/library", files={"file": ("a.mp3", b"0123456789", "audio/mpeg")}).json()
+    assert "attachment" in owner.get(f"/api/library/{m['id']}/file").headers["content-disposition"]
+    r = owner.get(f"/api/library/{m['id']}/file?inline=true", headers={"Range": "bytes=2-5"})
+    assert r.status_code == 206 and r.content == b"2345"
+    assert r.headers["content-disposition"].startswith("inline")
