@@ -12,6 +12,9 @@ def test_setup_once_and_sign_in(client, app):
 
 
 def test_wrong_password_and_logout(owner, app):
+    from urpostcore.api import auth
+
+    auth._failures.clear()
     from fastapi.testclient import TestClient
 
     other = TestClient(app)
@@ -47,3 +50,53 @@ def test_setup_status_flips_after_setup(client):
     assert client.get("/api/setup/status").json() == {"needs_setup": True}
     client.post("/api/setup", json={"org_name": "R", "slug": "rore", "email": "a@example.org", "password": PASSWORD})
     assert client.get("/api/setup/status").json() == {"needs_setup": False}
+
+
+def _bad_logins(c, n, headers=None):
+    return [c.post("/api/auth/login", json={"email": "owner@example.org", "password": "nope-nope-nope"}, headers=headers).status_code for _ in range(n)]
+
+
+def test_ten_wrong_passwords_lock_that_address_for_a_while(owner, app):
+    from fastapi.testclient import TestClient
+    from urpostcore.api import auth
+
+    auth._failures.clear()
+    other = TestClient(app)
+    assert _bad_logins(other, 10) == [401] * 10
+    r = other.post("/api/auth/login", json={"email": "owner@example.org", "password": PASSWORD})
+    assert r.status_code == 429  # even the right password waits
+    auth._failures.clear()
+    assert other.post("/api/auth/login", json={"email": "owner@example.org", "password": PASSWORD}).status_code == 200
+
+
+def test_behind_a_trusted_proxy_one_visitor_does_not_lock_out_another(tmp_path):
+    from fastapi.testclient import TestClient
+    from conftest import setup_org
+    from urpostcore.api import auth
+    from urpostcore.app import create_app
+    from urpostcore.config import Settings
+    from urpostcore.db import make_memory_engine
+
+    auth._failures.clear()
+    app = create_app(Settings(_env_file=None, data_dir=tmp_path, publisher=False, trusted_proxies="172.16.0.0/12"),
+                     engine=make_memory_engine())
+    setup_org(TestClient(app))
+    c = TestClient(app, client=("172.17.0.5", 50000))  # the tunnel container
+    mallory = {"CF-Connecting-IP": "203.0.113.9"}
+    assert _bad_logins(c, 10, mallory) == [401] * 10
+    assert _bad_logins(c, 1, mallory) == [429]
+    ok = c.post("/api/auth/login", json={"email": "owner@example.org", "password": PASSWORD}, headers={"CF-Connecting-IP": "198.51.100.4"})
+    assert ok.status_code == 200
+    auth._failures.clear()
+
+
+def test_proxy_headers_are_ignored_unless_the_peer_is_trusted(owner, app):
+    from fastapi.testclient import TestClient
+    from urpostcore.api import auth
+
+    auth._failures.clear()
+    c = TestClient(app)
+    # Changing the header does not give a fresh allowance: with no trusted proxy it is not read.
+    codes = [_bad_logins(c, 1, {"CF-Connecting-IP": f"203.0.113.{i}"})[0] for i in range(11)]
+    assert codes[-1] == 429
+    auth._failures.clear()

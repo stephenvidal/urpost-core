@@ -14,7 +14,12 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     public_url: str | None = None  # the address people reach this at; sign-in redirects are built from it
     session_days: int = 30
+    # Reverse proxies (IPs or CIDRs, comma-separated) whose CF-Connecting-IP / X-Forwarded-For headers name the real
+    # visitor, e.g. the tunnel and front containers (172.16.0.0/12 covers Docker's private networks). Empty: trust none.
+    trusted_proxies: str | None = None
     secret_key: str | None = None  # else <data_dir>/secret.key is made on first run
+    backup_every_h: int = 24  # the app makes a backup when the newest is older than this; 0 turns the schedule off
+    backup_keep: int = 14
     publisher: bool = True  # the background clock that sends what is due; tests turn it off
     publish_tick_s: float = 15
     alert_tick_s: float = 5  # how often new events are turned into alerts

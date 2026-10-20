@@ -1,12 +1,17 @@
 """What the deploy timer and the container rely on: when it is quiet, and the backup."""
 
+import json
+import os
 import sqlite3
+import time
+import zipfile
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy.orm import Session
 
 from urpostcore import healthcheck
-from urpostcore.backup import create_backup
+from urpostcore.backup import Backups, create_backup, list_backups, restore
 from urpostcore.config import Settings
 from urpostcore.db import make_engine, init_db
 from urpostcore.models import Broadcast, CalendarEntry, ContentItem, MediaItem, Organization, Revision
@@ -83,9 +88,58 @@ def test_backup_is_a_consistent_copy_and_keeps_only_the_newest(tmp_path):
         db.commit()
     engine.dispose()
     made = [create_backup(settings, keep=3) for _ in range(5)]
-    left = sorted((tmp_path / "backups").glob("core-*.db"))
+    left = list_backups(settings)
     assert left == sorted(made)[-3:]
-    assert sqlite3.connect(left[-1]).execute("select slug from organizations").fetchall() == [("rore",)]
+    with zipfile.ZipFile(left[-1]) as z:
+        z.extract("core.db", tmp_path / "x")
+    assert sqlite3.connect(tmp_path / "x" / "core.db").execute("select slug from organizations").fetchall() == [("rore",)]
+
+
+def test_a_backup_restores_into_an_empty_folder_and_still_opens_logins(tmp_path):
+    from urpostcore.crypto import SecretBox
+    from urpostcore.models import Channel
+
+    src = tmp_path / "src"
+    settings = Settings(_env_file=None, data_dir=src)
+    engine = make_engine(settings)
+    init_db(engine)
+    box = SecretBox(settings.key_file)
+    with Session(engine) as db:
+        org = Organization(slug="rore", name="RORE")
+        db.add(org)
+        db.flush()
+        db.add(MediaItem(org_id=org.id, title="Sunday", filename="sunday.mp4", size=7, sha256="ab" * 32))
+        db.add(Channel(org_id=org.id, provider="youtube", name="Church", sealed=box.seal({"refresh_token": "r-123"})))
+        db.commit()
+    engine.dispose()
+    made = create_backup(settings)
+    with zipfile.ZipFile(made) as z:
+        assert set(z.namelist()) == {"core.db", "secret.key", "manifest.json"}
+        manifest = json.loads(z.read("manifest.json"))
+    assert manifest["media"] == [{"id": 1, "org_id": 1, "filename": "sunday.mp4", "size": 7, "sha256": "ab" * 32}]
+
+    new = tmp_path / "new"
+    restore(made, new)
+    again = Settings(_env_file=None, data_dir=new)
+    with Session(make_engine(again)) as db:
+        ch = db.query(Channel).one()
+        assert SecretBox(again.key_file).open(ch.sealed) == {"refresh_token": "r-123"}
+    with pytest.raises(SystemExit):
+        restore(made, new)  # never over a folder that already has data
+
+
+def test_the_schedule_makes_a_backup_only_when_the_newest_is_old(tmp_path):
+    settings = Settings(_env_file=None, data_dir=tmp_path, backup_every_h=24)
+    init_db(make_engine(settings))
+    loop = Backups(settings)
+    loop.check_once()
+    assert len(list_backups(settings)) == 1
+    loop.check_once()
+    assert len(list_backups(settings)) == 1  # the first is fresh
+    old = list_backups(settings)[0]
+    os.utime(old, (time.time() - 25 * 3600,) * 2)
+    loop.check_once()
+    assert len(list_backups(settings)) == 2
 
 
 def test_host_and_port_come_from_settings(monkeypatch):

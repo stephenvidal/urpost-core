@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
 from .alerts import Alerter
+from .backup import Backups
 from .api import addons, alerts, auth, brand, broadcasts, calendar, channels, connect, content, designs, library, people, player, public
 from .config import Settings
 from .crypto import SecretBox
@@ -25,6 +26,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     publisher = Publisher(settings, factory, box)
     broadcaster = Broadcaster(settings, factory, box)
     alerter = Alerter(settings, factory, box)
+    backups = Backups(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -32,10 +34,12 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             threading.Thread(target=publisher.run_forever, name="urpost-publisher", daemon=True).start()
             threading.Thread(target=broadcaster.run_forever, name="urpost-broadcaster", daemon=True).start()
             threading.Thread(target=alerter.run_forever, name="urpost-alerts", daemon=True).start()
+            threading.Thread(target=backups.run_forever, name="urpost-backups", daemon=True).start()
         yield
         publisher.stop()
         broadcaster.stop_clock()
         alerter.stop()
+        backups.stop()
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
