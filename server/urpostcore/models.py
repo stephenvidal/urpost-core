@@ -26,6 +26,7 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(200))
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
     upload_limit_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: the server's default
+    player_slug: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # the website player's name; None: switched off
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

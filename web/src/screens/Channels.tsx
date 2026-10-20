@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, can, type Channel, type ChannelUsage, type ConnectApps, type Provider } from '../api'
 import { useStore } from '../store'
-import { dateShort, Empty, PlatformMark, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, type Tone } from '../ui'
+import { dateShort, Empty, PlatformMark, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
 
 const TONE: Record<Channel['status'], Tone> = { connected: 'ok', error: 'bad', unchecked: 'warn', removed: '' }
 const LABEL: Record<Channel['status'], string> = { connected: 'Connected', error: 'Needs attention', unchecked: 'Not checked', removed: 'Removed' }
@@ -44,6 +44,7 @@ export function ChannelsScreen() {
           })}
         </div>
       )}
+      <WebsitePlayer canManage={manage} />
       {adding && <ConnectSheet providers={providers.data ?? []} onClose={() => setAdding(false)} onAdded={async () => { await refresh(); setAdding(false) }} />}
       {openId !== null && channels.some((c) => c.id === openId) && (
         <ChannelSheet c={channels.find((c) => c.id === openId)!} provider={providers.data?.find((p) => p.key === channels.find((c) => c.id === openId)!.provider)}
@@ -315,5 +316,46 @@ function UsageRow({ u, tz }: { u: ChannelUsage['upcoming'][number]; tz: string }
       <Glyph name={u.live ? 'video' : 'calendar'} tone={u.only_channel ? 'bad' : ''} />
       <span className="row-main"><span className="row-title">{u.title}</span><span className="faint">{dateShort(u.scheduled_at, tz)}, {timeOf(u.scheduled_at, tz)}{u.live ? ' · live' : ''}{u.status === 'held' ? ' · held' : ''}</span></span>
     </div>
+  )
+}
+
+/** The copy-paste player for the church's own website. Public, read-only, shows only Public broadcasts. */
+function WebsitePlayer({ canManage }: { canManage: boolean }) {
+  const player = useLoad(() => api.player())
+  const { busy, run } = useDo()
+  const toast = useToast()
+  const [slug, setSlug] = useState('')
+  const info = player.data
+  if (!info || (!info.enabled && !canManage)) return null
+  const copy = async (text: string, what: string) => {
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`) } catch { toast('Select it and copy by hand', 'bad') }
+  }
+  return (
+    <section className="card stack" style={{ marginTop: 24 }} aria-label="Website player">
+      <div>
+        <div className="eyebrow">Website player</div>
+        <h2 style={{ margin: '2px 0 4px' }}>Show our services on the church website</h2>
+        <p className="muted" style={{ margin: 0 }}>Paste one line into your site, the way you would a YouTube video. It shows the service that is on air, or a countdown to the next Public one, and switches by itself. Nothing private is shown.</p>
+      </div>
+      {info.enabled && info.snippet ? (
+        <>
+          <textarea className="input" readOnly rows={4} value={info.snippet} onFocus={(e) => e.currentTarget.select()} aria-label="Embed code" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }} />
+          <div className="cluster" style={{ flexWrap: 'wrap' }}>
+            <button className="btn primary" onClick={() => void copy(info.snippet!, 'Embed code')}>Copy embed code</button>
+            <a className="btn" href={info.watch_url} target="_blank" rel="noreferrer">Open the player</a>
+            {canManage && <button className="btn quiet" disabled={busy} onClick={async () => { if (await run(() => api.setPlayer(false), 'Website player turned off')) await player.reload() }}>Turn off</button>}
+          </div>
+          <details>
+            <summary className="muted">Using the WordPress Vector Site Kit?</summary>
+            <p className="muted">In the Latest Video widget choose Live source "urPost hub", set the hub address to <code>{info.hub_address}</code> and the channel name to <code>{info.slug}</code>.</p>
+          </details>
+        </>
+      ) : (
+        <div className="cluster" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <Field label="Name in the address"><input className="input" value={slug} placeholder={info.default_slug} onChange={(e) => setSlug(e.target.value)} /></Field>
+          <button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.setPlayer(true, slug.trim() || undefined), 'Website player is on')) await player.reload() }}>Turn on</button>
+        </div>
+      )}
+    </section>
   )
 }
