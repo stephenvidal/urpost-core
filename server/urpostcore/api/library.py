@@ -208,12 +208,14 @@ def get_media(media_id: int, auth: Auth = Depends(current)):
 
 
 @router.get("/{media_id}/file")
-def get_file(media_id: int, request: Request, auth: Auth = Depends(current)):
+def get_file(media_id: int, request: Request, inline: bool = False, auth: Auth = Depends(current)):
     m = auth.scope.get(MediaItem, media_id)
     path = _path(request, m) if m else None
     if not m or not path.exists():
         raise HTTPException(404, "Not found")
-    return FileResponse(path, media_type=m.content_type, filename=m.filename)
+    # Range requests are answered by FileResponse, so video and audio can seek. `inline` is for the in-app preview.
+    return FileResponse(path, media_type=m.content_type, filename=m.filename,
+                        content_disposition_type="inline" if inline else "attachment")
 
 
 class MediaPatch(BaseModel):

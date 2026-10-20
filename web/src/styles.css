@@ -478,3 +478,15 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .meter { display: block; height: 6px; border-radius: 99px; background: var(--surface2); overflow: hidden; }
 .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--gold); transition: width .3s var(--ease); }
 .row.upload.done .meter > span { background: var(--ok); }
+
+/* Library preview */
+.preview-image { display: block; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); overflow: hidden; background: var(--surface2); cursor: zoom-in; width: 100%; }
+.preview-image img { display: block; width: 100%; max-height: 52vh; object-fit: contain; }
+.preview-video { display: block; width: 100%; max-height: 52vh; border-radius: var(--r-m); background: #000; }
+.preview-audio { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface2); }
+.preview-audio audio { flex: 1; min-width: 0; width: 100%; }
+.preview-note { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--r-m); background: var(--surface2); color: var(--ink2); font-size: 14px; }
+.lightbox { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(8, 12, 24, .92); }
+.lightbox .scrim { position: absolute; inset: 0; background: transparent; border: 0; cursor: zoom-out; }
+.lightbox img { position: relative; max-width: 96vw; max-height: 92vh; object-fit: contain; border-radius: 8px; pointer-events: none; }
+.lightbox .close { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; background: rgba(255, 255, 255, .14); color: #fff; }

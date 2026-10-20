@@ -9,7 +9,57 @@ let nextKey = 1
 
 export const Designer = lazy(() => import('./Designer'))
 
-const iconFor = (k: string, t: string): IconName => (t.startsWith('image/') ? 'image' : k === 'recording' || t.startsWith('video/') || t.startsWith('audio/') ? 'video' : 'file')
+const iconFor = (k: string, t: string): IconName => (t.startsWith('image/') ? 'image' : t.startsWith('audio/') ? 'mic' : k === 'recording' || t.startsWith('video/') ? 'video' : 'file')
+
+/** What a browser can show for this file. Some uploads arrive as application/octet-stream, so the extension is the fallback. */
+function playKind(m: Media): 'image' | 'video' | 'audio' | null {
+  const t = m.content_type
+  if (t.startsWith('image/')) return 'image'
+  if (t.startsWith('video/')) return 'video'
+  if (t.startsWith('audio/')) return 'audio'
+  const ext = m.filename.toLowerCase().split('.').pop() ?? ''
+  if (['mp4', 'm4v', 'mov', 'webm'].includes(ext)) return 'video'
+  if (['mp3', 'm4a', 'wav', 'ogg', 'aac', 'flac'].includes(ext)) return 'audio'
+  return null
+}
+
+/** Shows the file itself in the sheet: pictures (tap to enlarge), video and audio with the browser's own player. */
+function Preview({ m }: { m: Media }) {
+  const kind = playKind(m)
+  const src = `/api/library/${m.id}/file?inline=true`
+  const [big, setBig] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(false); setBig(false) }, [m.id])
+  useEffect(() => {
+    if (!big) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setBig(false) } }
+    window.addEventListener('keydown', key, true)  // capture, so Escape closes the picture and not the sheet behind it
+    return () => window.removeEventListener('keydown', key, true)
+  }, [big])
+  if (!kind) return null
+  if (failed) return <div className="preview-note"><Icon name={iconFor(m.kind, m.content_type)} size={22} /><span>This browser can't play this file. Download it to open it on your device.</span></div>
+  if (kind === 'image') return (
+    <>
+      <button className="preview-image" onClick={() => setBig(true)} aria-label="View larger">
+        <img src={src} alt={m.title} onError={() => setFailed(true)} />
+      </button>
+      {big && (
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label={m.title}>
+          <button className="scrim" aria-label="Close picture" onClick={() => setBig(false)} />
+          <img src={src} alt={m.title} />
+          <button className="icon-btn close" aria-label="Close picture" onClick={() => setBig(false)}><Icon name="x" /></button>
+        </div>
+      )}
+    </>
+  )
+  if (kind === 'video') return <video className="preview-video" src={src} controls playsInline preload="metadata" onError={() => setFailed(true)} />
+  return (
+    <div className="preview-audio">
+      <span className="glyph gold"><Icon name="mic" size={20} /></span>
+      <audio src={src} controls preload="metadata" onError={() => setFailed(true)} />
+    </div>
+  )
+}
 
 export function LibraryScreen() {
   const { me } = useStore()
@@ -158,7 +208,7 @@ export function LibraryScreen() {
       {sel && (
         <Sheet title={sel.title} eyebrow={sel.kind} onClose={() => setSel(null)}>
           {can(me, 'library.write') && <RenameForm m={sel} onSaved={async (m) => { setSel(m); await lib.reload() }} />}
-          {sel.content_type.startsWith('image/') && <img src={`/api/library/${sel.id}/file`} alt={sel.title} style={{ width: '100%', borderRadius: 12 }} />}
+          <Preview m={sel} />
           <p className="muted">{sel.content_type} · {bytes(sel.size)} · added {dateShort(sel.created_at, tz)}</p>
           {sel.kind === 'recording' && (
             <TranscriptPanel media={sel} files={kidsOf(sel.id)} job={(jobs.data ?? []).find((j) => j.kind === 'transcribe' && j.subject.media_id === sel.id)}
