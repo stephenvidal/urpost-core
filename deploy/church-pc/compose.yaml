@@ -1,0 +1,39 @@
+# Add-ons for urPost Core on another computer (the church PC). They only make outgoing HTTPS calls to core:
+# no open ports, no shared network. Setup and updates: README.md in this folder.
+name: urpost-addons
+services:
+  transcripts:
+    # With an NVIDIA GPU: use the -cuda image and uncomment `gpus`. Without one, use main-transcripts.
+    image: ghcr.io/stephenvidal/urpost-core:main-transcripts-cuda
+    # gpus: all
+    restart: unless-stopped
+    init: true
+    environment:
+      URPOST_URL: ${URPOST_URL:?set URPOST_URL in .env}
+      URPOST_ADDON_TOKEN_FILE: /key/token
+      URPOST_WHISPER_MODEL: ${URPOST_WHISPER_MODEL:-medium}
+      URPOST_WHISPER_THREADS: "0"
+    volumes:
+      - ./keys/transcripts:/key:ro
+      - whisper-models:/root/.cache
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  clips:
+    image: ghcr.io/stephenvidal/urpost-core:main-clips
+    restart: unless-stopped
+    init: true
+    environment:
+      URPOST_URL: ${URPOST_URL:?set URPOST_URL in .env}
+      URPOST_ADDON_TOKEN_FILE: /key/token
+    volumes:
+      - ./keys/clips:/key:ro
+    tmpfs:
+      - /tmp:size=4g
+    logging: *logs
+
+volumes:
+  whisper-models: {}

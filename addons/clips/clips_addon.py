@@ -144,10 +144,44 @@ def _transcript(client: httpx.Client, recording_id: int) -> list[dict]:
     return client.get(f"/api/addon/media/{doc}/file").raise_for_status().json().get("segments", [])
 
 
+PIECE = 8 * 2**20  # core's upload pieces are at most 8 MB; a tunnel in front of it caps one request near 100 MB
+ONE_REQUEST_MAX = PIECE
+
+
 def _attach(client: httpx.Client, parent: int, path: Path, name: str, kind: str, title: str, mime: str) -> dict:
+    size = path.stat().st_size
+    if size <= ONE_REQUEST_MAX:
+        with path.open("rb") as f:
+            return client.post(f"/api/addon/media/{parent}/derived", params={"filename": name, "kind": kind, "title": title[:300]},
+                               content=f.read(), headers={"content-type": mime}, timeout=300).raise_for_status().json()
+    return _attach_in_pieces(client, parent, path, name, kind, title, mime, size)
+
+
+def _attach_in_pieces(client: httpx.Client, parent: int, path: Path, name: str, kind: str, title: str, mime: str, size: int) -> dict:
+    """Sends a big file piece by piece. After any failure it asks core where it stopped and carries on from there."""
+    up = client.post(f"/api/addon/media/{parent}/derived/uploads", timeout=60,
+                     json={"filename": name, "size": size, "kind": kind, "title": title[:300], "content_type": mime}).raise_for_status().json()
+    url, offset, failures = f"/api/addon/uploads/{up['id']}", 0, 0
     with path.open("rb") as f:
-        return client.post(f"/api/addon/media/{parent}/derived", params={"filename": name, "kind": kind, "title": title[:300]},
-                           content=f.read(), headers={"content-type": mime}, timeout=300).raise_for_status().json()
+        while offset < size:
+            f.seek(offset)
+            try:
+                r = client.put(url, params={"offset": offset}, content=f.read(PIECE), timeout=300)
+                if r.status_code == 409:  # core has a different amount: believe core
+                    offset = r.json()["detail"]["received"]
+                    continue
+                r.raise_for_status()
+                offset, failures = r.json()["received"], 0
+            except httpx.HTTPError:
+                failures += 1
+                if failures > 8:
+                    raise
+                time.sleep(min(30, 2 ** failures))
+                try:
+                    offset = client.get(url, timeout=30).raise_for_status().json()["received"]
+                except httpx.HTTPError:
+                    pass
+    return client.post(f"{url}/finish", timeout=120).raise_for_status().json()
 
 
 def handle(client: httpx.Client, job: dict, workdir: Path, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe") -> dict:

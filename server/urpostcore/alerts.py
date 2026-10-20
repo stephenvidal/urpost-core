@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import addons
 from .broadcast.preflight import STAGE_LABEL
 from .models import (Alert, AlertSetting, AuditEvent, Broadcast, CalendarEntry, Channel, ContentItem, Delivery,
                      Organization, ServerState, as_utc, now as utcnow)
@@ -137,6 +138,9 @@ def _entry_label(db: Session, entry: CalendarEntry | None) -> str:
     return (c.title.strip() if c and c.title.strip() else "Untitled")[:200]
 
 
+KIND_WORDS = {"transcribe": "transcripts", "draft": "AI drafts", "clip": "clip videos"}
+
+
 def derive(db: Session, ev: AuditEvent) -> tuple[Found, int | None] | None:
     """The alert for one audit event and the calendar entry it is about, or None."""
     d = ev.detail or {}
@@ -155,6 +159,12 @@ def derive(db: Session, ev: AuditEvent) -> tuple[Found, int | None] | None:
         row = db.scalars(select(Delivery).where(Delivery.entry_id == int(entry_id), Delivery.channel_id == int(channel_id))).first()
         found = describe(ev.action, d, _entry_label(db, entry), note=(row.error if row else "") or "", channel=ch.name if ch else "")
         return (found, int(entry_id)) if found else None
+    if ev.action == "addon.quiet":
+        what = KIND_WORDS.get(ev.subject, ev.subject)
+        waited = d.get("minutes") or 0
+        return ("problem", f"Waiting on an add-on: {what}",
+                f"Work for {what} has waited {waited} minutes and nothing that makes them has checked in for a while. "
+                "If it runs on another computer, check that it is on and online. Nothing is lost; the work starts when it returns."), None
     if ev.action == "calendar.held" and ev.subject.isdigit():
         entry = db.get(CalendarEntry, int(ev.subject))
         found = describe(ev.action, d, _entry_label(db, entry), note=(entry.note if entry else "") or "")
@@ -283,8 +293,29 @@ class Alerter:
         self.settings, self.sf, self.box = settings, session_factory, box
         self._stop = threading.Event()
 
+    def watch_addons(self) -> None:
+        """Writes one audit event the first time an add-on that has work waiting goes quiet, and again only after
+        it has come back and gone quiet anew. The ordinary pass below turns that event into an alert."""
+        with self.sf() as db:
+            for org in db.scalars(select(Organization)):
+                scope = Scope(db, org.id)
+                quiet = addons.quiet_kinds(scope)
+                for kind, minutes in quiet.items():
+                    key = f"quiet:{org.id}:{kind}"
+                    if db.get(ServerState, key) is None:
+                        db.add(ServerState(key=key, value={"since": utcnow().isoformat()}))
+                        scope.audit("addon.quiet", kind, minutes=minutes)
+                for st in db.scalars(select(ServerState).where(ServerState.key.like(f"quiet:{org.id}:%"))):
+                    if st.key.split(":", 2)[2] not in quiet:
+                        db.delete(st)
+            db.commit()
+
     def pass_once(self) -> list[int]:
         """Read new audit events since the cursor, make alerts, then send them. Returns the new alert ids."""
+        try:
+            self.watch_addons()
+        except Exception:
+            log.exception("couldn't check the add-ons")
         with self.sf() as db:
             cur = db.get(ServerState, CURSOR)
             if cur is None:  # first run: start from now, don't replay history

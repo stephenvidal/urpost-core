@@ -61,12 +61,14 @@ def sweep(scope: Scope, settings: Settings) -> None:
             scope.db.delete(u)
 
 
-def start(scope: Scope, settings: Settings, *, filename: str, size: int, title: str, kind: str, content_type: str) -> Upload:
+def start(scope: Scope, settings: Settings, *, filename: str, size: int, title: str, kind: str, content_type: str,
+          parent_id: int | None = None, token_id: int | None = None, created_by: int | None = None) -> Upload:
     sweep(scope, settings)
     scope.db.commit()  # what was given up stays given up (and its disk freed) even if this file is refused
     check_size(scope, settings, size)
     u = scope.add(Upload(kind=kind, title=title or filename or "Untitled", filename=filename or "file",
-                         content_type=content_type or "application/octet-stream", size=size, created_by=scope.actor_id))
+                         content_type=content_type or "application/octet-stream", size=size, created_by=created_by or scope.actor_id,
+                         parent_id=parent_id, token_id=token_id))
     path = part_path(settings, u)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"")
@@ -108,7 +110,7 @@ def finish(scope: Scope, settings: Settings, u: Upload) -> MediaItem:
         for block in iter(lambda: f.read(MB), b""):
             h.update(block)
     m = scope.add(MediaItem(kind=u.kind, title=u.title, filename=u.filename, content_type=u.content_type,
-                            size=u.size, sha256=h.hexdigest(), created_by=u.created_by))
+                            size=u.size, sha256=h.hexdigest(), created_by=u.created_by, parent_id=u.parent_id))
     dest = media_path(settings.media_dir, m)
     dest.parent.mkdir(parents=True, exist_ok=True)
     os.replace(path, dest)

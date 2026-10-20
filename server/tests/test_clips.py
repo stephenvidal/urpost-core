@@ -177,6 +177,33 @@ def test_the_video_is_rendered_drafted_and_posted_only_once_approved(owner, app,
 
 
 @needs_ffmpeg
+def test_a_big_clip_goes_up_in_pieces_and_a_dropped_piece_resumes(owner, app, tmp_path, monkeypatch):
+    from test_addons import upload
+    m = upload(owner)
+    c = addon_client(app, make_token(owner, kinds=("clip",))["token"])
+    monkeypatch.setattr(ca, "PIECE", 1000)
+    monkeypatch.setattr(ca, "ONE_REQUEST_MAX", 1500)
+    monkeypatch.setattr(ca.time, "sleep", lambda s: None)
+    big = tmp_path / "clip.mp4"
+    big.write_bytes(bytes(range(256)) * 20)  # 5,120 bytes: six pieces
+    real_put, calls = c.put, {"n": 0}
+
+    def flaky(url, **kw):  # the connection dies on the third piece, after core already took it
+        calls["n"] += 1
+        r = real_put(url, **kw)
+        if calls["n"] == 3:
+            raise ca.httpx.ReadTimeout("lost the answer")
+        return r
+
+    monkeypatch.setattr(c, "put", flaky)
+    got = ca._attach(c, m["id"], big, "clip.mp4", "clip", "A clip", "video/mp4")
+    assert got["size"] == 5120 and got["parent_id"] == m["id"]
+    assert c.get(f"/api/addon/media/{got['id']}/file").content == big.read_bytes()
+    small = tmp_path / "poster.jpg"
+    small.write_bytes(b"jpeg")  # small files still go as one request
+    assert ca._attach(c, m["id"], small, "poster.jpg", "image", "Poster", "image/jpeg")["size"] == 4
+
+
 def test_a_bad_recording_fails_with_plain_words_and_no_revision(owner, app):
     rec = recording(owner, app, transcript=False)  # five bytes, not a video
     cid = clip_post(owner, rec)
