@@ -206,7 +206,7 @@ button.row:hover { background: var(--surface2); }
 .countdown b { font-family: var(--display); font-weight: 700; font-size: clamp(34px, 7vw, 46px); letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
 .countdown i { font-style: normal; font-size: 13px; color: #aab5d8; }
 .hero .dests { display: flex; gap: 6px; flex-wrap: wrap; position: relative; z-index: 1; }
-.hero .chip { padding: 4px 10px; border-radius: 99px; background: rgba(255, 255, 255, .1); font-size: 12.5px; font-weight: 600; }
+.hero .chip { display: inline-flex; padding: 4px 10px; border-radius: 99px; background: rgba(255, 255, 255, .1); font-size: 12.5px; font-weight: 600; }
 .hero.idle { background: var(--surface); color: var(--ink); border: 1px dashed var(--line-strong); box-shadow: none; }
 .hero.idle .eyebrow { color: var(--ink3); }
 .hero.idle .when { color: var(--ink2); }
@@ -490,3 +490,15 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .lightbox .scrim { position: absolute; inset: 0; background: transparent; border: 0; cursor: zoom-out; }
 .lightbox img { position: relative; max-width: 96vw; max-height: 92vh; object-fit: contain; border-radius: 8px; pointer-events: none; }
 .lightbox .close { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; background: rgba(255, 255, 255, .14); color: #fff; }
+
+/* Platform marks and channel tags */
+.pmark { flex: none; display: inline-grid; place-items: center; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
+.ctag { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.ctag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctag-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.ctag-name.wrap { white-space: normal; overflow: visible; }
+.ctag-kind { font-size: 12.5px; font-weight: 600; color: var(--ink3); }
+.check { padding-top: 6px; padding-bottom: 6px; }
+.check .ctag { flex: 1; }
+.check .faint { flex: none; font-size: 12px; font-weight: 500; }
+.ctags { display: flex; flex-wrap: wrap; gap: 4px 14px; }

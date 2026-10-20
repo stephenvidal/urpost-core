@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, can, type Channel, type ChannelUsage, type ConnectApps, type Provider } from '../api'
 import { useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, type Tone } from '../ui'
+import { dateShort, Empty, PlatformMark, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, type Tone } from '../ui'
 
 const TONE: Record<Channel['status'], Tone> = { connected: 'ok', error: 'bad', unchecked: 'warn', removed: '' }
 const LABEL: Record<Channel['status'], string> = { connected: 'Connected', error: 'Needs attention', unchecked: 'Not checked', removed: 'Removed' }
@@ -28,7 +28,7 @@ export function ChannelsScreen() {
         <div className="list">
           {channels.map((c) => {
             const inner = <>
-              <Glyph name="channels" tone={TONE[c.status]} />
+              <PlatformMark provider={c.provider} size={40} />
               <span className="row-main">
                 <span className="row-title">{c.name}</span>
                 <span className="muted">{label(c.provider)}{c.external_name && c.external_name !== c.name && ` · ${c.external_name}`}</span>

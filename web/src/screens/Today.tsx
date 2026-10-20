@@ -1,6 +1,6 @@
 import { can } from '../api'
 import { useStore } from '../store'
-import { countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useNow, type IconName, type Tone } from '../ui'
+import { ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useNow, type IconName, type Tone } from '../ui'
 
 type Need = { key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
@@ -10,6 +10,7 @@ export function TodayScreen() {
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
+  const tag = (id: number, size = 20) => <ChannelTag provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={size} />
 
   const hour = Number(new Date(now).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }))
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
@@ -60,7 +61,7 @@ export function TodayScreen() {
             </>}
           </div>
           <p className="when">{dateLong(next.scheduled_at, tz)} at {timeOf(next.scheduled_at, tz)}</p>
-          <div className="dests">{next.destinations.map((id) => <span className="chip" key={id}>{channelName(id)}</span>)}</div>
+          <div className="dests">{next.destinations.map((id) => <span className="chip" key={id}>{tag(id, 18)}</span>)}</div>
         </section>
       ) : (
         <section className="hero idle" aria-label="Next up">
@@ -100,7 +101,7 @@ export function TodayScreen() {
                   <Glyph name="send" tone="ok" />
                   <span className="row-main">
                     <span className="row-title">{title(e.content_id)}</span>
-                    <span className="muted">{channelName(d.channel_id)} · {dateShort(d.sent_at!, tz)}, {timeOf(d.sent_at!, tz)}</span>
+                    <span className="muted ctags">{tag(d.channel_id, 18)} · {dateShort(d.sent_at!, tz)}, {timeOf(d.sent_at!, tz)}</span>
                   </span>
                   {d.url ? <a className="btn sm quiet" href={d.url} target="_blank" rel="noreferrer">Open<Icon name="chevron" size={16} /></a> : <Pill tone="ok">Sent</Pill>}
                 </div>
