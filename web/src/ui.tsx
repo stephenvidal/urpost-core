@@ -103,6 +103,38 @@ export function Glyph({ name, tone = '' }: { name: IconName; tone?: Tone }) {
   return <span className={`glyph ${tone}`}><Icon name={name} size={20} /></span>
 }
 
+// ---- Platform marks: same-named channels on different platforms must never look alike -------------------
+const PLATFORMS: Record<string, { label: string; bg: string; fg: string; node: ReactNode }> = {
+  youtube: { label: 'YouTube', bg: '#e62117', fg: '#fff', node: <path d="M10 8.6v6.8l6-3.4z" fill="currentColor" stroke="none" /> },
+  facebook: { label: 'Facebook', bg: '#1877f2', fg: '#fff', node: <path d="M13.4 21v-7.6h2.5l.4-3h-2.9V8.6c0-.9.3-1.4 1.5-1.4h1.5V4.5c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.8v2.2H8v3h2.5V21z" fill="currentColor" stroke="none" /> },
+  instagram: { label: 'Instagram', bg: 'linear-gradient(135deg,#f9a03f,#e1306c 55%,#7b3fe4)', fg: '#fff', node: <><rect x="5.5" y="5.5" width="13" height="13" rx="4" /><circle cx="12" cy="12" r="3" /><path d="M16 8h.01" /></> },
+  rtmp: { label: 'Custom stream', bg: '#475569', fg: '#fff', node: <path d="M8.5 9a4.6 4.6 0 0 0 0 6M15.5 9a4.6 4.6 0 0 1 0 6M12 11.2a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6z" /> },
+  test: { label: 'Test', bg: '#94a3b8', fg: '#fff', node: <path d="M7 12.5l3.2 3.2L17 8.8" /> },
+}
+const platformOf = (key?: string) => PLATFORMS[key ?? ''] ?? { label: key || 'Channel', bg: '#64748b', fg: '#fff', node: <path d="M12 7v10M7 12h10" /> }
+
+/** The platform's mark in a small rounded tile. Always paired with the platform's name for screen readers. */
+export function PlatformMark({ provider, size = 28 }: { provider?: string; size?: number }) {
+  const p = platformOf(provider)
+  return (
+    <span className="pmark" role="img" aria-label={p.label} title={p.label} style={{ width: size, height: size, background: p.bg, color: p.fg }}>
+      <svg width={size * 0.78} height={size * 0.78} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{p.node}</svg>
+    </span>
+  )
+}
+
+/** A channel's name led by its platform mark. `label` adds the platform's name as small text (for pickers). */
+export function ChannelTag({ provider, name, label = false, size = 22 }: { provider?: string; name: string; label?: boolean; size?: number }) {
+  return (
+    <span className="ctag" title={`${name} · ${platformOf(provider).label}`}>
+      <PlatformMark provider={provider} size={size} />
+      {label
+        ? <span className="ctag-text"><span className="ctag-name wrap">{name}</span><span className="ctag-kind">{platformOf(provider).label}</span></span>
+        : <span className="ctag-name">{name}</span>}
+    </span>
+  )
+}
+
 export function PageHead({ eyebrow, title, children }: { eyebrow?: string; title: string; children?: ReactNode }) {
   return (
     <header className="page-head">

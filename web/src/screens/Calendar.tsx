@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
-import { dateLong, dayKey, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
+import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'all'
 const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'gold', published: 'ok', partial: 'warn', failed: 'bad', held: 'warn', cancelled: '' }
@@ -18,6 +18,7 @@ export function CalendarScreen() {
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
+  const tag = (id: number) => <ChannelTag key={id} provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={18} />
 
   useEffect(() => {
     if (open?.entry) { setEntryId(open.entry); clearOpen() }
@@ -62,7 +63,7 @@ export function CalendarScreen() {
                   <span className="time">{timeOf(e.scheduled_at, tz)}</span>
                   <span className="row-main">
                     <span className="row-title">{title(e.content_id)}</span>
-                    <span className="faint clip">{e.destinations.map(channelName).join(' · ') || 'No channel'}</span>
+                    <span className="faint ctags">{e.destinations.length ? e.destinations.map(tag) : 'No channel'}</span>
                   </span>
                   <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && <Pill tone={e.status === 'publishing' ? 'live' : ''}>Live</Pill>}<Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill></span>
                 </button>
@@ -100,7 +101,7 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
             <div className="row" key={id} style={{ alignItems: 'flex-start' }}>
               <Glyph name="send" tone={d?.status === 'sent' ? 'ok' : d?.status === 'failed' || d?.status === 'unknown' ? 'bad' : ''} />
               <span className="row-main">
-                <span className="row-title">{channelName(id)}</span>
+                <span className="row-title"><ChannelTag provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} label /></span>
                 <span className="muted">{d ? d.status[0].toUpperCase() + d.status.slice(1) : 'Waiting'}{d?.error ? ` · ${d.error}` : ''}</span>
                 {d?.url && <a href={d.url} target="_blank" rel="noreferrer">Open the post</a>}
                 {edit && d && (d.status === 'unknown' || d.status === 'failed') && (
@@ -149,7 +150,7 @@ function ChangeForm({ e, onDone }: { e: Entry; onDone: () => void }) {
         {channels.map((c) => (
           <label className="check" key={c.id}>
             <input type="checkbox" checked={f.dest.includes(c.id)} onChange={(ev) => setF({ ...f, dest: ev.target.checked ? [...f.dest, c.id] : f.dest.filter((x) => x !== c.id) })} />
-            {c.name}{c.status !== 'connected' && <span className="faint">login not checked</span>}
+            <ChannelTag provider={c.provider} name={c.name} label />{c.status !== 'connected' && <span className="faint">login not checked</span>}
           </label>
         ))}
       </div>
@@ -191,7 +192,7 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
             {channels.length === 0 ? <p className="muted">Add a channel first.</p> : channels.map((c) => (
               <label className="check" key={c.id}>
                 <input type="checkbox" checked={f.dest.includes(c.id)} onChange={(e) => setF({ ...f, dest: e.target.checked ? [...f.dest, c.id] : f.dest.filter((x) => x !== c.id) })} />
-                {c.name}{c.status !== 'connected' && <span className="faint">login not checked</span>}
+                <ChannelTag provider={c.provider} name={c.name} label />{c.status !== 'connected' && <span className="faint">login not checked</span>}
               </label>
             ))}
           </div>
@@ -209,7 +210,7 @@ const BC_LABEL: Record<string, string> = { scheduled: 'Waiting', priming: 'Setti
 
 /** A live broadcast's own view: pre-flight checks before, live health while on air, the honest receipt after. */
 function LivePanel({ e }: { e: Entry }) {
-  const { me, refresh } = useStore()
+  const { me, channels, refresh } = useStore()
   const bc = useLoad(() => api.broadcast(e.id))
   const { busy, run } = useDo()
   const b: Broadcast | null = bc.data
@@ -234,7 +235,7 @@ function LivePanel({ e }: { e: Entry }) {
           <div className="row" key={d.channel_id} style={{ alignItems: 'flex-start' }}>
             <Glyph name="video" tone={d.status === 'live' ? 'live' : d.status === 'ended' ? 'ok' : d.status === 'failed' ? 'bad' : d.status === 'reconnecting' || d.status === 'retrying' ? 'warn' : ''} />
             <span className="row-main">
-              <span className="row-title">{d.channel}</span>
+              <span className="row-title"><ChannelTag provider={channels.find((c) => c.id === d.channel_id)?.provider} name={d.channel ?? ''} label /></span>
               <span className="muted">{d.status[0].toUpperCase() + d.status.slice(1)}{d.live ? ` · ${d.live.drops} drop${d.live.drops === 1 ? '' : 's'}${d.live.off_air_s ? `, ${d.live.off_air_s}s off air` : ''}${d.live.behind_s ? `, ${d.live.behind_s}s behind` : ''}` : ''}</span>
               {d.live?.backup && <span className="faint">Backup feed: {d.live.backup.phase}{d.live.viewer_off_air_s ? ` · viewers off air ${d.live.viewer_off_air_s}s` : ''}</span>}
               {d.summary && <span className="muted">{d.summary}</span>}
