@@ -22,6 +22,9 @@ class FakePlatforms:
         self.thumbnails: dict[str, list[bytes]] = {}  # video id -> every picture set on it, in order
         self.fb_videos: dict[str, dict] = {}
         self.fb_decayed: set[str] = set()
+        self.fb_end_errors = 0        # how many ends answer with a server error first
+        self.fb_end_still_lands = False  # ...and whether such an end happens anyway (it did, on the real Page)
+        self.fb_status_down = False   # status questions fail too
         self.ig_pages: dict[str, tuple[str, str]] = {}  # Page id -> (Instagram account id, username) linked to it
         self.ig_media: dict[str, dict] = {}  # container id -> what was asked for and how it ends
         self.ig_polls_before_done = 0
@@ -175,6 +178,15 @@ class FakePlatforms:
             self.fb_videos.pop(vid, None)
             return httpx.Response(200, json={"success": True})
         if vid in self.fb_videos or vid in self.fb_decayed:
+            if m == "GET" and "fields" in q:
+                if self.fb_status_down:
+                    return httpx.Response(500, json={"error": {"message": "An unexpected error has occurred."}})
+                return httpx.Response(200, json={"id": vid, "status": self.fb_videos.get(vid, {}).get("status")})
+            if form.get("end_live_video") and self.fb_end_errors > 0:
+                self.fb_end_errors -= 1
+                if self.fb_end_still_lands:
+                    self.fb_videos[vid]["status"] = "VOD"
+                return httpx.Response(500, json={"error": {"message": "An unexpected error has occurred. Please retry your request later."}})
             if form.get("status") == "LIVE_NOW":
                 if vid in self.fb_decayed:
                     return httpx.Response(400, json={"error": {"message": "(#100) Invalid status transition VOD_READY->PRE_LIVE not allowed"}})

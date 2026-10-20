@@ -104,6 +104,48 @@ def test_facebook_heals_a_decayed_event(fake):
     assert any(c.startswith("fb.DELETE") for c in fake.calls)
 
 
+def _live_video(fake, monkeypatch):
+    monkeypatch.setattr("urpostcore.broadcast.facebook.END_RETRY_S", (0, 0))
+    ch = Channel(provider="facebook", name="Page", external_id=FB_PAGE[0], external_name=FB_PAGE[1])
+    ctx = BroadcastCtx("1", "Stream intro", "", datetime.now(timezone.utc), "public", 60, None)  # type: ignore[arg-type]
+    state: dict = {}
+    res = FacebookProvider().go_live(ch, {"token": "page-token"}, state, ctx)
+    return ch, ctx, state, res["external_id"]
+
+
+def test_a_facebook_end_that_errors_but_landed_is_not_a_failure(fake, monkeypatch):
+    """Oct 20: Facebook answered the end with 'unexpected error' although the video had stopped."""
+    ch, ctx, state, vid = _live_video(fake, monkeypatch)
+    fake.fb_end_errors, fake.fb_end_still_lands = 1, True
+    FacebookProvider().finish(ch, {"token": "page-token"}, state, ctx)  # no error raised
+    assert fake.fb_videos[vid]["status"] == "VOD"
+    assert sum(c.startswith("fb.POST") and c.endswith(" end") for c in fake.calls) == 1  # asked, did not end twice
+
+
+def test_a_facebook_end_that_did_not_land_is_tried_again(fake, monkeypatch):
+    ch, ctx, state, vid = _live_video(fake, monkeypatch)
+    fake.fb_end_errors = 2
+    FacebookProvider().finish(ch, {"token": "page-token"}, state, ctx)
+    assert fake.fb_videos[vid]["status"] == "VOD"
+    assert sum(c.startswith("fb.POST") and c.endswith(" end") for c in fake.calls) == 3
+
+
+def test_a_facebook_end_that_never_works_is_reported(fake, monkeypatch):
+    ch, ctx, state, vid = _live_video(fake, monkeypatch)
+    fake.fb_end_errors = 99
+    with pytest.raises(Exception, match="unexpected error"):
+        FacebookProvider().finish(ch, {"token": "page-token"}, state, ctx)
+    assert fake.fb_videos[vid]["status"] == "LIVE"  # still live: a person has to end it
+
+
+def test_a_facebook_end_is_not_retried_blind_when_status_cannot_be_asked(fake, monkeypatch):
+    ch, ctx, state, vid = _live_video(fake, monkeypatch)
+    fake.fb_end_errors, fake.fb_status_down = 1, True
+    with pytest.raises(Exception, match="unexpected error"):
+        FacebookProvider().finish(ch, {"token": "page-token"}, state, ctx)
+    assert sum(c.startswith("fb.POST") and c.endswith(" end") for c in fake.calls) == 1
+
+
 @needs_ffmpeg
 def test_a_login_that_now_points_at_another_account_is_refused(live, short_video, fake):
     yt_id, _ = connect_both(live)
