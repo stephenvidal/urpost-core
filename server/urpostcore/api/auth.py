@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -7,10 +9,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import accounts, security
-from ..deps import COOKIE, Auth, current, get_db
+from ..deps import COOKIE, Auth, client_ip, current, get_db
 from ..models import LoginSession, Membership, Organization, User
 
 router = APIRouter(prefix="/api", tags=["auth"])
+
+# Wrong-password attempts per visitor address: 10 in 5 minutes, then a wait. Kept in memory; a restart forgives everyone.
+_failures: dict[str, list[float]] = defaultdict(list)
+MAX_FAILURES, WINDOW_S = 10, 300
 
 
 class SetupIn(BaseModel):
@@ -66,8 +72,17 @@ def setup(body: SetupIn, request: Request, response: Response, db: Session = Dep
 
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    ip = client_ip(request)
+    now = time.monotonic()
+    for key in [k for k, times in _failures.items() if not times or now - times[-1] >= WINDOW_S]:
+        del _failures[key]  # forget addresses that went quiet, so the table stays small
+    recent = [t for t in _failures.get(ip, []) if now - t < WINDOW_S]
+    _failures[ip] = recent
+    if len(recent) >= MAX_FAILURES:
+        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
     user = db.query(User).filter_by(email=body.email.lower()).first()
     if not user or not security.verify_password(user.password_hash, body.password):
+        _failures[ip].append(now)
         raise HTTPException(401, "Wrong email or password")
     org_id = None
     if body.org:

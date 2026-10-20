@@ -16,7 +16,7 @@ data volume, port (127.0.0.1:8291) and images (`ghcr.io/stephenvidal/urpost-core
 
 Pause it: `touch /opt/urpost-core/autodeploy/paused` (remove the file to resume).
 Logs: `journalctl -u urpost-core-autodeploy`. Last result: `/opt/urpost-core/autodeploy/last.json`. Backups:
-in the data volume under `/data/backups` (the newest 14 are kept). Images: the newest 3 commits' are kept
+see "Backups and restore" below. Images: the newest 3 commits' are kept
 (about 1 GB each); set `AUTODEPLOY_KEEP_IMAGES` in the timer's service to change that.
 
 During a switch core is replaced for a few seconds. A small proxy in front of it (`front`, Caddy,
@@ -81,3 +81,25 @@ new work near a broadcast); a one-minute vertical clip takes about a minute on o
   and core go live on the same channel: only one system may.
 - One CPU: nothing is built on the VPS, so a deploy is only a pull and a restart, and it waits for quiet times.
 - Unverified until the first deploy: the timer, the GHCR login and the first pull have not been run on the VPS yet.
+
+## Sign-in protection behind the tunnel
+Ten wrong passwords from one address in five minutes lock that address out for a few minutes. Behind the Cloudflare
+tunnel and `front`, every visitor arrives from a container, so set `URPOST_TRUSTED_PROXIES=172.16.0.0/12` in the
+VPS `private.env` (it covers Docker's private networks). Core then reads the real visitor from `CF-Connecting-IP`,
+and only when the direct peer is inside that range. Without it everyone shares one address and one person's typos
+can lock out everybody. After deploying, check it: fail the password 10 times from one phone, then sign in from a
+different network.
+
+## Backups and restore
+The app makes a backup when the newest is older than `URPOST_BACKUP_EVERY_H` (24; 0 turns it off) and keeps the
+newest `URPOST_BACKUP_KEEP` (14); the deploy timer also makes one before every switch. Each is
+`/data/backups/core-<UTC time>.zip` holding the database, `secret.key` (without it the stored logins can't be
+opened) and `manifest.json` (every library file with its size and checksum). Library files are not inside; copy the
+media folder separately. The zip contains the key, so keep it on the VPS until it goes somewhere private.
+
+Restore on a new machine (into an empty data folder; it refuses otherwise):
+```
+docker run --rm -v urpost-core_urpost-data:/data ghcr.io/stephenvidal/urpost-core:<commit> \
+  python -m urpostcore.backup restore /data/backups/core-<time>.zip /restore
+```
+then start core with that folder as `/data` and copy the media folder in beside it.
