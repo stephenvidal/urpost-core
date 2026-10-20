@@ -198,6 +198,8 @@ export const api = {
   uploadStatus: (id: number) => call<{ id: number; size: number; received: number; chunk_bytes: number }>('GET', `/api/library/uploads/${id}`),
   finishUpload: (id: number) => call<Media>('POST', `/api/library/uploads/${id}/finish`),
   cancelUpload: (id: number) => call('DELETE', `/api/library/uploads/${id}`),
+  player: () => call<PlayerInfo>('GET', '/api/player'),
+  setPlayer: (enabled: boolean, slug?: string) => call<PlayerInfo>('PUT', '/api/player', { enabled, slug }),
   uploadLimits: () => call<import('./upload').UploadLimits>('GET', '/api/library/limits'),
   setUploadLimit: (mb: number | null) => call<import('./upload').UploadLimits>('PUT', '/api/library/limits', { upload_limit_mb: mb }),
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
@@ -280,3 +282,13 @@ export const getTranscript = async (mediaId: number): Promise<Transcript> => {
 }
 
 export const can = (me: Me, p: string) => me.permissions.includes(p)
+
+export interface PlayerInfo {
+  enabled: boolean
+  slug: string | null
+  default_slug: string
+  embed_url?: string
+  watch_url?: string
+  hub_address?: string
+  snippet?: string
+}
