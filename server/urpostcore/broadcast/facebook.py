@@ -10,6 +10,7 @@ What the live runs taught:
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from urllib.parse import urlencode
 
@@ -21,6 +22,8 @@ from .providers import Provider
 VERSION = "v26.0"
 GRAPH = f"https://graph.facebook.com/{VERSION}"
 DIALOG = f"https://www.facebook.com/{VERSION}/dialog/oauth"
+END_RETRY_S = (4, 10)  # waits between tries at ending a live video (three tries in all)
+ENDED = {"LIVE_STOPPED", "VOD", "PROCESSING"}  # Facebook's statuses once a live video has stopped
 SCOPES = "pages_show_list,pages_read_engagement,pages_manage_posts,publish_video,instagram_basic,instagram_content_publish"
 
 
@@ -164,8 +167,30 @@ class FacebookProvider(Provider):
         return self.go_live(ch, secrets, fresh, ctx)  # it ended on Facebook's side: a new live video
 
     def finish(self, ch, secrets, state, ctx):
-        if state.get("external_id"):
-            _post(f"{state['external_id']}/", {"end_live_video": "true", "access_token": self._ptok(ch, secrets)})
+        """End the live video so it saves as a replay. Facebook sometimes answers a good end with a transient
+        error (seen on the Oct 20 church Page run, where the video had ended), so a server-side error is never
+        taken at its word: ask Facebook whether the video has stopped, and only try again if it hasn't. If it
+        can't be asked, the original error stands and a person decides."""
+        vid = state.get("external_id")
+        if not vid:
+            return
+        ptok = self._ptok(ch, secrets)
+        for wait in (*END_RETRY_S, None):
+            try:
+                _post(f"{vid}/", {"end_live_video": "true", "access_token": ptok})
+                return
+            except ProviderError as e:
+                if not e.retryable:
+                    raise
+                try:
+                    status = _get(vid, {"fields": "status", "access_token": ptok}).get("status")
+                except ProviderError:
+                    raise e from None
+                if status in ENDED:
+                    return
+                if wait is None:
+                    raise
+                time.sleep(wait)
 
     def cancel(self, ch, secrets, state):
         if state.get("external_id"):
