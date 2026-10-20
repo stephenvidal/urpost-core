@@ -56,6 +56,8 @@ services:
   # They idle until turned on in Add-ons, and run at low CPU priority so a live push is never starved.
   transcripts:
     image: ${URPOST_IMAGE:-urpost-core:dev}-transcripts
+    deploy:
+      replicas: ${URPOST_TRANSCRIPTS_REPLICAS:-1}  # 0 when this add-on runs on another computer
     build: addons/transcripts
     restart: unless-stopped
     init: true
@@ -77,6 +79,8 @@ services:
 
   drafts:
     image: ${URPOST_IMAGE:-urpost-core:dev}-drafts
+    deploy:
+      replicas: ${URPOST_DRAFTS_REPLICAS:-1}  # 0 when this add-on runs on another computer
     build: addons/drafts
     restart: unless-stopped
     init: true
@@ -95,6 +99,8 @@ services:
 
   clips:
     image: ${URPOST_IMAGE:-urpost-core:dev}-clips
+    deploy:
+      replicas: ${URPOST_CLIPS_REPLICAS:-1}  # 0 when this add-on runs on another computer
     build: addons/clips
     restart: unless-stopped
     init: true

@@ -56,6 +56,15 @@ BUNDLED = {
 }
 
 
+def settings_slug(token: AddonToken) -> str | None:
+    """Whose saved settings (its AI key, say) this key may read: the included add-on it belongs to, or, for a key made
+    by hand for the same job (AI drafts running on another computer), the included add-on that takes those kinds."""
+    if token.bundle:
+        return token.bundle
+    kinds = set(token.kinds or [])
+    return next((b.slug for b in BUNDLED.values() if b.settings and kinds & set(b.kinds)), None)
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -76,6 +85,27 @@ def enqueue(scope: Scope, kind: str, subject: dict, payload: dict | None = None,
 def registered_kinds(scope: Scope) -> set[str]:
     """Job kinds some live (not revoked) add-on has said it takes."""
     return {k for t in scope.all(AddonToken, AddonToken.revoked_at.is_(None)) for k in (t.kinds or [])}
+
+
+QUIET_JOB_MIN = 30    # work has been waiting this long...
+QUIET_TOKEN_MIN = 10  # ...and nothing that takes it has asked for a job in this long: it is probably off
+
+
+def quiet_kinds(scope: Scope) -> dict[str, int]:
+    """Job kinds with work waiting that no add-on is collecting: {kind: minutes the oldest job has waited}.
+    An add-on that is merely busy, or sitting out a broadcast, still asks for jobs, so it is not quiet."""
+    t = now()
+    waiting: dict[str, int] = {}
+    for j in scope.all(Job, Job.status == "queued"):
+        if (j.not_before is None or as_utc(j.not_before) <= t) and t - as_utc(j.created_at) >= timedelta(minutes=QUIET_JOB_MIN):
+            waiting[j.kind] = max(waiting.get(j.kind, 0), int((t - as_utc(j.created_at)).total_seconds() // 60))
+    tokens = scope.all(AddonToken, AddonToken.revoked_at.is_(None))
+    out = {}
+    for kind, minutes in waiting.items():
+        takers = [x for x in tokens if kind in (x.kinds or [])]
+        if takers and not any(x.last_used_at and t - as_utc(x.last_used_at) < timedelta(minutes=QUIET_TOKEN_MIN) for x in takers):
+            out[kind] = minutes
+    return out
 
 
 def _backoff(attempts: int) -> int:

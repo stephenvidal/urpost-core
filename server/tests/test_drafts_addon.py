@@ -160,6 +160,12 @@ def test_the_ai_key_is_sealed_never_shown_and_only_the_drafts_addon_reads_it(app
     assert got["settings"]["api_key"] == "sk-oa" and got["org"]["name"] == "RORE"
     other = addon_client(app, (app.state.settings.addon_keys_dir / "transcripts" / "token").read_text())
     assert other.get("/api/addon/settings").json()["settings"] == {}
+    # An AI drafts add-on connected by hand (running on another computer) reads the same saved settings; a hand-made
+    # key for another job (or for nothing in particular) still gets none.
+    mine = owner.post("/api/addons", json={"name": "Church PC drafts", "scopes": ["jobs.work", "drafts.create"], "kinds": ["draft"]}).json()["token"]
+    assert addon_client(app, mine).get("/api/addon/settings").json()["settings"]["api_key"] == "sk-oa"
+    plain = owner.post("/api/addons", json={"name": "Reader", "scopes": ["jobs.work"], "kinds": ["demo.describe"]}).json()["token"]
+    assert addon_client(app, plain).get("/api/addon/settings").json()["settings"] == {}
 
 
 def test_heavy_work_waits_while_a_broadcast_is_near_but_drafts_do_not(app, owner):

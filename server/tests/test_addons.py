@@ -169,6 +169,34 @@ def test_media_read_and_derived_files(app, owner):
     assert c.get("/api/addon/media/9999").status_code == 404
 
 
+def test_a_big_derived_file_goes_up_in_pieces_and_resumes(app, owner):
+    m = upload(owner)
+    tok = make_token(owner)
+    c = addon_client(app, tok["token"])
+    body = bytes(range(256)) * 40  # 10,240 bytes, sent as three pieces
+    up = c.post(f"/api/addon/media/{m['id']}/derived/uploads",
+                json={"filename": "clip.mp4", "size": len(body), "kind": "clip", "content_type": "video/mp4"}).json()
+    url = f"/api/addon/uploads/{up['id']}"
+    assert c.put(url, params={"offset": 0}, content=body[:4000]).json()["received"] == 4000
+    # A piece for the wrong place is refused with where core stands; the same piece twice changes nothing.
+    r = c.put(url, params={"offset": 7000}, content=body[7000:])
+    assert r.status_code == 409 and r.json()["detail"]["received"] == 4000
+    assert c.get(url).json()["received"] == 4000
+    assert c.post(f"{url}/finish").status_code == 409  # not all here yet
+    assert c.put(url, params={"offset": 4000}, content=body[4000:8000]).json()["received"] == 8000
+    assert c.put(url, params={"offset": 8000}, content=body[8000:]).json()["received"] == len(body)
+    done = c.post(f"{url}/finish")
+    assert done.status_code == 201 and done.json()["parent_id"] == m["id"]
+    assert c.get(f"/api/addon/media/{done.json()['id']}/file").content == body
+    assert c.get(f"/api/addon/media/{m['id']}/derived").json()[0]["filename"] == "clip.mp4"
+    # Another add-on's key can't touch this upload, and a cancelled one is gone.
+    other = addon_client(app, make_token(owner, name="Other")["token"])
+    up2 = c.post(f"/api/addon/media/{m['id']}/derived/uploads", json={"filename": "b.bin", "size": 5}).json()
+    assert other.get(f"/api/addon/uploads/{up2['id']}").status_code == 404
+    assert c.delete(f"/api/addon/uploads/{up2['id']}").status_code == 200
+    assert c.get(f"/api/addon/uploads/{up2['id']}").status_code == 404
+
+
 def test_addons_only_see_their_own_organization(app, owner):
     m = upload(owner)
     from urpostcore import models

@@ -209,6 +209,32 @@ def test_history_from_before_alerts_started_is_not_replayed(owner, app, prov, tg
     assert app.state.alerter.pass_once() == [] and tg.sent == []
 
 
+def test_work_waiting_for_an_addon_that_has_gone_quiet_raises_one_alert(owner, app, tg):
+    from datetime import timedelta
+    from urpostcore.models import AddonToken, Job
+    telegram_on(owner)
+    start_alerts(app)
+    key = owner.post("/api/addons", json={"name": "Church PC", "scopes": ["jobs.work"], "kinds": ["transcribe"]}).json()
+    old = utcnow() - timedelta(minutes=45)
+    with app.state.session_factory() as db:
+        org = db.query(AddonToken).first().org_id
+        db.add(Job(org_id=org, kind="transcribe", subject={"media_id": 1}, created_at=old, updated_at=old))
+        db.commit()
+    made = app.state.alerter.pass_once()
+    assert len(made) == 1 and titles(app) == ["Waiting on an add-on: transcripts"]
+    assert app.state.alerter.pass_once() == []  # told once while it stays quiet
+    # It checks in: no longer quiet. When it goes quiet again later, that is news again.
+    with app.state.session_factory() as db:
+        db.query(AddonToken).update({"last_used_at": utcnow()})
+        db.commit()
+    assert app.state.alerter.pass_once() == []
+    with app.state.session_factory() as db:
+        db.query(AddonToken).update({"last_used_at": utcnow() - timedelta(minutes=30)})
+        db.commit()
+    assert len(app.state.alerter.pass_once()) == 1
+    assert key["id"]
+
+
 def test_an_alert_left_unsent_by_a_restart_is_sent_if_recent_and_skipped_if_old(owner, app, tg):
     telegram_on(owner)
     org_id = owner.get("/api/auth/me").json()["org"]["id"]

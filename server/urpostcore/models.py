@@ -90,6 +90,8 @@ class Upload(Base):
     size: Mapped[int] = mapped_column(Integer)
     received: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # an add-on's upload: the recording it came from
+    token_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # ...and the add-on key that is sending it
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

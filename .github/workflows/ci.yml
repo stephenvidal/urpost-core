@@ -71,6 +71,12 @@ jobs:
           docker run --rm urpost-core:ci-transcripts python -c "import faster_whisper, httpx, transcripts_addon"
           docker run --rm urpost-core:ci-drafts python -c "import anthropic, httpx, drafts_addon"
           docker run --rm urpost-core:ci-clips sh -c 'python -c "import httpx, clips_addon" && ffmpeg -hide_banner -filters | grep -q subtitles && test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+      - name: Build the GPU transcripts image
+        # Not for the VPS (no GPU there): the church computer pulls it. The check only proves it imports; whether it
+        # finds the card is shown by the first transcript on that machine.
+        run: |
+          docker build -f addons/transcripts/Dockerfile.cuda -t urpost-core:ci-transcripts-cuda addons/transcripts
+          docker run --rm urpost-core:ci-transcripts-cuda python3 -c "import faster_whisper, httpx, transcripts_addon"
       - name: Start it and wait for healthy
         run: |
           docker run -d --name core -p 127.0.0.1:8291:8200 urpost-core:ci
@@ -91,6 +97,13 @@ jobs:
           for a in transcripts drafts clips; do
             docker tag "urpost-core:ci-$a" "$repo:$GITHUB_SHA-$a"
             docker push "$repo:$GITHUB_SHA-$a"
+          done
+          docker tag urpost-core:ci-transcripts-cuda "$repo:$GITHUB_SHA-transcripts-cuda"
+          docker push "$repo:$GITHUB_SHA-transcripts-cuda"
+          # Moving tags for add-ons that run on another computer (deploy/church-pc): it follows main by pulling these.
+          for a in transcripts transcripts-cuda drafts clips; do
+            docker tag "$repo:$GITHUB_SHA-$a" "$repo:main-$a"
+            docker push "$repo:main-$a"
           done
           docker tag urpost-core:ci "$repo:$GITHUB_SHA"
           docker push "$repo:$GITHUB_SHA"

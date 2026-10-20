@@ -11,11 +11,12 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import addons, brand, security
+from .. import addons, brand, security, uploads
 from ..deps import Auth, get_db, require
-from ..models import AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, now
+from ..models import Upload, AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, now
 from ..scope import Scope
 from ..storage import media_path
+from .library import _piece as library_piece
 
 router = APIRouter(tags=["addons"])
 
@@ -331,9 +332,11 @@ def media_derived(media_id: int, a: AddonAuth = Depends(addon("media.read"))):
 
 @router.get("/api/addon/settings")
 def addon_settings(request: Request, a: AddonAuth = Depends(addon("jobs.work"))):
-    """An included add-on reads what a person set for it (its AI key, say). Other tokens get nothing."""
+    """An add-on reads what a person set for it (its AI key, say): an included one, or one made by hand for the same job
+    on another computer. Any other key gets nothing."""
     org = a.scope.db.get(Organization, a.scope.org_id)
-    row = _settings_of(a.scope, a.token.bundle) if a.token.bundle else None
+    slug = addons.settings_slug(a.token)
+    row = _settings_of(a.scope, slug) if slug else None
     return {"org": {"name": org.name if org else "", "timezone": org.timezone if org else "UTC"},
             "settings": request.app.state.box.open(row.sealed) if row else {}}
 
@@ -379,6 +382,65 @@ async def attach_derived(media_id: int, request: Request, filename: str, kind: s
     addons.emit(a.scope, "media.added", media_id=m.id, parent_id=parent.id, by="addon")
     a.scope.audit("addon.media", str(m.id), addon=a.token.name)
     return {"id": m.id, "parent_id": parent.id, "size": m.size}
+
+
+# A big result (a rendered clip) goes up in pieces, the same ones the Library uses, so no single request has to
+# carry it past a tunnel's size cap and a dropped connection resumes where the server says it stopped.
+class DerivedUploadIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=300)
+    size: int = Field(gt=0)
+    kind: str = "file"
+    title: str = Field("", max_length=300)
+    content_type: str = Field("", max_length=100)
+
+
+def _up_row(u: Upload) -> dict:
+    return {"id": u.id, "size": u.size, "received": u.received, "chunk_bytes": uploads.CHUNK}
+
+
+def _my_upload(a: AddonAuth, upload_id: int) -> Upload:
+    u = a.scope.get(Upload, upload_id)
+    if not u or u.token_id != a.token.id:
+        raise HTTPException(404, "Not found")
+    return u
+
+
+@router.post("/api/addon/media/{media_id}/derived/uploads", status_code=201)
+def start_derived_upload(media_id: int, body: DerivedUploadIn, request: Request, a: AddonAuth = Depends(addon("media.attach"))):
+    parent = _media(a, media_id)
+    if body.kind not in ("recording", "clip", "image", "document", "file"):
+        raise HTTPException(422, "Unknown kind")
+    u = uploads.start(a.scope, request.app.state.settings, filename=body.filename, size=body.size, title=body.title or body.filename,
+                      kind=body.kind, content_type=body.content_type, parent_id=parent.id, token_id=a.token.id, created_by=a.token.created_by)
+    return _up_row(u)
+
+
+@router.get("/api/addon/uploads/{upload_id}")
+def derived_upload_status(upload_id: int, a: AddonAuth = Depends(addon("media.attach"))):
+    return _up_row(_my_upload(a, upload_id))
+
+
+@router.put("/api/addon/uploads/{upload_id}")
+def derived_upload_piece(upload_id: int, offset: int, request: Request, data: bytes = Depends(library_piece),
+                         a: AddonAuth = Depends(addon("media.attach"))):
+    return _up_row(uploads.append(a.scope, request.app.state.settings, _my_upload(a, upload_id), offset, data))
+
+
+@router.post("/api/addon/uploads/{upload_id}/finish", status_code=201)
+def finish_derived_upload(upload_id: int, request: Request, a: AddonAuth = Depends(addon("media.attach"))):
+    u = _my_upload(a, upload_id)
+    parent_id = u.parent_id
+    m = uploads.finish(a.scope, request.app.state.settings, u)
+    a.scope.db.flush()
+    addons.emit(a.scope, "media.added", media_id=m.id, parent_id=parent_id, by="addon")
+    a.scope.audit("addon.media", str(m.id), addon=a.token.name)
+    return {"id": m.id, "parent_id": parent_id, "size": m.size}
+
+
+@router.delete("/api/addon/uploads/{upload_id}")
+def cancel_derived_upload(upload_id: int, request: Request, a: AddonAuth = Depends(addon("media.attach"))):
+    uploads.cancel(a.scope, request.app.state.settings, _my_upload(a, upload_id))
+    return {"ok": True}
 
 
 class DraftIn(BaseModel):
