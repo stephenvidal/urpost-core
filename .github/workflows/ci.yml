@@ -63,11 +63,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # The build cache lives in GHCR (one cache per image): layers that did not change keep their digest from one
+      # commit to the next, so the VPS pulls only the layers that did.
+      - name: Prepare the builder
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name ci --driver docker-container --use
       - name: Build the production image
-        run: docker build -t urpost-core:ci .
+        run: scripts/ci-build.sh load core .
       - name: Build the included add-ons
         run: |
-          for a in transcripts drafts clips; do docker build -t "urpost-core:ci-$a" "addons/$a"; done
+          for a in transcripts drafts clips; do scripts/ci-build.sh load "$a" "addons/$a"; done
           docker run --rm urpost-core:ci-transcripts python -c "import faster_whisper, httpx, transcripts_addon"
           docker run --rm urpost-core:ci-drafts python -c "import anthropic, httpx, drafts_addon"
           docker run --rm urpost-core:ci-clips sh -c 'python -c "import httpx, clips_addon" && ffmpeg -hide_banner -filters | grep -q subtitles && test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
@@ -75,8 +83,21 @@ jobs:
         # Not for the VPS (no GPU there): the church computer pulls it. The check only proves it imports; whether it
         # finds the card is shown by the first transcript on that machine.
         run: |
-          docker build -f addons/transcripts/Dockerfile.cuda -t urpost-core:ci-transcripts-cuda addons/transcripts
+          scripts/ci-build.sh load transcripts-cuda addons/transcripts addons/transcripts/Dockerfile.cuda
           docker run --rm urpost-core:ci-transcripts-cuda python3 -c "import faster_whisper, httpx, transcripts_addon"
+      - name: Image sizes
+        run: |
+          {
+            echo '### Image sizes'
+            echo '| image | size |'
+            echo '|---|---|'
+            docker images --format '| {{.Repository}}:{{.Tag}} | {{.Size}} |' urpost-core
+            echo
+            echo 'Largest layers of the production image:'
+            echo '```'
+            docker history --format '{{.Size}}  {{.CreatedBy}}' urpost-core:ci | cut -c1-110 | sort -hr | head -8
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Start it and wait for healthy
         run: |
           docker run -d --name core -p 127.0.0.1:8291:8200 urpost-core:ci
@@ -89,24 +110,14 @@ jobs:
           docker exec core python -m urpostcore.healthcheck quiet
       - name: Push to GHCR (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/urpost-core"
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Every layer comes from the cache the builds above just filled, so this only uploads layers GHCR lacks.
           for a in transcripts drafts clips; do
-            docker tag "urpost-core:ci-$a" "$repo:$GITHUB_SHA-$a"
-            docker push "$repo:$GITHUB_SHA-$a"
+            # Moving tags for add-ons that run on another computer (deploy/church-pc): it follows main by pulling these.
+            scripts/ci-build.sh push "$a" "addons/$a" "$GITHUB_SHA-$a" "main-$a"
           done
-          docker tag urpost-core:ci-transcripts-cuda "$repo:$GITHUB_SHA-transcripts-cuda"
-          docker push "$repo:$GITHUB_SHA-transcripts-cuda"
-          # Moving tags for add-ons that run on another computer (deploy/church-pc): it follows main by pulling these.
-          for a in transcripts transcripts-cuda drafts clips; do
-            docker tag "$repo:$GITHUB_SHA-$a" "$repo:main-$a"
-            docker push "$repo:main-$a"
-          done
-          docker tag urpost-core:ci "$repo:$GITHUB_SHA"
-          docker push "$repo:$GITHUB_SHA"
+          scripts/ci-build.sh push transcripts-cuda addons/transcripts addons/transcripts/Dockerfile.cuda "$GITHUB_SHA-transcripts-cuda" main-transcripts-cuda
+          scripts/ci-build.sh push core . "$GITHUB_SHA"
 
   # Both checks passed on main: move `deploy` to this commit. The VPS timer (deploy/vps/autodeploy.sh)
   # deploys whatever `deploy` points at, when no broadcast is near.
