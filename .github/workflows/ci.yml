@@ -63,6 +63,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # The runner has little free disk and the GPU image alone is 1.4 GB per copy (cache, export, Docker).
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
       # The build cache lives in GHCR (one cache per image): layers that did not change keep their digest from one
       # commit to the next, so the VPS pulls only the layers that did.
       - name: Prepare the builder
