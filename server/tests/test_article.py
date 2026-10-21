@@ -79,6 +79,11 @@ def test_scripture_is_checked_and_a_bad_supporting_reference_is_dropped():
     assert any("King James" in f for f in b["flags"])  # excerpt wording is for a person to check
 
 
+def test_one_chapter_books_are_cited_by_verse():
+    assert article.parse_refs("Jude 4 and Philemon 6 and Jude 1:4")[:3] == [("Jude", 1, "Jude 4"), ("Philemon", 1, "Philemon 6"), ("Jude", 1, "Jude 1:4")]
+    assert article.check_scripture(["Jude 4"], "", "the book of jude says")[0] == ["Jude 4"]
+
+
 def test_chapters_stay_inside_the_recording_and_the_dead_ones_are_dropped():
     b = built()
     assert [c["at"] for c in b["meta"]["chapters"]] == [100, 400, 700, 1000, 1300]

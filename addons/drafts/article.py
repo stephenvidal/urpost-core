@@ -126,6 +126,16 @@ _ORD = {"1": "first", "2": "second", "3": "third"}
 _CANON = {b.lower(): b for b in [*_CHAPTERS, *_ALIASES]}
 
 
+def _chapter(book: str, number: int, has_verse: bool) -> int:
+    """'Jude 4' is verse 4: the one-chapter books are cited by verse alone."""
+    return 1 if _CHAPTERS[book] == 1 and not has_verse else number
+
+
+def _no_chapter(book: str, chapter: int) -> str:
+    n = _CHAPTERS[book]
+    return f"{book} has {n} chapter{'s' if n != 1 else ''}"
+
+
 def parse_refs(text: str) -> list[tuple[str, int, str]]:
     """(book, chapter, matched text) for each reference-looking phrase. The book is None-safe canonical."""
     found = []
@@ -133,7 +143,8 @@ def parse_refs(text: str) -> list[tuple[str, int, str]]:
         name = re.sub(r"\s+", " ", m.group(1)).lower()
         book = _CANON.get(name)
         if book:
-            found.append((_ALIASES.get(book, book), int(m.group(2)), m.group(0)))
+            book = _ALIASES.get(book, book)
+            found.append((book, _chapter(book, int(m.group(2)), m.group(3) is not None), m.group(0)))
     return found
 
 
@@ -157,7 +168,7 @@ def check_scripture(refs: list[str], text: str, transcript: str) -> tuple[list[s
             continue
         book, chapter, _ = parsed[0]
         if chapter > _CHAPTERS[book]:
-            problems.append(f"{ref} doesn't exist: {book} has {_CHAPTERS[book]} chapters")
+            problems.append(f"{ref} doesn't exist: {_no_chapter(book, chapter)}")
         elif not _book_named(book, lc):
             problems.append(f"{ref} isn't named in the recording; confirm the speaker used it")
         else:
@@ -168,7 +179,7 @@ def check_scripture(refs: list[str], text: str, transcript: str) -> tuple[list[s
             continue
         seen.add(matched.lower())
         if chapter > _CHAPTERS[book]:
-            problems.append(f"{matched} in the article doesn't exist: {book} has {_CHAPTERS[book]} chapters")
+            problems.append(f"{matched} in the article doesn't exist: {_no_chapter(book, chapter)}")
         elif not _book_named(book, lc):
             problems.append(f"{matched} in the article isn't named in the recording; confirm the speaker used it")
     return good, problems
