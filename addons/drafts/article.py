@@ -1,8 +1,13 @@
-"""Website articles from a recorded service, to the R.O.R.E. standard in docs/SERMON-ARTICLE-STANDARD.md.
+"""Website posts from a recorded service, to the R.O.R.E. standard in docs/SERMON-ARTICLE-STANDARD.md.
 
-The AI answers in JSON (`SCHEMA`); this code lays out the Markdown, checks what a machine can check (quotes really said,
-timestamps inside the recording, Scripture references that exist and were named, sizes), and fills in the 12-point
-publication checklist. Anything it cannot verify is left for a person. Nothing here approves or publishes anything.
+A post is a short, curated take on the message: the big idea, a few takeaways, one verse, one step for the week, and the
+video. The AI answers in JSON (`SCHEMA`); this code lays out the Markdown and checks what a machine can check (quotes
+really said, Scripture references that exist and were named, words in quotation marks that were said, chapter times).
+Anything it cannot verify is left for a person. Nothing here approves or publishes anything.
+
+The video link does not exist yet when the post is written (the video is scheduled later), so the text keeps two
+placeholders, `{{video}}` and `{{t:SECONDS}}`, in `data.ai.article.template`; core fills them in once the YouTube video
+exists (videolink.py). `body` is the same text without links.
 """
 
 from __future__ import annotations
@@ -11,10 +16,11 @@ import re
 from typing import Any
 
 MIN_MESSAGE_WORDS = 1500  # about ten minutes of speech: less than this is held for a person, never padded
-BODY_WORDS = (1200, 2000)
-EXCERPT_WORDS = (30, 50)
-THEMES, HIGHLIGHTS, QUESTIONS, CHAPTERS, QUOTES = (3, 5), (3, 5), (3, 5), (4, 8), 3
+BODY_WORDS = (200, 550)
+EXCERPT_WORDS = (25, 50)
+TAKEAWAYS, QUESTIONS, CHAPTERS, QUOTES = (3, 6), (0, 2), (3, 6), 2
 SERVICE_TYPES = ["Bible Study", "Praise & Worship", "Special Service"]
+VIDEO = "{{video}}"
 
 _STR_OR_NULL = {"type": ["string", "null"]}
 SCHEMA: dict[str, Any] = {
@@ -29,35 +35,20 @@ SCHEMA: dict[str, Any] = {
         "topics": {"type": "array", "items": {"type": "string"}},
         "continues": {"type": "boolean"},
         "continuation_note": _STR_OR_NULL,
-        "headings": {
-            "type": "object",
-            "properties": {k: {"type": "string"} for k in ("opening", "glance", "scripture", "highlights", "reflection", "chapters")},
-            "required": ["opening", "glance", "scripture", "highlights", "reflection", "chapters"],
-            "additionalProperties": False,
+        "big_idea": {"type": "string"},
+        "takeaways": {
+            "type": "array",
+            "items": {"type": "object",
+                      "properties": {"heading": {"type": "string"}, "text": {"type": "string"}, "quote": _STR_OR_NULL},
+                      "required": ["heading", "text", "quote"], "additionalProperties": False},
         },
-        "opening": {"type": "string"},
-        "glance": {"type": "string"},
-        "central_message": {"type": "string"},
-        "scripture_foundation": {"type": "string"},
-        "scripture_excerpt": {
+        "verse": {
             "type": ["object", "null"],
             "properties": {"reference": {"type": "string"}, "text": {"type": "string"}},
             "required": ["reference", "text"],
             "additionalProperties": False,
         },
-        "themes": {
-            "type": "array",
-            "items": {"type": "object", "properties": {"heading": {"type": "string"}, "body": {"type": "string"}},
-                      "required": ["heading", "body"], "additionalProperties": False},
-        },
-        "highlights": {
-            "type": "array",
-            "items": {"type": "object",
-                      "properties": {"takeaway": {"type": "string"}, "explanation": {"type": "string"},
-                                     "at": {"type": "number"}, "quote": _STR_OR_NULL},
-                      "required": ["takeaway", "explanation", "at", "quote"], "additionalProperties": False},
-        },
-        "questions": {"type": "array", "items": {"type": "string"}},
+        "question": _STR_OR_NULL,
         "challenge": {"type": "string"},
         "chapters": {
             "type": "array",
@@ -71,39 +62,32 @@ SCHEMA: dict[str, Any] = {
         },
     },
     "required": ["title", "excerpt", "service_type", "speaker", "primary_scripture", "supporting_scriptures", "topics", "continues",
-                 "continuation_note", "headings", "opening", "glance", "central_message", "scripture_foundation", "scripture_excerpt", "themes",
-                 "highlights", "questions", "challenge", "chapters", "review_flags"],
+                 "continuation_note", "big_idea", "takeaways", "verse", "question", "challenge", "chapters", "review_flags"],
     "additionalProperties": False,
 }
 
-SYSTEM = """You turn the transcript of a recorded service of {org} into a website article for its teaching library. A person reviews, edits and approves it before anything is published, so be faithful rather than clever.
-The article must teach on its own for a reader who never watches the recording, and still make them want to. It is not a transcript, an academic paper, or a thin devotional. Write in the third person, as an editor faithful to the speaker, at a level any adult reader follows.
+SYSTEM = """You write a short website post from the transcript of a recorded service of {org}: the highlights of the message, quick things to remember. It is not a transcript, a summary of every point, or a study paper. A reader should finish it in two minutes, remember the message, and want to watch the video. A person reviews, edits and approves it before anything is published, so be faithful rather than clever.
+Write in the third person as a warm editor, in plain words, short sentences, for any adult reader.
 
 Answer with JSON only. What each field is:
-- title: the reader-facing teaching title, under 90 characters. excerpt: a 30 to 50 word summary for archive pages.
-- service_type: Bible Study, Praise & Worship or Special Service.
-- speaker: only if the transcript says who is teaching; otherwise null. Never guess a name.
-- primary_scripture / supporting_scriptures: references such as "Colossians 3:1" or "Romans 8:6-8", only passages the speaker actually reads or names.
-- topics: 3 to 6 searchable themes. continues: true if the speaker says the teaching carries on in another session; then continuation_note is one sentence for the end of the article saying the study continues (what the speaker says comes next), otherwise null.
-- headings: natural headings for this teaching (opening, glance, scripture, highlights, reflection, chapters). Do not reuse generic labels; name the topic.
-- opening: 100 to 150 words that begin with the central question, tension or challenge, inviting the reader in without giving every conclusion away.
-- glance: 120 to 180 words overview (the primary argument, the central Scripture, the direction), and central_message: one or two sentences.
-- scripture_foundation: 150 to 250 words on the primary text and how the speaker uses it, with supporting passages. Make clear which words are Scripture and which are the speaker's interpretation. scripture_excerpt: the primary verse's wording in the King James Version, or null if you are not certain of it word for word.
-- themes: three to five meaningful themes, not minute by minute, 500 to 900 words in all. Each has a heading and a body of full paragraphs.
-- highlights: three to five substantive insights without repeating the themes. takeaway is one sentence. explanation is two or three sentences. at is the second in the recording where it is said. quote is a sentence copied word for word from the transcript, or null (at most 3 quotes in all, and only ones particularly worth keeping).
-- questions: three to five reflection questions that follow from the teaching. challenge: one practical spiritual challenge grounded in the message.
-- chapters: 4 to 8 video chapters, each with at (seconds, from the transcript timestamps) and a short title. The first is near the start of the message.
+- title: under 70 characters, about the message itself. excerpt: 25 to 45 words for archive pages.
+- service_type: Bible Study, Praise & Worship or Special Service. speaker: only if the transcript says who is teaching, otherwise null. Never guess a name.
+- primary_scripture / supporting_scriptures: references such as "Colossians 3:1", only passages the speaker reads or names. At most 3 supporting.
+- topics: 3 to 5 short themes. continues: true if the speaker says the teaching carries on in another session; then continuation_note is one sentence saying the study continues (what the speaker says comes next), otherwise null.
+- big_idea: the message in 2 or 3 sentences, 40 to 70 words.
+- takeaways: 4 to 6 things to remember, in the order the message makes them. heading is 3 to 8 words. text is one or two sentences (under 40 words) in the speaker's own terms. Name a Bible passage in a takeaway only if the speaker named it. quote is a sentence copied word for word from the transcript, or null; use at most 2 quotes in all, only ones worth keeping.
+- verse: the one verse to remember, with its King James wording, or null if you are not certain of it word for word.
+- question: one question to think about this week, or null. challenge: one practical step for the week, one or two sentences.
+- chapters: 3 to 6 video chapters. at is seconds from the transcript timestamps; title is under 8 words. The first is near the start of the message.
 - review_flags: everything a person must check: a name you could not hear clearly, an unclear or incomplete statement, a doubtful transcription, an ambiguous Scripture reference, anything prophetic or doctrinally sensitive. Say where and what. Use [] only if there is truly nothing.
 
-Editorial rules:
-1. Preserve doctrinal integrity. Keep the speaker's positions, terms and intended meaning. Never swap in a more conventional interpretation because the teaching is unfamiliar.
-2. Quotation marks are only for words the speaker said, copied exactly. Everything else is explanation, never attributed as an exact statement.
-3. Never fabricate a Bible reference. Give a reference only if the speaker names or reads that passage. When the speaker paraphrases Scripture, say so; do not present a paraphrase as verbatim Scripture.
-4. Edit for readability, not reinterpretation: drop fillers, false starts, redundancies and technical interruptions. Keep repetition that serves the teaching.
-5. Keep the speaker's distinctive ministry language (for example spiritual operation, the secret place, the realms of God, the deeper things of God). Clarify through context, not by replacing the terms.
-6. Never guess at missing words or silently reconstruct unclear passages: put them in review_flags.
-7. If the speaker says the teaching continues, do not write a final conclusion; end by acknowledging that the study goes on.
-8. Use only what the transcript says. Do not add stories, names, dates, statistics or claims the speaker did not make.
+Rules:
+1. Keep the speaker's meaning, terms and positions. Never replace them with a more conventional view.
+2. Quotation marks are only for words the speaker said, copied exactly. Everything else is plain explanation.
+3. Never invent a Bible reference, story, name, date or claim. Use only what the transcript says. When the speaker paraphrases Scripture, do not present it as verbatim Scripture.
+4. Keep the speaker's ministry language (for example spiritual operation, the secret place, the realms of God, the deeper things of God).
+5. Never guess at missing or unclear words: put them in review_flags.
+6. If the speaker says the teaching continues, do not write a final conclusion.
 The transcript came from speech recognition, so fix obvious mishearings in what you write, but never inside a quote."""
 
 
@@ -211,12 +195,6 @@ def mmss(s: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60:02d}:{s % 60:02d}"
 
 
-def link(url: str, s: float, label: str) -> str:
-    if not url:
-        return label
-    return f"[{label}]({url}{'&' if '?' in url else '?'}t={int(s)}s)"
-
-
 def count(text: str) -> int:
     return len(re.findall(r"\S+", text))
 
@@ -230,48 +208,45 @@ def hold_reason(segments: list[dict], opening_s: float) -> str | None:
 
 
 # ---- Check and lay out ----------------------------------------------------------------------------------
+_T = re.compile(r"\{\{t:(\d+)\}\}")
+
+
+def render(template: str, url: str = "") -> str:
+    """The post with its placeholders filled in. Without a video address the video line goes and times stay plain text."""
+    if not url:
+        template = re.sub(r"\n{3,}", "\n\n", "\n".join(line for line in template.split("\n") if VIDEO not in line))
+        return _T.sub(lambda m: mmss(int(m.group(1))), template)
+    sep = "&" if "?" in url else "?"
+    return _T.sub(lambda m: f"[{mmss(int(m.group(1)))}]({url}{sep}t={m.group(1)}s)", template.replace(VIDEO, url))
+
+
 def build(answer: dict, segments: list[dict], *, opening_s: float = 0, avoid: list[str] | None = None,
-          recording_url: str = "", service_date: str = "") -> dict:
-    """Returns {title, body, meta, checklist, flags, notes}. Raises ValueError when the answer is unusable."""
+          service_date: str = "") -> dict:
+    """Returns {title, body, template, meta, checklist, flags, notes}. Raises ValueError when the answer is unusable."""
     transcript = " ".join(s["text"] for s in segments)
     duration = max((float(s["end"]) for s in segments), default=0.0)
     notes: list[str] = []  # what the code changed or dropped
     flags: list[str] = [f"{f['where']}: {f['issue']}".strip(": ") for f in answer.get("review_flags") or [] if f.get("issue")]
 
     title = " ".join(str(answer.get("title") or "").split())[:100]
-    themes = [t for t in answer.get("themes") or [] if str(t.get("body") or "").strip()]
-    if not title or len(themes) < THEMES[0] or not str(answer.get("opening") or "").strip():
-        raise ValueError("The AI's article was incomplete")
-    if len(themes) > THEMES[1]:
-        notes.append(f"The AI wrote {len(themes)} teaching sections; the standard is {THEMES[0]} to {THEMES[1]}")
-
-    # Quotes: only words really said, with the timestamp taken from where they were found, not from the AI.
-    highlights, quotes, dropped_quotes = [], 0, 0
-    for h in answer.get("highlights") or []:
-        if not str(h.get("takeaway") or "").strip():
+    big_idea = str(answer.get("big_idea") or "").strip()
+    takeaways, quotes, dropped_quotes = [], 0, 0
+    for t in answer.get("takeaways") or []:
+        text, head = str(t.get("text") or "").strip(), " ".join(str(t.get("heading") or "").split())
+        if not text or not head:
             continue
-        at, quote = None, str(h.get("quote") or "").strip()
-        if quote:
-            found = find_quote(quote, segments)
-            if found is None or quotes >= QUOTES:
-                notes.append(f"Left out a quotation near {mmss(max(0.0, float(h.get('at') or 0)))}: " + (
-                    "its words aren't in the transcript" if found is None else f"the standard allows {QUOTES} at most"))
-                dropped_quotes += found is None
+        quote = str(t.get("quote") or "").strip()
+        if quote:  # only words really said, and no more than the standard allows
+            if find_quote(quote, segments) is None or quotes >= QUOTES:
+                notes.append("Left out a quotation: " + ("its words aren't in the transcript" if find_quote(quote, segments) is None else f"the standard allows {QUOTES} at most"))
+                dropped_quotes += find_quote(quote, segments) is None
                 quote = ""
             else:
-                at, quotes = found, quotes + 1
-        if at is None:
-            try:
-                at = float(h["at"])
-            except (KeyError, TypeError, ValueError):
-                at = -1
-            if not 0 <= at <= duration:
-                notes.append(f"A highlight's time ({mmss(max(at, 0))}) is outside the recording, so it was left without one")
-                at = None
-            elif at < opening_s:
-                notes.append(f"A highlight at {mmss(at)} falls in the opening, before the message")
-        highlights.append({"takeaway": str(h["takeaway"]).strip(), "explanation": str(h.get("explanation") or "").strip(), "at": at, "quote": quote or None})
-    highlights = highlights[: HIGHLIGHTS[1]]
+                quotes += 1
+        takeaways.append({"heading": head.rstrip("."), "text": text, "quote": quote or None})
+    if not title or not big_idea or len(takeaways) < TAKEAWAYS[0]:
+        raise ValueError("The AI's post was incomplete")
+    takeaways = takeaways[: TAKEAWAYS[1]]
 
     chapters, last = [], -999.0
     for c in sorted(answer.get("chapters") or [], key=lambda c: float(c.get("at") or 0)):
@@ -284,138 +259,92 @@ def build(answer: dict, segments: list[dict], *, opening_s: float = 0, avoid: li
             last = at
     chapters = chapters[: CHAPTERS[1]]
 
-    questions = [" ".join(str(q).split()) for q in answer.get("questions") or [] if str(q).strip()][: QUESTIONS[1]]
     primary = (answer.get("primary_scripture") or "").strip()
-    supporting = [s.strip() for s in answer.get("supporting_scriptures") or [] if s.strip()]
-    prose = " ".join([answer.get("opening", ""), answer.get("glance", ""), answer.get("scripture_foundation", ""),
-                      *(t["body"] for t in themes), *(h["explanation"] for h in highlights), answer.get("challenge", "")])
-    good, scripture_problems = check_scripture([r for r in [primary, *supporting] if r], prose, transcript)
+    supporting = [s.strip() for s in answer.get("supporting_scriptures") or [] if s.strip()][:3]
+    verse = answer.get("verse") or None
+    verse_ref = re.sub(r"\s*\(?\bKJV\b\)?", "", verse["reference"]).strip() if verse and verse.get("text", "").strip() else ""
+    prose = " ".join([big_idea, *(t["text"] for t in takeaways), answer.get("question") or "", answer.get("challenge") or ""])
+    to_check = [r for r in dict.fromkeys([primary, *supporting, verse_ref]) if r]
+    good, scripture_problems = check_scripture(to_check, prose, transcript)
     kept = [r for r in supporting if r in good]  # a supporting passage nobody named is dropped from the list, and reported
     if primary and primary not in good:
         flags.append(f"Primary Scripture: {primary} could not be confirmed")
-    excerpt_ref = answer.get("scripture_excerpt") or None
+    flags += [p for p in scripture_problems if p not in flags]
 
-    h = {**{k: "" for k in ("opening", "glance", "scripture", "highlights", "reflection", "chapters")}, **(answer.get("headings") or {})}
+    spoken = " ".join(_norm(transcript))
+    quoted_words = 0
+    for m in QUOTED_RE.finditer(prose):
+        term = " ".join(_norm(m.group(1)))
+        if term and f" {term} " not in f" {spoken} ":
+            flags.append(f"The post puts '{m.group(1)}' in quotation marks but those words aren't in the transcript")
+            quoted_words += 1
+    if verse_ref:
+        flags.append(f"Verse to remember: check the wording of {verse_ref} against a King James Bible")
+
     lines = [f"# {title}", ""]
     meta_line = " · ".join(x for x in [answer.get("service_type"), (answer.get("speaker") or "").strip(), service_date] if x)
     if meta_line:
         lines += [f"*{meta_line}*", ""]
-    refs_line = " | ".join(r for r in [primary, *kept] if r)
-    if refs_line:
-        lines += [f"**Scripture:** {refs_line}", ""]
-    lines += [f"## {h['opening'] or 'Opening reflection'}", "", answer["opening"].strip(), "",
-              f"## {h['glance'] or 'The message at a glance'}", "", answer["glance"].strip(), ""]
-    if (answer.get("central_message") or "").strip():
-        lines += [f"> **Central message.** {answer['central_message'].strip()}", ""]
-    lines += [f"## {h['scripture'] or 'Scripture foundation'}", ""]
-    if excerpt_ref and excerpt_ref.get("text", "").strip():
-        ref = re.sub(r"\s*\(?\bKJV\b\)?", "", excerpt_ref["reference"]).strip()
-        lines += [f"> {excerpt_ref['text'].strip()}", f"> — {ref} (KJV)", ""]
-        flags.append(f"Scripture excerpt: check the wording of {excerpt_ref['reference']} against a King James Bible")
-    lines += [answer["scripture_foundation"].strip(), ""]
-    for t in themes[: THEMES[1]]:
-        lines += [f"## {t['heading'].strip()}", "", t["body"].strip(), ""]
-    if highlights:
-        lines += [f"## {h['highlights'] or 'Key revelations and teaching highlights'}", ""]
-        for i, x in enumerate(highlights, 1):
-            lines += [f"### {i:02d}. {x['takeaway']}", "", x["explanation"], ""]
-            if x["quote"]:
-                lines += [f"> “{x['quote']}”", ""]
-            if x["at"] is not None:
-                lines += [f"*{link(recording_url, x['at'], mmss(x['at']))} in the recording*", ""]
-    if questions:
-        lines += [f"## {h['reflection'] or 'Reflection and spiritual application'}", ""] + [f"- {q}" for q in questions] + [""]
-        if (answer.get("challenge") or "").strip():
-            lines += [f"**This week's challenge.** {answer['challenge'].strip()}", ""]
+    lines += [big_idea, "", "## Remember this", ""]
+    for t in takeaways:
+        lines += [f"- **{t['heading']}.** {t['text']}"]
+        if t["quote"]:
+            lines += [f"  > “{t['quote']}”"]
+    lines += [""]
+    if verse_ref:
+        lines += ["## Verse to remember", "", f"> {verse['text'].strip()}", f"> — {verse_ref} (KJV)", ""]
+    question, challenge = (answer.get("question") or "").strip(), (answer.get("challenge") or "").strip()
+    if question or challenge:
+        lines += ["## This week", ""] + ([question, ""] if question else []) + ([f"**Try this:** {challenge}", ""] if challenge else [])
+    lines += ["## Watch the full message", "", VIDEO, ""]
+    lines += [f"- {{{{t:{c['at']}}}}} — {c['title']}" for c in chapters] + ([""] if chapters else [])
     if answer.get("continues") and (answer.get("continuation_note") or "").strip():
         lines += [f"*{answer['continuation_note'].strip()}*", ""]
-    if chapters:
-        lines += [f"## {h['chapters'] or 'Watch the full teaching'}", ""]
-        lines += [f"- {link(recording_url, c['at'], mmss(c['at']))} — {c['title']}" for c in chapters] + [""]
-    body = "\n".join(lines).strip() + "\n"
+        notes.append("The speaker says the teaching continues, so the post has no final conclusion")
+    template = "\n".join(lines).strip() + "\n"
+    body = render(template)
 
-    # ---- The checklist -------------------------------------------------------------------------------
-    words = count(body)
-    theme_words = sum(count(t["body"]) for t in themes)
-    ex_words = count(answer.get("excerpt") or "")
-    low = {t.lower() for t in avoid or []}
-    for w in sorted(low):
+    for w in sorted({t.lower() for t in avoid or []}):
         if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", body, re.I):
             flags.append(f"Uses \"{w}\", a word the brand voice avoids")
-    spoken = " ".join(_norm(transcript))
-    for m in QUOTED_RE.finditer(prose):
-        term = " ".join(_norm(m.group(1)))
-        if term and f" {term} " not in f" {spoken} ":
-            flags.append(f"The article puts '{m.group(1)}' in quotation marks but those words aren't in the transcript")
-    dup = _near_duplicates([x["takeaway"] for x in highlights])
-    stretch = []
-    if not BODY_WORDS[0] <= words <= BODY_WORDS[1]:
-        stretch.append(f"The article is {words} words; the target is {BODY_WORDS[0]} to {BODY_WORDS[1]}. A short or dense teaching is not padded or cut to fit")
-    if not 500 <= theme_words <= 900:
-        stretch.append(f"The teaching sections total {theme_words} words (target 500 to 900)")
-    if not HIGHLIGHTS[0] <= len(highlights) <= HIGHLIGHTS[1]:
-        stretch.append(f"{len(highlights)} highlights (the standard is {HIGHLIGHTS[0]} to {HIGHLIGHTS[1]})")
-    if not QUESTIONS[0] <= len(questions) <= QUESTIONS[1]:
-        stretch.append(f"{len(questions)} reflection questions (the standard is {QUESTIONS[0]} to {QUESTIONS[1]})")
-    meta_problems = []
+    words, ex_words = count(body), count(answer.get("excerpt") or "")
+    details = []
     if not EXCERPT_WORDS[0] <= ex_words <= EXCERPT_WORDS[1]:
-        meta_problems.append(f"the excerpt is {ex_words} words (30 to 50)")
+        details.append(f"the summary is {ex_words} words ({EXCERPT_WORDS[0]} to {EXCERPT_WORDS[1]})")
     if not (answer.get("speaker") or "").strip():
-        meta_problems.append("the speaker isn't named in the recording; add the verified speaker")
+        details.append("the speaker isn't named in the recording; add the verified speaker")
     if not service_date:
-        meta_problems.append("the service date is not set")
+        details.append("the service date is not set")
     if not primary:
-        meta_problems.append("no primary Scripture")
-    chapter_problem = None if len(chapters) >= CHAPTERS[0] else f"only {len(chapters)} usable chapter timestamps (the standard is {CHAPTERS[0]} to {CHAPTERS[1]})"
-    if chapter_problem:
-        flags.append(chapter_problem)
-    if not recording_url:
-        flags.append("No recording link: the video and chapter links need the YouTube address")
-    if answer.get("continues"):
-        notes.append("The speaker says the teaching continues, so the article is written without a final conclusion")
+        details.append("no main Scripture")
+    if not BODY_WORDS[0] <= words <= BODY_WORDS[1]:
+        details.append(f"the post is {words} words (usually {BODY_WORDS[0]} to {BODY_WORDS[1]})")
+    if len(chapters) < CHAPTERS[0]:
+        details.append(f"only {len(chapters)} usable video chapters")
+    flags += [f"Details: {d}" for d in details]
 
     def item(text: str, status: str, detail: str = "") -> dict:
-        return {"text": text, "status": status, "detail": detail}  # status: pass (a machine verified it), flag (a problem), person (needs eyes)
+        return {"text": text, "status": status, "detail": detail}  # pass (a machine verified it) | flag | person | wait
 
     checklist = [
-        item("The central message accurately reflects the original teaching.", "person", "Read it against the recording."),
-        item("All scriptural references have been verified.", "flag" if scripture_problems else "person",
-             "; ".join(scripture_problems) or "Every reference exists and its book is named in the recording. Check verse wording and numbers against a Bible."),
-        item("No unsupported theological claims have been introduced.", "person", "A person judges doctrine; the AI was told to use only the transcript."),
-        item("Direct quotations and speaker attributions are accurate.", "flag" if dropped_quotes else "pass",
-             (f"{dropped_quotes} quotation(s) were left out because they weren't found in the transcript. " if dropped_quotes else "")
-             + (f"{quotes} quotation(s) kept, each found word for word in the transcript." if quotes else "No direct quotations are used.")),
-        item("The article reads naturally as a standalone teaching.", "flag" if stretch else "person", "; ".join(stretch) or "Sizes are within the standard. Read it as a visitor would."),
-        item("Teaching highlights add value without duplicating the main body.", "flag" if dup else "person", dup or "Highlights are distinct from each other. Compare them with the sections."),
-        item("Reflection questions follow from the original message.", "person", ""),
-        item("Video timestamps correspond to the correct segments.", "flag" if chapter_problem else "person",
-             chapter_problem or "Every timestamp is inside the recording and quotes were found at theirs. Spot-check the chapter titles."),
-        item("Series information and related links are accurate.", "person", "No series or related links were added; add them only when confirmed."),
-        item("The article contains no unresolved transcription ambiguities.", "flag" if flags else "person",
-             f"{len(flags)} point(s) to review." if flags else "None noticed. Read names and numbers."),
-        item("The title, excerpt, and metadata are publication-ready.", "flag" if meta_problems else "person", "; ".join(meta_problems) or "Complete. Read them once."),
-        item("A human editor has approved the final version.", "person", "Approve it in the app. Nothing is published until then."),
+        item("It matches what was taught.", "person", "Read it against the recording."),
+        item("Bible references are right.", "flag" if scripture_problems else "person",
+             "; ".join(scripture_problems) or "Each reference exists and its book is named in the recording. Check the verse wording."),
+        item("Quotes and quoted words were really said.", "flag" if dropped_quotes or quoted_words else "pass",
+             "Some wording didn't match the transcript; see the list above." if dropped_quotes or quoted_words else
+             (f"{quotes} quotation(s), each found word for word." if quotes else "No direct quotations.")),
+        item("Names and unclear spots are settled.", "flag" if len([f for f in flags if not f.startswith(("Details:", "Verse to remember"))]) else "person",
+             "See the list above." if flags else "None noticed. Read names and numbers."),
+        item("Title, summary, speaker and date are right.", "flag" if details else "person", "; ".join(details) or "Complete. Read them once."),
+        item("The YouTube video is linked.", "wait", "Added automatically once the video is scheduled on YouTube."),
+        item("A person has approved it.", "person", "Approve it in the app. Nothing is published until then."),
     ]
     meta = {
         "excerpt": " ".join(str(answer.get("excerpt") or "").split()), "service_type": answer.get("service_type"),
         "speaker": (answer.get("speaker") or "").strip() or None, "service_date": service_date or None,
-        "primary_scripture": primary or None, "supporting_scriptures": kept, "series": None, "series_part": None,
-        "recording_url": recording_url or None, "chapters": chapters, "topics": [str(t) for t in answer.get("topics") or []][:6],
-        "review_status": "pending", "continues": bool(answer.get("continues")), "words": words,
+        "primary_scripture": primary or None, "supporting_scriptures": kept, "verse": verse_ref or None, "chapters": chapters,
+        "topics": [str(t) for t in answer.get("topics") or []][:5], "review_status": "pending",
+        "continues": bool(answer.get("continues")), "words": words, "video": None, "template": template,
     }
-    for p in scripture_problems:
-        if p not in flags:
-            flags.append(p)
-    for p in meta_problems:
-        flags.append(f"Metadata: {p}")
-    return {"title": title, "body": body, "meta": meta, "checklist": checklist, "flags": list(dict.fromkeys(flags)), "notes": notes}
-
-
-def _near_duplicates(items: list[str]) -> str:
-    sets = [set(_norm(t)) for t in items]
-    for i in range(len(sets)):
-        for j in range(i + 1, len(sets)):
-            small = min(len(sets[i]), len(sets[j])) or 1
-            if len(sets[i] & sets[j]) / small > 0.8:
-                return f"Highlights {i + 1} and {j + 1} say nearly the same thing"
-    return ""
+    return {"title": title, "body": body, "template": template, "meta": meta, "checklist": checklist,
+            "flags": list(dict.fromkeys(flags)), "notes": notes}

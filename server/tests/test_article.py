@@ -1,14 +1,18 @@
-"""The website article (docs/SERMON-ARTICLE-STANDARD.md): layout, the checks a machine can make, the checklist, and the
-add-on end to end with a fake AI. The transcript below is made-up test text, not a real service."""
+"""The short website post (docs/SERMON-ARTICLE-STANDARD.md): layout, the checks a machine can make, the checklist, the
+add-on end to end with a fake AI, and linking the YouTube video afterwards. The transcript below is made-up test text."""
 
 import copy
 import json
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from test_drafts_addon import FakeAI, app, drafts_client, keys, recording_with_transcript, set_ai, turn_on  # noqa: F401
+from urpostcore import videolink
+from urpostcore.models import Approval, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Delivery, Revision, now
+from urpostcore.scope import Scope
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "addons" / "drafts"))
 import article  # noqa: E402
@@ -17,7 +21,7 @@ import drafts_addon as da  # noqa: E402
 SENTENCES = [
     "We are in Colossians chapter three this evening and the question is whether you only say you have the mind of Christ.",
     "Knowledge of Scripture that never becomes operation leaves a believer religious but not spiritual.",
-    "Romans eight says to be carnally minded is death but to be spiritually minded is life and peace.",
+    "Go to roman's chapter eight where to be carnally minded is death but to be spiritually minded is life and peace.",
     "Set your affection on things above and not on things on the earth.",
     "The secret place is not a slogan, it is where the deeper things of God are learned.",
 ]
@@ -32,111 +36,90 @@ def long_segments(minutes=40):
     return out
 
 
-def para(n):
-    return " ".join(["Faithful sentence of the article."] * (n // 4))
-
-
 ANSWER = {
-    "title": "From Religion To Spiritual Operation", "excerpt": " ".join(["summary"] * 40), "service_type": "Bible Study",
+    "title": "From Religion To Spiritual Operation", "excerpt": " ".join(["summary"] * 30), "service_type": "Bible Study",
     "speaker": None, "primary_scripture": "Colossians 3:1", "supporting_scriptures": ["Romans 8:6-8", "Jude 4", "Romans 40:2"],
     "topics": ["spiritual growth"], "continues": True, "continuation_note": "The study continues in the next session.",
-    "headings": {"opening": "", "glance": "", "scripture": "", "highlights": "", "reflection": "", "chapters": ""},
-    "opening": para(120), "glance": para(150), "central_message": "Knowledge must become operation.",
-    "scripture_foundation": para(200), "scripture_excerpt": {"reference": "Colossians 3:1 (KJV)", "text": "If ye then be risen with Christ, seek those things which are above."},
-    "themes": [{"heading": f"Theme {i}", "body": para(200)} for i in range(4)],
-    "highlights": [
-        {"takeaway": "Knowledge must become operation.", "explanation": "x", "at": 30, "quote": "Set your affection on things above and not on things on the earth."},
-        {"takeaway": "The secret place teaches.", "explanation": "y", "at": 100, "quote": "Jesus told everyone to ignore the secret place entirely."},  # never said
-        {"takeaway": "Mind decides life or death.", "explanation": "z", "at": 99999, "quote": None},  # outside the recording
+    "big_idea": " ".join(["Knowing Scripture is not the same as living it."] * 6),
+    "takeaways": [
+        {"heading": "Knowledge must become operation.", "text": "Hearing is only the start.", "quote": "Set your affection on things above and not on things on the earth."},
+        {"heading": "The secret place teaches", "text": "It is where the deeper things are learned.", "quote": "Jesus told everyone to ignore the secret place entirely."},  # never said
+        {"heading": "Mind decides life or death", "text": "He told them to speak to 'dry bones' and to 'set your affection on things above'.", "quote": None},
+        {"heading": "Choose it daily", "text": "A spiritual mind is a daily choice.", "quote": None},
     ],
-    "questions": ["Am I applying Scripture?", "What shapes my thoughts?", "How do I seek Christ?"], "challenge": "Pray for ten minutes daily.",
+    "verse": {"reference": "Colossians 3:1 (KJV)", "text": "If ye then be risen with Christ, seek those things which are above."},
+    "question": "What shapes my thoughts?", "challenge": "Pray for ten minutes daily.",
     "chapters": [{"at": 100 + i * 300, "title": f"Chapter {i}"} for i in range(5)] + [{"at": 5000, "title": "Past the end"}],
     "review_flags": [{"where": "12:00", "issue": "the speaker's word is unclear"}],
 }
 
 
 def built(**kw):
-    return article.build(copy.deepcopy(ANSWER), long_segments(), recording_url="https://youtu.be/abc", service_date="October 14, 2026", **kw)
+    return article.build(copy.deepcopy(ANSWER), long_segments(), service_date="October 14, 2026", **kw)
 
 
-def test_quotes_must_be_in_the_transcript_and_get_their_real_time():
+def test_the_post_is_short_and_keeps_the_video_for_later():
     b = built()
-    assert "“Set your affection on things above and not on things on the earth.”" in b["body"]
-    assert "ignore the secret place" not in b["body"]
+    assert b["body"].startswith("# From Religion To Spiritual Operation") and 150 < b["meta"]["words"] < 400
+    assert "## Remember this" in b["body"] and "## Verse to remember" in b["body"] and "— Colossians 3:1 (KJV)\n" in b["body"] and "(KJV) (KJV)" not in b["body"]
+    assert "{{" not in b["body"] and "Watch the full message" in b["body"] and "- 01:40 — Chapter 0" in b["body"]  # no link yet, plain times
+    assert "{{video}}" in b["template"] and "{{t:100}}" in b["template"]
+    assert "*The study continues in the next session.*" in b["body"]
+    assert b["meta"]["video"] is None
+
+
+def test_quotes_must_be_in_the_transcript():
+    b = built()
+    assert "“Set your affection on things above and not on things on the earth.”" in b["body"] and "ignore the secret place" not in b["body"]
     assert any("Left out a quotation" in n for n in b["notes"])
-    assert any("outside the recording" in n for n in b["notes"])
-    q = next(c for c in b["checklist"] if c["text"].startswith("Direct quotations"))
-    assert q["status"] == "flag" and "1 quotation(s) kept" in q["detail"]
-    assert article.find_quote("set your affection on things above and not on things on the earth", long_segments()) == 45.0  # taken from the transcript, not the AI's guess (30)
-    assert "[00:45](https://youtu.be/abc?t=45s)" in b["body"]
+    q = next(c for c in b["checklist"] if c["text"].startswith("Quotes"))
+    assert q["status"] == "flag"
+    assert article.find_quote("set your affection on things above and not on things on the earth", long_segments()) == 45.0
 
 
-def test_scripture_is_checked_and_a_bad_supporting_reference_is_dropped():
+def test_words_in_quotation_marks_must_have_been_said():
     b = built()
-    assert b["meta"]["supporting_scriptures"] == ["Romans 8:6-8"]  # Jude isn't named in the recording, Romans 40 doesn't exist
-    scripture = b["checklist"][1]
-    assert scripture["status"] == "flag" and "Romans has 16 chapters" in scripture["detail"] and "Jude 4" in scripture["detail"]
-    assert any("King James" in f for f in b["flags"])  # excerpt wording is for a person to check
+    assert any("'dry bones'" in f for f in b["flags"]) and not any("set your affection" in f for f in b["flags"])
 
 
-def test_one_chapter_books_are_cited_by_verse():
+def test_scripture_is_checked_and_speech_recognition_spellings_are_accepted():
+    b = built()
+    assert b["meta"]["supporting_scriptures"] == ["Romans 8:6-8"]  # roman's chapter eight counts; Jude isn't named; Romans 40 doesn't exist
+    refs = b["checklist"][1]
+    assert refs["status"] == "flag" and "Romans has 16 chapters" in refs["detail"] and "Jude 4" in refs["detail"]
+    assert any("King James" in f for f in b["flags"])
     assert article.parse_refs("Jude 4 and Philemon 6 and Jude 1:4")[:3] == [("Jude", 1, "Jude 4"), ("Philemon", 1, "Philemon 6"), ("Jude", 1, "Jude 1:4")]
     assert article.check_scripture(["Jude 4"], "", "the book of jude says")[0] == ["Jude 4"]
 
 
-def test_speech_recognition_spellings_do_not_fail_scripture_and_invented_quoted_words_are_flagged():
-    assert article.check_scripture(["Romans 8:6-8"], "", "go to roman's chapter eight")[0] == ["Romans 8:6-8"]
-    a = copy.deepcopy(ANSWER) | {"scripture_foundation": "He told them to speak to 'dry bones' and to 'set your affection on things above'. " + para(200)}
-    b = article.build(a, long_segments())
-    assert any("'dry bones'" in f for f in b["flags"]) and not any("set your affection" in f for f in b["flags"])
+def test_chapters_stay_inside_the_recording():
+    assert [c["at"] for c in built()["meta"]["chapters"]] == [100, 400, 700, 1000, 1300]
 
 
-def test_the_continuation_note_closes_a_teaching_that_goes_on_and_kjv_is_not_doubled():
+def test_the_checklist_is_short_and_never_ticks_a_persons_part():
     b = built()
-    assert b["body"].rstrip().endswith("*The study continues in the next session.*") is False  # chapters follow it
-    assert "*The study continues in the next session.*" in b["body"]
-    assert "— Colossians 3:1 (KJV)\n" in b["body"] and "(KJV) (KJV)" not in b["body"]
+    assert len(b["checklist"]) == 7 and b["checklist"][-1]["status"] == "person" and b["checklist"][0]["status"] == "person"
+    assert next(c for c in b["checklist"] if "YouTube" in c["text"])["status"] == "wait"
+    assert any("the speaker's word is unclear" in f for f in b["flags"]) and any("speaker isn't named" in f for f in b["flags"])
 
 
-def test_chapters_stay_inside_the_recording_and_the_dead_ones_are_dropped():
-    b = built()
-    assert [c["at"] for c in b["meta"]["chapters"]] == [100, 400, 700, 1000, 1300]
-    assert "- [01:40](https://youtu.be/abc?t=100s) — Chapter 0" in b["body"]
-
-
-def test_checklist_never_marks_human_approval_or_judgement_as_done():
-    b = built()
-    assert len(b["checklist"]) == 12 and b["checklist"][-1]["status"] == "person"
-    assert b["meta"]["review_status"] == "pending"
-    assert {c["status"] for c in b["checklist"]} <= {"pass", "flag", "person"}
-    assert b["checklist"][0]["status"] == b["checklist"][2]["status"] == "person"
-    assert any("the speaker's word is unclear" in f for f in b["flags"])  # uncertainty is passed on, not smoothed over
-    assert any("speaker isn't named" in f for f in b["flags"])
-
-
-def test_a_teaching_that_continues_is_noted_and_missing_link_is_flagged():
-    b = article.build(copy.deepcopy(ANSWER), long_segments())
-    assert any("continues" in n for n in b["notes"]) and any("No recording link" in f for f in b["flags"])
-    assert "](http" not in b["body"]
-
-
-def test_an_incomplete_answer_is_refused():
-    a = copy.deepcopy(ANSWER) | {"themes": ANSWER["themes"][:1]}
+def test_an_incomplete_answer_is_refused_and_a_short_message_is_held():
     with pytest.raises(ValueError):
-        article.build(a, long_segments())
+        article.build(copy.deepcopy(ANSWER) | {"takeaways": ANSWER["takeaways"][:1]}, long_segments())
+    assert "so no article was written" in article.hold_reason([{"start": 0.0, "end": 30.0, "text": "Welcome, church."}], 0)
+    assert article.hold_reason(long_segments(), 0) is None and article.hold_reason(long_segments(), 39 * 60) is not None
 
 
-def test_a_short_message_is_held_not_padded():
-    assert "so no article was written" in article.hold_reason(da_segments(), 0)
-    assert article.hold_reason(long_segments(), 0) is None
-    assert article.hold_reason(long_segments(), 39 * 60) is not None  # almost everything is opening
+def test_the_addons_plain_text_and_cores_linked_text_agree():
+    b = built()
+    assert article.render(b["template"], "") == b["body"]
+    linked = videolink.render(b["template"], "https://www.youtube.com/watch?v=abc")
+    assert article.render(b["template"], "https://www.youtube.com/watch?v=abc") == linked
+    assert "\nhttps://www.youtube.com/watch?v=abc\n" in linked and "[01:40](https://www.youtube.com/watch?v=abc&t=100s)" in linked
 
 
-def da_segments():
-    return [{"start": 0.0, "end": 30.0, "text": "Welcome, church."}]
-
-
-def test_the_addon_writes_the_article_as_a_pending_draft(app, owner):  # noqa: F811
+# ---- end to end -----------------------------------------------------------------------------------------
+def write_article(app, owner, answer=None):  # noqa: F811
     m = recording_with_transcript(app, owner, long_segments())
     turn_on(owner, "ai-drafts")
     set_ai(owner)
@@ -145,34 +128,36 @@ def test_the_addon_writes_the_article_as_a_pending_draft(app, owner):  # noqa: F
     class Both(FakeAI):
         def write(self, system, prompt, schema=None):
             super().write(system, prompt, schema)
-            return json.dumps(ANSWER if schema else package)
+            return json.dumps((answer or ANSWER) if schema else package)
 
     ai = Both()
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"recording_url": "https://youtu.be/abc", "service_date": "October 14, 2026"}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"service_date": "October 14, 2026"}})
     assert da.work_once(drafts_client(app), lambda s: ai)
+    return m, ai
+
+
+def test_the_addon_writes_the_post_as_a_pending_draft(app, owner):  # noqa: F811
+    m, ai = write_article(app, owner)
     job = owner.get("/api/jobs").json()[0]
     assert job["status"] == "succeeded" and job["result"]["article"] == "written"
-    items = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])
-    art = items[-1]
+    art = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])[-1]
     rev = art["revisions"][0]
-    assert art["latest_approved_rev"] is None and rev["author_kind"] == "addon" and art["media_id"] is None
-    ai_data = rev["data"]["ai"]
-    assert ai_data["part"] == "article" and ai_data["article"]["review_status"] == "pending" and len(ai_data["checklist"]) == 12
-    assert rev["body"].startswith("# From Religion To Spiritual Operation")
-    assert "Set your affection" in ai.calls[1][1] and "Editorial rules" in ai.calls[1][0]
+    assert art["latest_approved_rev"] is None and rev["author_kind"] == "addon"
+    data = rev["data"]["ai"]
+    assert data["part"] == "article" and data["recording_id"] == m["id"] and len(data["checklist"]) == 7 and "{{video}}" in data["article"]["template"]
+    assert "{{" not in rev["body"] and "Set your affection" in ai.calls[1][1] and "Rules:" in ai.calls[1][0]
 
 
 def test_an_article_that_cannot_be_written_never_fails_the_other_drafts(app, owner):  # noqa: F811
     m = recording_with_transcript(app, owner, long_segments())
     turn_on(owner, "ai-drafts")
     set_ai(owner)
-    package = {"titles": ["A Title"], "description": "A description.", "clips": []}
 
     class Bad(FakeAI):
         def write(self, system, prompt, schema=None):
             if schema:
                 raise da.AIError("The AI's answer was cut off", retry=False)
-            return json.dumps(package)
+            return json.dumps({"titles": ["A Title"], "description": "A description.", "clips": []})
 
     owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
     assert da.work_once(drafts_client(app), lambda s: Bad())
@@ -181,10 +166,84 @@ def test_an_article_that_cannot_be_written_never_fails_the_other_drafts(app, own
 
 
 def test_a_short_service_is_held_and_says_why(app, owner):  # noqa: F811
-    m = recording_with_transcript(app, owner)  # the three-sentence test transcript
+    m = recording_with_transcript(app, owner)
     turn_on(owner, "ai-drafts")
     set_ai(owner)
     owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
     ai = FakeAI()
     assert da.work_once(drafts_client(app), lambda s: ai)
     assert owner.get("/api/jobs").json()[0]["result"]["article"].startswith("held:") and len(ai.calls) == 1
+
+
+# ---- the video link ---------------------------------------------------------------------------------------
+def schedule_live(app, owner, media_id, privacy="public", status="scheduled", provider="youtube"):  # noqa: F811
+    """A live broadcast of the recording with a YouTube event already made for it."""
+    with app.state.session_factory() as db:
+        item = db.query(ContentItem).filter(ContentItem.media_id == media_id).first()
+        org_id = db.query(Revision).first().org_id
+        rev = Revision(org_id=org_id, content_id=item.id if item else 1, rev=99 + db.query(Revision).count(), body="x", author_kind="user")
+        ch = Channel(org_id=org_id, provider=provider, name="Church YouTube")
+        db.add_all([rev, ch])
+        db.flush()
+        e = CalendarEntry(org_id=org_id, content_id=rev.content_id, revision_id=rev.id, scheduled_at=now() + timedelta(days=1), privacy=privacy)
+        db.add(e)
+        db.flush()
+        b = Broadcast(org_id=org_id, entry_id=e.id, revision_id=rev.id, media_id=media_id, publish_at=e.scheduled_at, privacy=privacy, status=status)
+        db.add(b)
+        db.flush()
+        db.add(BroadcastDestination(org_id=org_id, broadcast_id=b.id, channel_id=ch.id, status="primed", external_id="vid123",
+                                    watch_url="https://www.youtube.com/watch?v=vid123"))
+        db.commit()
+        return org_id
+
+
+def link(app, org_id):
+    with app.state.session_factory() as db:
+        n = videolink.link_org(Scope(db, org_id))
+        db.commit()
+        return n
+
+
+def post_revisions(owner):
+    art = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])[-1]
+    return art, art["revisions"]
+
+
+def test_the_video_is_linked_by_a_new_unapproved_revision_once_it_exists(app, owner):  # noqa: F811
+    m, _ = write_article(app, owner)
+    org = 1
+    assert link(app, org) == 0  # no video yet: nothing to do
+    schedule_live(app, owner, m["id"])
+    assert link(app, org) == 1 and link(app, org) == 0  # once only
+    art, revs = post_revisions(owner)
+    assert [r["rev"] for r in revs] == [1, 2] and art["latest_approved_rev"] is None
+    first, second = revs
+    assert "{{" not in first["body"] and "youtube.com" not in first["body"]  # the first revision never changes
+    assert "https://www.youtube.com/watch?v=vid123" in second["body"] and "&t=100s)" in second["body"]
+    assert second["author_kind"] == "system" and second["data"]["ai"]["article"]["video"]["source"] == "live"
+    assert next(c for c in second["data"]["ai"]["checklist"] if "YouTube" in c["text"])["status"] == "pass"
+
+
+def test_a_private_or_other_platform_video_is_not_linked(app, owner):  # noqa: F811
+    m, _ = write_article(app, owner)
+    schedule_live(app, owner, m["id"], privacy="private")
+    schedule_live(app, owner, m["id"], provider="facebook")
+    assert link(app, 1) == 0
+
+
+def test_an_edited_or_approved_post_is_left_alone(app, owner):  # noqa: F811
+    m, _ = write_article(app, owner)
+    schedule_live(app, owner, m["id"])
+    art, revs = post_revisions(owner)
+    assert owner.post(f"/api/content/{art['id']}/revisions/1/approve").status_code == 200
+    assert link(app, 1) == 0  # approved: never changed
+    art2, revs2 = post_revisions(owner)
+    assert len(revs2) == 1
+
+
+def test_a_post_a_person_edited_is_left_alone(app, owner):  # noqa: F811
+    m, _ = write_article(app, owner)
+    art, revs = post_revisions(owner)
+    assert owner.post(f"/api/content/{art['id']}/revisions", json={"body": "My own words."}).status_code in (200, 201)
+    schedule_live(app, owner, m["id"])
+    assert link(app, 1) == 0
