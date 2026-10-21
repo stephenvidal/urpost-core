@@ -35,5 +35,22 @@ services:
       - /tmp:size=4g
     logging: *logs
 
+  # Moves aired recordings to a NAS share and back (docs: addons/nas/README.md). Remove this service if the church
+  # computer can't reach the NAS. Only started with `docker compose --profile nas up -d`, after URPOST_NAS_PATH
+  # in .env names the share as this computer sees it.
+  nas:
+    profiles: ["nas"]
+    image: ghcr.io/stephenvidal/urpost-core:main-nas
+    restart: unless-stopped
+    init: true
+    environment:
+      URPOST_URL: ${URPOST_URL:?set URPOST_URL in .env}
+      URPOST_ADDON_TOKEN_FILE: /key/token
+      URPOST_NAS_DIR: /nas
+    volumes:
+      - ./keys/nas:/key:ro
+      - ${URPOST_NAS_PATH:?set URPOST_NAS_PATH in .env}:/nas
+    logging: *logs
+
 volumes:
   whisper-models: {}

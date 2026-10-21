@@ -5,8 +5,9 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .. import offload
 from ..deps import Auth, current, require
-from ..models import Approval, Broadcast, CalendarEntry, Channel, ContentItem, Delivery, Revision, as_utc
+from ..models import Approval, Broadcast, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, as_utc
 from .content import find_revision
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
@@ -88,10 +89,18 @@ def _live_channels(request: Request, auth: Auth, ids: list[int]) -> None:
             raise HTTPException(422, f"{ch.name} can't take a live broadcast")
 
 
+def _needs_files_here(auth: Auth, content_id: int, r: Revision) -> None:
+    """A recording on the NAS is brought back first; nothing is scheduled with a file that isn't on this server."""
+    c = auth.scope.get(ContentItem, content_id)
+    for mid in {r.media_id, c.media_id if c else None} - {None}:
+        offload.need_here(auth.scope, auth.scope.get(MediaItem, mid))
+
+
 @router.post("", status_code=201)
 def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     r = _approved_revision(auth, body.content_id, body.rev)
     dest = _channels(auth, body.destinations)
+    _needs_files_here(auth, body.content_id, r)
     bcaster = request.app.state.broadcaster
     live = bcaster.live_media(auth.scope.db, auth.scope.get(ContentItem, body.content_id)) is not None
     if body.privacy not in ("public", "unlisted", "private"):
@@ -119,6 +128,7 @@ def change(entry_id: int, body: EntryPatch, request: Request, auth: Auth = Depen
         raise HTTPException(409, f"A {e.status} entry can't be changed")
     if body.rev is not None:
         e.revision_id = _approved_revision(auth, e.content_id, body.rev).id
+        _needs_files_here(auth, e.content_id, auth.scope.get(Revision, e.revision_id))
     if body.scheduled_at is not None:
         e.scheduled_at = _aware(body.scheduled_at)
     if body.destinations is not None:

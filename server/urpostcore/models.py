@@ -74,6 +74,12 @@ class MediaItem(Base):
     parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the item an add-on made this from
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Kept on this server: never moved to the NAS by the offload add-on.
+    keep: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Set once the file lives only on the NAS (core deleted its copy after the checksum matched). `offload_where` is the
+    # add-on's own name for the place, handed back to it when the file is wanted again.
+    offloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    offload_where: Mapped[str] = mapped_column(String(500), default="")
 
 
 class Upload(Base):

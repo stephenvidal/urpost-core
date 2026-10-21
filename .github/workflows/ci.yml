@@ -80,9 +80,10 @@ jobs:
         run: scripts/ci-build.sh load core .
       - name: Build the included add-ons
         run: |
-          for a in transcripts drafts clips; do scripts/ci-build.sh load "$a" "addons/$a"; done
+          for a in transcripts drafts clips nas; do scripts/ci-build.sh load "$a" "addons/$a"; done
           docker run --rm urpost-core:ci-transcripts python -c "import faster_whisper, httpx, transcripts_addon"
           docker run --rm urpost-core:ci-drafts python -c "import anthropic, httpx, drafts_addon"
+          docker run --rm urpost-core:ci-nas python -c "import httpx, nas_addon"
           docker run --rm urpost-core:ci-clips sh -c 'python -c "import httpx, clips_addon" && ffmpeg -hide_banner -filters | grep -q subtitles && test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
       - name: Build the GPU transcripts image
         # Not for the VPS (no GPU there): the church computer pulls it. The check only proves it imports; whether it
@@ -117,7 +118,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           # Every layer comes from the cache the builds above just filled, so this only uploads layers GHCR lacks.
-          for a in transcripts drafts clips; do
+          for a in transcripts drafts clips nas; do
             # Moving tags for add-ons that run on another computer (deploy/church-pc): it follows main by pulling these.
             scripts/ci-build.sh push "$a" "addons/$a" "$GITHUB_SHA-$a" "main-$a"
           done

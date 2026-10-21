@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from . import offload
 from .models import Approval, CalendarEntry, Channel, ContentItem, Organization, Revision, Series, Slot, as_utc
 from .scope import Scope
 
@@ -95,7 +96,11 @@ def candidates(scope: Scope, bcaster, series_id: int) -> list[tuple[ContentItem,
     out = []
     for c in scope.all(ContentItem, ContentItem.series_id == series_id, ContentItem.kind == "broadcast",
                        ContentItem.archived_at.is_(None), order_by=ContentItem.id):
-        if bcaster.live_media(scope.db, c) is None:
+        m = bcaster.live_media(scope.db, c)
+        if m is None:
+            continue
+        if m.offloaded_at:  # on the NAS: bring it back, and fill a slot once it is here
+            offload.request_restore(scope, m)
             continue
         r = _latest(scope, c.id)
         if r is None or scope.one(Approval, Approval.revision_id == r.id) is None:

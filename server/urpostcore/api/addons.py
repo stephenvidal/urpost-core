@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import addons, brand, security, uploads
+from .. import addons, brand, offload, security, uploads
 from ..deps import Auth, get_db, require
 from ..models import Upload, AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, now
 from ..scope import Scope
@@ -297,6 +297,52 @@ def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("job
     return {"content_id": c.id, "rev": last.rev + 1, "approved": False}
 
 
+class OffloadedIn(BaseModel):
+    sha256: str = Field(min_length=64, max_length=64)  # of the NAS copy, read back after it was written
+    size: int = Field(gt=0)
+    where: str = Field(min_length=1, max_length=500)  # the add-on's own name for the place; it is handed back for a restore
+
+
+def _job_media(a: AddonAuth, job: Job, kind: str) -> MediaItem:
+    m = a.scope.get(MediaItem, job.subject.get("media_id") or 0) if job.kind == kind else None
+    if not m:
+        raise HTTPException(422, f"This isn't a {kind} job for a library file")
+    return m
+
+
+@router.post("/api/addon/jobs/{job_id}/offloaded")
+def offloaded(job_id: int, body: OffloadedIn, request: Request, a: AddonAuth = Depends(addon("media.offload"))):
+    """The NAS has the file. Core re-hashes its own copy and deletes it only when the two checksums match and nothing
+    started needing the file in the meantime; otherwise it stays here and the job fails with the reason."""
+    j = _mine(a, job_id)
+    m = _job_media(a, j, "offload")
+    try:
+        offload.offloaded_to_nas(a.scope, request.app.state.settings, m, body.sha256, body.size, body.where)
+    except HTTPException as e:
+        addons.fail(a.scope, j, str(e.detail), retry=False)
+        a.scope.db.commit()  # the refusal is recorded even though this request answers with an error
+        raise
+    addons.complete(a.scope, j, {"where": body.where})
+    return {"ok": True}
+
+
+@router.put("/api/addon/jobs/{job_id}/restore")
+def restore_piece(job_id: int, offset: int, request: Request, data: bytes = Depends(library_piece),
+                  a: AddonAuth = Depends(addon("media.offload"))):
+    m = _job_media(a, _mine(a, job_id), "restore")
+    return {"received": offload.restore_piece(request.app.state.settings, m, offset, data), "size": m.size,
+            "chunk_bytes": uploads.CHUNK}
+
+
+@router.post("/api/addon/jobs/{job_id}/restore/finish")
+def restore_finish(job_id: int, request: Request, a: AddonAuth = Depends(addon("media.offload"))):
+    j = _mine(a, job_id)
+    m = _job_media(a, j, "restore")
+    offload.restore_finish(a.scope, request.app.state.settings, m)
+    addons.complete(a.scope, j, {})
+    return {"ok": True}
+
+
 class FailIn(BaseModel):
     error: str
     retry: bool = True
@@ -360,7 +406,7 @@ def media_file(media_id: int, request: Request, a: AddonAuth = Depends(addon("me
     m = _media(a, media_id)
     path = media_path(request.app.state.settings.media_dir, m)
     if not path.exists():
-        raise HTTPException(404, "Not found")
+        raise HTTPException(409 if m.offloaded_at else 404, "On the NAS" if m.offloaded_at else "Not found")
     return FileResponse(path, media_type=m.content_type, filename=m.filename)
 
 

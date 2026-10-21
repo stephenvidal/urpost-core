@@ -63,6 +63,10 @@ export type Media = {
   parent_id: number | null
   created_at: string
   design_id: number | null
+  keep: boolean // never moved to the NAS
+  offloaded: boolean // the file lives only on the NAS
+  restoring: boolean // being brought back
+  moving: boolean // a move to the NAS is queued or running
 }
 export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string }
 export type DesignFull = DesignRow & { doc: Doc }
@@ -208,6 +212,7 @@ export const api = {
   edit: (id: number, body: string, extra?: { thumbnail_id?: number | null }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),
+  media: (id: number) => call<Media>('GET', `/api/library/${id}`),
   upload: (file: File, title: string, kind: string) => {
     const f = new FormData()
     f.append('file', file)
@@ -236,6 +241,9 @@ export const api = {
     return b.id ? call<DesignFull & { kept_previous: boolean }>('PUT', `/api/designs/${b.id}`, f) : call<DesignFull>('POST', '/api/designs', f)
   },
   deleteDesign: (id: number) => call<{ ok: boolean; kept_image: boolean }>('DELETE', `/api/designs/${id}`),
+  setKeep: (id: number, keep: boolean) => call<Media>('PUT', `/api/library/${id}/keep`, { keep }),
+  moveMedia: (id: number) => call<Media>('POST', `/api/library/${id}/offload`),
+  restoreMedia: (id: number) => call<Media>('POST', `/api/library/${id}/restore`),
   renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
   archive: (id: number) => call<Content>('POST', `/api/content/${id}/archive`),
   restore: (id: number) => call<Content>('POST', `/api/content/${id}/restore`),
