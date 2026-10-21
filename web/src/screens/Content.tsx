@@ -155,7 +155,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
               <div className="row" key={r.rev} style={{ alignItems: 'flex-start' }}>
                 <span className="row-main">
                   <span className="spread"><span className="row-title">Revision {r.rev}</span><Pill tone={r.approved ? 'ok' : ''}>{r.approved ? 'Approved' : 'Not approved'}</Pill></span>
-                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind === 'addon' ? (r.author_name ?? 'an add-on') : 'a person'}{r.media_id ? ' · with video' : ''}{r.thumbnail_id ? ' · with thumbnail' : ''}</span>
+                  <span className="faint">{dateShort(r.created_at, tz)}, {timeOf(r.created_at, tz)} · {r.author_kind === 'addon' ? (r.author_name ?? 'an add-on') : r.author_kind === 'system' ? 'urPost (video link)' : 'a person'}{r.media_id ? ' · with video' : ''}{r.thumbnail_id ? ' · with thumbnail' : ''}</span>
                   <span className="muted" style={{ overflowWrap: 'anywhere' }}>{r.body}</span>
                 </span>
               </div>
@@ -193,7 +193,7 @@ function AIDetails({ c }: { c: Content }) {
   )
 }
 
-const CHECK_MARK: Record<ArticleCheck['status'], string> = { pass: 'Checked by the add-on', flag: 'Needs a look', person: 'For a person' }
+const CHECK_MARK: Record<ArticleCheck['status'], string> = { pass: 'Done', flag: 'Needs a look', person: 'For you', wait: 'Waiting for the video' }
 
 /** The article's publication checklist and the things to check. Nothing here is a tick a machine gave on a person's behalf. */
 function ArticleChecks({ ai }: { ai: NonNullable<ReturnType<typeof aiOf>> }) {
@@ -201,14 +201,14 @@ function ArticleChecks({ ai }: { ai: NonNullable<ReturnType<typeof aiOf>> }) {
   const meta = ai.article
   return (
     <>
-      {meta && <span className="faint">{[meta.service_type, meta.speaker, meta.service_date].filter(Boolean).join(' · ') || 'Speaker and date not set'} · {meta.words} words · {meta.chapters.length} chapters · {meta.review_status}</span>}
+      {meta && <span className="faint">{[meta.service_type, meta.speaker, meta.service_date].filter(Boolean).join(' · ') || 'Speaker and date not set'} · {meta.words} words · {meta.video ? 'video linked' : 'video not linked yet'}</span>}
       {(ai.flags?.length ?? 0) > 0 && (
         <>
           <span className="row-title">To review before approving</span>
           <ul className="ideas">{ai.flags!.map((f) => <li key={f}>{f}</li>)}</ul>
         </>
       )}
-      <span className="row-title">Publication checklist</span>
+      <span className="row-title">Before you approve</span>
       <ul className="checks">
         {list.map((k) => (
           <li key={k.text} className={`check ${k.status}`}>

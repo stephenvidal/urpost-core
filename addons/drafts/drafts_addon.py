@@ -281,7 +281,7 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> di
 
 def write_article(client: httpx.Client, job: dict, writer: Writer, org_name: str, info: dict, segments: list[dict],
                   voice: dict, base: dict, made: list[int]) -> str:
-    """The website article, to docs/SERMON-ARTICLE-STANDARD.md. It is a draft like the rest. If it can't be written the
+    """The short website post, to docs/SERMON-ARTICLE-STANDARD.md. It is a draft like the rest. If it can't be written the
     other drafts stand, and the reason goes in the job's result instead of failing the job."""
     payload = job.get("payload") or {}
     opening = voice.get("opening_s") or 0
@@ -292,7 +292,7 @@ def write_article(client: httpx.Client, job: dict, writer: Writer, org_name: str
     system = article.SYSTEM.format(org=org_name or "the organization")
     if voice.get("structure"):
         system += (f"\n\nService structure: {voice['structure']} Write the article from the message only; "
-                   "a closing call described here belongs only in the closing 'ready to respond' part of the reflection, never in the teaching sections.")
+                   "leave a closing call described here out of the takeaways, the verse and the challenge.")
     if voice.get("block"):
         system += f"\n\n{voice['block']}"
     prompt = (f"Recording: {info['title']}\nLength: {clock(segments[-1]['end'])}\n\n"
@@ -301,7 +301,7 @@ def write_article(client: httpx.Client, job: dict, writer: Writer, org_name: str
         raw = writer.write(system, prompt, article.SCHEMA)
         answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
         built = article.build(answer, segments, opening_s=opening, avoid=voice.get("avoid_words") or [],
-                              recording_url=str(payload.get("recording_url") or ""), service_date=str(payload.get("service_date") or ""))
+                              service_date=str(payload.get("service_date") or ""))
     except (AIError, ValueError, KeyError, TypeError) as e:
         return f"not written: {e}"
     d = client.post("/api/addon/drafts", json={

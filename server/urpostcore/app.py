@@ -17,6 +17,7 @@ from .broadcast.engine import Broadcaster
 from .publisher import Publisher
 from .offload import OffloadRunner
 from .series import SeriesRunner
+from .videolink import VideoLinker
 
 
 def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
@@ -31,6 +32,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     backups = Backups(settings)
     series_runner = SeriesRunner(factory, broadcaster)
     offloader = OffloadRunner(settings, factory)
+    video_linker = VideoLinker(factory)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -41,6 +43,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             threading.Thread(target=backups.run_forever, name="urpost-backups", daemon=True).start()
             threading.Thread(target=series_runner.run_forever, name="urpost-series", daemon=True).start()
             threading.Thread(target=offloader.run_forever, name="urpost-offload", daemon=True).start()
+            threading.Thread(target=video_linker.run_forever, name="urpost-videolink", daemon=True).start()
         yield
         publisher.stop()
         broadcaster.stop_clock()
@@ -48,6 +51,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         backups.stop()
         series_runner.stop()
         offloader.stop()
+        video_linker.stop()
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
