@@ -8,7 +8,7 @@ from argon2.exceptions import Argon2Error
 
 _hasher = PasswordHasher()
 
-ROLES = ("owner", "admin", "producer", "reviewer", "contributor", "viewer")
+ROLES = ("owner", "admin", "producer", "reviewer", "contributor", "viewer", "monitor")
 
 # Who may do what. Fixed roles, no plans or feature gates. Approval is a permission only people hold:
 # add-on tokens (a later phase) will never be given it.
@@ -26,11 +26,20 @@ PERMISSIONS: dict[str, set[str]] = {
     "brand.write": {"owner", "admin", "producer"},
     "brand.approve": {"owner", "admin"},
     "alerts.manage": {"owner", "admin"},
+    # The monitor role (a troubleshooting account, e.g. Claude's) reads jobs, add-on logins (never keys) and the activity
+    # log. It holds no write permission at all, and an admin can switch the account off in People.
+    "jobs.read": {"owner", "admin", "producer", "monitor"},
+    "addons.read": {"owner", "admin", "monitor"},
+    "audit.read": {"owner", "admin", "monitor"},
 }
 
 # What an add-on token can be given. There is deliberately no approval scope: approving is a person's act,
 # done by cookie sign-in only, and tests fail if a scope with that meaning is ever added.
 ADDON_SCOPES = ("media.read", "media.attach", "drafts.create", "events.read", "jobs.work", "media.offload")
+
+
+# Roles that may sign in with HTTP Basic (GET/HEAD only) when URPOST_BASIC_VIEWER is on.
+BASIC_ROLES = ("viewer", "monitor")
 
 
 def can(role: str, permission: str) -> bool:
