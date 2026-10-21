@@ -412,10 +412,10 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 function NasPanel({ m, canWrite, onSaved }: { m: Media; canWrite: boolean; onSaved: (m: Media) => Promise<void> }) {
   const { busy, run } = useDo()
   useEffect(() => {  // while a file is coming back, look again every 15 seconds
-    if (!m.restoring) return
+    if (!m.restoring && !m.moving) return
     const t = setInterval(async () => { try { await onSaved(await api.media(m.id)) } catch { /* try again next time */ } }, 15000)
     return () => clearInterval(t)
-  }, [m.restoring, m.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m.restoring, m.moving, m.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!m.offloaded && !canWrite) return null
   return (
     <Section title="Storage">
@@ -425,10 +425,19 @@ function NasPanel({ m, canWrite, onSaved }: { m: Media; canWrite: boolean; onSav
           {canWrite && !m.restoring && <div><button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.restoreMedia(m.id), 'Bringing it back'); if (r) await onSaved(r) }}>Bring it back</button></div>}
         </div>
       ) : (
+        <div className="stack-s">
+        {m.moving && <p className="muted">Being moved to the NAS. This can take a while for a long recording.</p>}
+        {!m.keep && !m.moving && m.parent_id === null && (
+          <div className="stack-s">
+            <div><button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.moveMedia(m.id), 'Moving it to the NAS'); if (r) await onSaved(r) }}>Move to the NAS now</button></div>
+            <span className="faint">Otherwise it moves by itself a week after it airs. It stays here while it is scheduled or tagged for a weekly service.</span>
+          </div>
+        )}
         <label className="check">
           <input type="checkbox" checked={m.keep} disabled={busy} onChange={async (e) => { const r = await run(() => api.setKeep(m.id, e.target.checked), e.target.checked ? 'Kept on the server' : 'Can move to the NAS'); if (r) await onSaved(r) }} />
           <span>Keep on this server <span className="faint">(never move it to the NAS)</span></span>
         </label>
+        </div>
       )}
     </Section>
   )

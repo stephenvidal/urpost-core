@@ -8,6 +8,8 @@ only if it actually aired. It never leaves while it is tagged **Keep** (Library 
 is tagged for a weekly service, or has a broadcast that hasn't finished. Transcripts, clips, pictures and everything
 else stay on the server. One recording moves at a time, and nothing moves while a broadcast is on air or about to start.
 
+**Moving now.** Library › the recording › Storage › Move to the NAS now skips the wait (and works on a recording that never aired), for when space runs short. Keep, scheduled use, a weekly-service tag and an unfinished broadcast still keep it here.
+
 **How it is made safe.** The add-on downloads the file into the NAS folder, reads the copy back and hashes it, and
 tells core. Core hashes its own file again and deletes it only if the two match and the file is still free to go. Any
 mismatch leaves the file where it was, the job fails with the reason (and an alert), and that recording is not tried

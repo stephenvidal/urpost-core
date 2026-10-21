@@ -66,6 +66,7 @@ export type Media = {
   keep: boolean // never moved to the NAS
   offloaded: boolean // the file lives only on the NAS
   restoring: boolean // being brought back
+  moving: boolean // a move to the NAS is queued or running
 }
 export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string }
 export type DesignFull = DesignRow & { doc: Doc }
@@ -241,6 +242,7 @@ export const api = {
   },
   deleteDesign: (id: number) => call<{ ok: boolean; kept_image: boolean }>('DELETE', `/api/designs/${id}`),
   setKeep: (id: number, keep: boolean) => call<Media>('PUT', `/api/library/${id}/keep`, { keep }),
+  moveMedia: (id: number) => call<Media>('POST', `/api/library/${id}/offload`),
   restoreMedia: (id: number) => call<Media>('POST', `/api/library/${id}/restore`),
   renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
   archive: (id: number) => call<Content>('POST', `/api/content/${id}/archive`),

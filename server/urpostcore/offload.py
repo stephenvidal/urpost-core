@@ -109,6 +109,19 @@ def queue_due(scope: Scope, settings: Settings) -> int:
     return 0
 
 
+def request_move(scope: Scope, settings: Settings, m: MediaItem) -> Job | None:
+    """A person wants this recording on the NAS now, before the usual wait (or though it never aired). Everything else
+    that keeps a file here still applies. Returns the job, or None when one is already open or no add-on takes it."""
+    if why := blocker(scope, settings, m, check_age=False):
+        raise HTTPException(409, why)
+    return addons.queue_if_taken(scope, "offload", {"media_id": m.id}, {"size": m.size, "sha256": m.sha256, "manual": True})
+
+
+def moving(scope: Scope, media_id: int) -> bool:
+    return any(j.subject.get("media_id") == media_id
+               for j in scope.all(Job, Job.kind == "offload", Job.status.in_(("queued", "leased"))))
+
+
 def request_restore(scope: Scope, m: MediaItem) -> Job | None:
     """Asks the add-on to bring a file back. None when one is already coming or no add-on takes restores."""
     return addons.queue_if_taken(scope, "restore", {"media_id": m.id},

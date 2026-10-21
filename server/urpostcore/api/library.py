@@ -18,9 +18,9 @@ router = APIRouter(prefix="/api/library", tags=["library"])
 KINDS = ("recording", "image", "document", "file")
 
 
-def media_row(m: MediaItem, design_id: int | None = None, restoring: bool = False) -> dict:
+def media_row(m: MediaItem, design_id: int | None = None, restoring: bool = False, moving: bool = False) -> dict:
     return {
-        "keep": bool(m.keep), "offloaded": m.offloaded_at is not None, "restoring": restoring,
+        "keep": bool(m.keep), "offloaded": m.offloaded_at is not None, "restoring": restoring, "moving": moving,
         "id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename,
         "content_type": m.content_type, "size": m.size, "sha256": m.sha256,
         "parent_id": m.parent_id, "created_at": m.created_at.isoformat(),
@@ -56,7 +56,8 @@ def _path(request: Request, m: MediaItem):
 def list_media(auth: Auth = Depends(current)):
     designs = _designs_by_image(auth.scope)
     coming = {j.subject.get("media_id") for j in auth.scope.all(Job, Job.kind == "restore", Job.status.in_(("queued", "leased")))}
-    return [media_row(m, designs.get(m.id), m.id in coming) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
+    going = {j.subject.get("media_id") for j in auth.scope.all(Job, Job.kind == "offload", Job.status.in_(("queued", "leased")))}
+    return [media_row(m, designs.get(m.id), m.id in coming, m.id in going) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
 
 
 def _added(auth: Auth, m: MediaItem) -> dict:
@@ -206,7 +207,7 @@ def get_media(media_id: int, auth: Auth = Depends(current)):
     m = auth.scope.get(MediaItem, media_id)
     if not m:
         raise HTTPException(404, "Not found")
-    return media_row(m, _designs_by_image(auth.scope).get(m.id), offload.restoring(auth.scope, m.id))
+    return media_row(m, _designs_by_image(auth.scope).get(m.id), offload.restoring(auth.scope, m.id), offload.moving(auth.scope, m.id))
 
 
 @router.get("/{media_id}/file")
@@ -250,6 +251,19 @@ def set_keep(media_id: int, body: KeepIn, auth: Auth = Depends(require("library.
     m.keep = body.keep
     auth.scope.audit("media.keep", str(media_id), keep=body.keep)
     return _row(m)
+
+
+@router.post("/{media_id}/offload", status_code=202)
+def move_now(media_id: int, request: Request, auth: Auth = Depends(require("library.write"))):
+    """Moves a recording to the NAS now, without waiting the usual days (short on space, say). Keep, scheduled use,
+    a weekly-service tag and unfinished broadcasts still keep it here, and the same checksum check applies."""
+    m = auth.scope.get(MediaItem, media_id)
+    if not m:
+        raise HTTPException(404, "Not found")
+    if not offload.request_move(auth.scope, request.app.state.settings, m) and not offload.moving(auth.scope, m.id):
+        raise HTTPException(409, "No NAS add-on is connected")
+    auth.scope.audit("offload.requested", str(media_id), title=m.title)
+    return _row(m, moving=True)
 
 
 @router.post("/{media_id}/restore", status_code=202)

@@ -245,3 +245,38 @@ def test_the_add_on_reports_a_damaged_nas_file_instead_of_sending_it(owner, tmp_
     jobs = owner.get("/api/jobs").json()
     restore_job = [j for j in jobs if j["kind"] == "restore"][0]
     assert restore_job["status"] == "failed" and "checksum" in restore_job["error"]
+
+
+def test_a_person_can_move_a_recording_now_even_before_the_wait_or_before_it_aired(owner):
+    assert owner.post("/api/library/1/offload").status_code == 404
+    m = recording(owner)
+    assert owner.post(f"/api/library/{m}/offload").status_code == 409  # no add-on yet
+    nas = addon_token(owner)
+    aired(owner, m, days_ago=1)  # well inside the 7 days
+    assert tick(owner) == 0
+    r = owner.post(f"/api/library/{m}/offload")
+    assert r.status_code == 202 and r.json()["moving"] is True
+    assert owner.post(f"/api/library/{m}/offload").status_code == 202  # asking twice doesn't queue twice
+    job = lease(nas)
+    assert job["payload"]["manual"] is True
+    ok = nas.post(f"/api/addon/jobs/{job['id']}/offloaded", json={"sha256": SHA, "size": len(DATA), "where": "nas/1"})
+    assert ok.status_code == 200 and owner.get(f"/api/library/{m}").json()["offloaded"] is True
+
+    never = recording(owner, "Never aired")  # moving a recording that never aired is allowed too
+    assert owner.post(f"/api/library/{never}/offload").status_code == 202
+
+
+def test_moving_now_still_respects_keep_and_upcoming_use(owner):
+    addon_token(owner)
+    kept = recording(owner, "Kept")
+    owner.put(f"/api/library/{kept}/keep", json={"keep": True})
+    r = owner.post(f"/api/library/{kept}/offload")
+    assert r.status_code == 409 and "Keep" in r.text
+    item = owner.post("/api/content", json={"kind": "broadcast", "title": "Next", "body": "x", "media_id": recording(owner, "Next")}).json()
+    owner.put(f"/api/content/{item['id']}/series", json={"series_id": None})
+    s = owner.post("/api/channels", json={"provider": "test", "name": "T"}).json()["id"]
+    sid = owner.post("/api/series", json={"name": "Sat", "weekday": 5, "time": "11:00", "destinations": [s]}).json()["id"]
+    assert owner.put(f"/api/content/{item['id']}/series", json={"series_id": sid}).status_code == 200
+    media = owner.get(f"/api/content/{item['id']}").json()["media_id"]
+    r = owner.post(f"/api/library/{media}/offload")
+    assert r.status_code == 409 and "weekly service" in r.text
