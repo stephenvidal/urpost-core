@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from .. import addons, brand, offload, security, uploads
 from ..deps import Auth, get_db, require
-from ..models import Upload, AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, now
+from ..models import Upload, AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, as_utc, now
 from ..scope import Scope
 from ..storage import media_path
 from .library import _piece as library_piece
@@ -21,6 +21,7 @@ from .library import _piece as library_piece
 router = APIRouter(tags=["addons"])
 
 PREFIX = addons.TOKEN_PREFIX
+LAST_HEARD_EVERY_S = 10
 
 
 # ---- Managed by people -------------------------------------------------------------------------------
@@ -222,7 +223,12 @@ def addon(scope_needed: str):
             raise HTTPException(401, "Unknown or revoked add-on token")
         if scope_needed not in (t.scopes or []):
             raise HTTPException(403, f"This token lacks the {scope_needed} scope")
-        t.last_used_at = now()
+        # "Last heard from" is written at most every 10 s and committed at once. Left open, this write kept SQLite's single
+        # write lock for the whole request, so a download streaming to an add-on made its own heartbeat fail with
+        # "database is locked" and aborted the job.
+        if t.last_used_at is None or (now() - as_utc(t.last_used_at)).total_seconds() >= LAST_HEARD_EVERY_S:
+            t.last_used_at = now()
+            db.commit()
         return AddonAuth(t, Scope(db, t.org_id))
 
     return dep
@@ -287,11 +293,13 @@ def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("job
     p = j.payload or {}
     clip = {k: p.get(k) for k in ("start", "end", "format", "captions")} | {"job_id": j.id}
     cover = a.scope.get(MediaItem, body.poster_id) if body.poster_id else None
+    thumb = last.thumbnail_id
     if cover and cover.kind == "image" and cover.parent_id == m.parent_id:
         clip["poster_id"] = cover.id
+        thumb = thumb or cover.id  # the frame is the thumbnail unless a person already chose one
     data = (dict(last.data) if isinstance(last.data, dict) else {}) | {"clip": clip}
     a.scope.add(Revision(content_id=c.id, rev=last.rev + 1, body=last.body, data=data, media_id=m.id,
-                         thumbnail_id=last.thumbnail_id, author_kind="addon", author_id=a.token.id))
+                         thumbnail_id=thumb, author_kind="addon", author_id=a.token.id))
     addons.emit(a.scope, "revision.created", content_id=c.id, rev=last.rev + 1, by="addon")
     a.scope.audit("addon.clip", str(c.id), addon=a.token.name, rev=last.rev + 1, media=m.id)
     return {"content_id": c.id, "rev": last.rev + 1, "approved": False}
@@ -406,7 +414,11 @@ def media_file(media_id: int, request: Request, a: AddonAuth = Depends(addon("me
     m = _media(a, media_id)
     path = media_path(request.app.state.settings.media_dir, m)
     if not path.exists():
-        raise HTTPException(409 if m.offloaded_at else 404, "On the NAS" if m.offloaded_at else "Not found")
+        if m.offloaded_at:  # the add-on asked for a file that lives on the NAS: start bringing it back
+            offload.request_restore(a.scope, m)
+            a.scope.db.commit()
+            raise HTTPException(409, "This recording is on the NAS and is being brought back; try again when it is")
+        raise HTTPException(404, "Not found")
     return FileResponse(path, media_type=m.content_type, filename=m.filename)
 
 

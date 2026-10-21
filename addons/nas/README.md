@@ -29,3 +29,13 @@ files, and move files to and from the NAS. Save the key, then:
 
 or with the church-computer Compose file: put the key in `keys/nas/token`, set `URPOST_NAS_PATH` in `.env`, and
 `docker compose --profile nas up -d`. It needs free space on the NAS for the recording plus 2 GB.
+
+## Docker Desktop on Windows and mapped network drives
+
+Docker Desktop shows a mapped network drive inside the container as a small made-up disk (one real run saw 135 MB, 54 MB free),
+so the free-space check refused every move. Prefer running this add-on on a Linux host that mounts the share itself (CIFS/NFS,
+e.g. `/mnt/nas-urpost` with `URPOST_NAS_PATH=/mnt/nas-urpost`). If you must use the mapped drive, set `URPOST_NAS_MARGIN_MB=0`
+to skip the check: a real shortage still fails the copy, and core keeps its file whenever a copy fails.
+
+An add-on that heartbeats during a long copy is safe: core records "last heard from" at most every 10 seconds and no longer
+keeps SQLite's write lock for the length of a download (that was the "database is locked" 500 on the first real run).

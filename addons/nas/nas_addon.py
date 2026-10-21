@@ -27,7 +27,9 @@ KINDS = ["offload", "restore"]
 MB = 2**20
 PIECE = 8 * MB
 BEAT_S = 20  # the lease is 120 s; ask for more time well inside it
-MARGIN = 2 * 1024**3  # leave this much free on the NAS
+# Free space to leave on the NAS. URPOST_NAS_MARGIN_MB=0 or less turns the check off: Docker Desktop reports a mapped
+# network drive as a small made-up disk, and a real shortage still fails the copy (and leaves core's file in place).
+MARGIN = int(os.environ.get("URPOST_NAS_MARGIN_MB", "2048")) * MB
 
 
 class JobError(Exception):
@@ -86,7 +88,7 @@ def offload(client: httpx.Client, job: dict, nas: Path, beat: Beat) -> dict:
     size = int(info["size"])
     nas.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(nas).free
-    if free < size + MARGIN:
+    if MARGIN > 0 and free < size + MARGIN:
         raise JobError(f"The NAS has {free // MB} MB free; this recording needs {size // MB} MB and {MARGIN // MB} MB spare")
     where, dest = place(nas, mid, info["filename"])
     part = nas / ".incoming" / f"{where}.part"

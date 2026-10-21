@@ -149,6 +149,7 @@ def test_the_video_is_rendered_drafted_and_posted_only_once_approved(owner, app,
     poster = v2["data"]["clip"].pop("poster_id")
     assert v2["data"]["clip"] == {"start": 4.0, "end": 11.0, "format": "vertical", "captions": True, "job_id": job["id"]}
     assert owner.get(f"/api/library/{poster}").json()["content_type"] == "image/jpeg"
+    assert v2["thumbnail_id"] == poster  # the rendered frame is the clip's thumbnail until a person picks another
     video = owner.get(f"/api/library/{v2['media_id']}").json()
     assert video["kind"] == "clip" and video["parent_id"] == rec and video["content_type"] == "video/mp4"
     probe = subprocess.run([str(Path(FFMPEG).with_name("ffprobe")), "-v", "error", "-show_entries", "stream=width,height:format=duration",
