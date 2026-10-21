@@ -30,7 +30,7 @@ PERMISSIONS: dict[str, set[str]] = {
 
 # What an add-on token can be given. There is deliberately no approval scope: approving is a person's act,
 # done by cookie sign-in only, and tests fail if a scope with that meaning is ever added.
-ADDON_SCOPES = ("media.read", "media.attach", "drafts.create", "events.read", "jobs.work")
+ADDON_SCOPES = ("media.read", "media.attach", "drafts.create", "events.read", "jobs.work", "media.offload")
 
 
 def can(role: str, permission: str) -> bool:

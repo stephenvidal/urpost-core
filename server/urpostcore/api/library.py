@@ -7,9 +7,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import addons, uploads
+from .. import addons, offload, uploads
 from ..deps import Auth, current, get_db, require
-from ..models import ContentItem, Design, MediaItem, Organization, Revision, Upload
+from ..models import ContentItem, Design, Job, MediaItem, Organization, Revision, Upload
 from ..scope import Scope
 from ..storage import media_path
 
@@ -18,8 +18,9 @@ router = APIRouter(prefix="/api/library", tags=["library"])
 KINDS = ("recording", "image", "document", "file")
 
 
-def media_row(m: MediaItem, design_id: int | None = None) -> dict:
+def media_row(m: MediaItem, design_id: int | None = None, restoring: bool = False) -> dict:
     return {
+        "keep": bool(m.keep), "offloaded": m.offloaded_at is not None, "restoring": restoring,
         "id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename,
         "content_type": m.content_type, "size": m.size, "sha256": m.sha256,
         "parent_id": m.parent_id, "created_at": m.created_at.isoformat(),
@@ -54,7 +55,8 @@ def _path(request: Request, m: MediaItem):
 @router.get("")
 def list_media(auth: Auth = Depends(current)):
     designs = _designs_by_image(auth.scope)
-    return [media_row(m, designs.get(m.id)) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
+    coming = {j.subject.get("media_id") for j in auth.scope.all(Job, Job.kind == "restore", Job.status.in_(("queued", "leased")))}
+    return [media_row(m, designs.get(m.id), m.id in coming) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
 
 
 def _added(auth: Auth, m: MediaItem) -> dict:
@@ -204,13 +206,15 @@ def get_media(media_id: int, auth: Auth = Depends(current)):
     m = auth.scope.get(MediaItem, media_id)
     if not m:
         raise HTTPException(404, "Not found")
-    return media_row(m, _designs_by_image(auth.scope).get(m.id))
+    return media_row(m, _designs_by_image(auth.scope).get(m.id), offload.restoring(auth.scope, m.id))
 
 
 @router.get("/{media_id}/file")
 def get_file(media_id: int, request: Request, inline: bool = False, auth: Auth = Depends(current)):
     m = auth.scope.get(MediaItem, media_id)
     path = _path(request, m) if m else None
+    if m and m.offloaded_at and not path.exists():
+        raise HTTPException(409, "This recording is on the NAS. Bring it back to open it.")
     if not m or not path.exists():
         raise HTTPException(404, "Not found")
     # Range requests are answered by FileResponse, so video and audio can seek. `inline` is for the in-app preview.
@@ -231,6 +235,35 @@ def rename_media(media_id: int, body: MediaPatch, auth: Auth = Depends(require("
     m.title = body.title.strip() or m.title
     auth.scope.audit("media.rename", str(media_id))
     return _row(m)
+
+
+class KeepIn(BaseModel):
+    keep: bool
+
+
+@router.put("/{media_id}/keep")
+def set_keep(media_id: int, body: KeepIn, auth: Auth = Depends(require("library.write"))):
+    """Keep: this file stays on the server and is never moved to the NAS. (A file already there is not brought back by this.)"""
+    m = auth.scope.get(MediaItem, media_id)
+    if not m:
+        raise HTTPException(404, "Not found")
+    m.keep = body.keep
+    auth.scope.audit("media.keep", str(media_id), keep=body.keep)
+    return _row(m)
+
+
+@router.post("/{media_id}/restore", status_code=202)
+def restore(media_id: int, auth: Auth = Depends(require("library.write"))):
+    """Brings a file back from the NAS. The NAS add-on does it; the file shows up here once its checksum matches."""
+    m = auth.scope.get(MediaItem, media_id)
+    if not m:
+        raise HTTPException(404, "Not found")
+    if not m.offloaded_at:
+        raise HTTPException(409, "This file is already here")
+    if not offload.request_restore(auth.scope, m) and not offload.restoring(auth.scope, m.id):
+        raise HTTPException(409, "No NAS add-on is connected to bring it back")
+    auth.scope.audit("offload.restore_requested", str(media_id))
+    return _row(m, restoring=True)
 
 
 @router.delete("/{media_id}")

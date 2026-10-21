@@ -200,7 +200,7 @@ export function LibraryScreen() {
           {tiles.map((m) => (
             <button className="tile" key={m.id} onClick={() => { setSel(m); setConfirm(false) }}>
               <span className="thumb">{m.content_type.startsWith('image/') ? <img src={`/api/library/${m.id}/file`} alt="" loading="lazy" /> : <Icon name={iconFor(m.kind, m.content_type)} size={32} />}</span>
-              <span className="meta"><span className="row-title clip">{m.title}</span><span className="faint">{bytes(m.size)} · {dateShort(m.created_at, tz)}</span></span>
+              <span className="meta"><span className="row-title clip">{m.title}</span><span className="faint">{bytes(m.size)} · {dateShort(m.created_at, tz)}{m.offloaded ? ' · On the NAS' : ''}</span></span>
             </button>
           ))}
         </div>
@@ -208,8 +208,11 @@ export function LibraryScreen() {
       {sel && (
         <Sheet title={sel.title} eyebrow={sel.kind} onClose={() => setSel(null)}>
           {can(me, 'library.write') && <RenameForm m={sel} onSaved={async (m) => { setSel(m); await lib.reload() }} />}
-          <Preview m={sel} />
+          {sel.offloaded ? <p className="muted">This recording is on the NAS, so it can't be played here until it is brought back.</p> : <Preview m={sel} />}
           <p className="muted">{sel.content_type} · {bytes(sel.size)} · added {dateShort(sel.created_at, tz)}</p>
+          {sel.kind === 'recording' && sel.parent_id === null && (
+            <NasPanel m={sel} canWrite={can(me, 'library.write')} onSaved={async (m) => { setSel(m); await lib.reload() }} />
+          )}
           {sel.kind === 'recording' && (
             <TranscriptPanel media={sel} files={kidsOf(sel.id)} job={(jobs.data ?? []).find((j) => j.kind === 'transcribe' && j.subject.media_id === sel.id)}
               canQueue={(kinds.data ?? []).includes('transcribe')} onChanged={reloadAll} />
@@ -220,7 +223,7 @@ export function LibraryScreen() {
               canQueue={(kinds.data ?? []).includes('draft')} onChanged={reloadAll} onOpen={() => setSel(null)} />
           )}
           <div className="cluster">
-            <a className="btn primary" href={`/api/library/${sel.id}/file`}><Icon name="upload" size={18} />Download</a>
+            {!sel.offloaded && <a className="btn primary" href={`/api/library/${sel.id}/file`}><Icon name="upload" size={18} />Download</a>}
             {can(me, 'library.delete') && (confirm
               ? <><button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api.deleteMedia(sel.id), 'Deleted')) { setSel(null); await lib.reload() } }}>Yes, delete</button><button className="btn" onClick={() => setConfirm(false)}>Keep</button></>
               : <button className="btn danger" onClick={() => setConfirm(true)}>Delete</button>)}
@@ -404,6 +407,32 @@ function DraftsPanel({ media, hasTranscript, job, canQueue, onChanged, onOpen }:
 }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+/** Where a recording lives. The NAS add-on moves aired recordings off the server a week after they air; Keep stops that. */
+function NasPanel({ m, canWrite, onSaved }: { m: Media; canWrite: boolean; onSaved: (m: Media) => Promise<void> }) {
+  const { busy, run } = useDo()
+  useEffect(() => {  // while a file is coming back, look again every 15 seconds
+    if (!m.restoring) return
+    const t = setInterval(async () => { try { await onSaved(await api.media(m.id)) } catch { /* try again next time */ } }, 15000)
+    return () => clearInterval(t)
+  }, [m.restoring, m.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!m.offloaded && !canWrite) return null
+  return (
+    <Section title="Storage">
+      {m.offloaded ? (
+        <div className="stack-s">
+          <p className="muted">{m.restoring ? 'It is being brought back from the NAS. This can take a while for a long recording.' : 'This recording is on the NAS. Scheduling it brings it back by itself, or you can bring it back now.'}</p>
+          {canWrite && !m.restoring && <div><button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.restoreMedia(m.id), 'Bringing it back'); if (r) await onSaved(r) }}>Bring it back</button></div>}
+        </div>
+      ) : (
+        <label className="check">
+          <input type="checkbox" checked={m.keep} disabled={busy} onChange={async (e) => { const r = await run(() => api.setKeep(m.id, e.target.checked), e.target.checked ? 'Kept on the server' : 'Can move to the NAS'); if (r) await onSaved(r) }} />
+          <span>Keep on this server <span className="faint">(never move it to the NAS)</span></span>
+        </label>
+      )}
+    </Section>
+  )
+}
 
 /** Renames a library item. Only the label changes; the file and anything approved that uses it stay the same. */
 function RenameForm({ m, onSaved }: { m: Media; onSaved: (m: Media) => Promise<void> }) {
