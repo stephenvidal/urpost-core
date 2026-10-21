@@ -211,7 +211,7 @@ function ArticleChecks({ ai }: { ai: NonNullable<ReturnType<typeof aiOf>> }) {
       <span className="row-title">Before you approve</span>
       <ul className="checks">
         {list.map((k) => (
-          <li key={k.text} className={`check ${k.status}`}>
+          <li key={k.text} className={`ai-check ${k.status}`}>
             <span>{k.text}</span>
             <span className="faint"> {CHECK_MARK[k.status]}{k.detail ? ` · ${k.detail}` : ''}</span>
           </li>

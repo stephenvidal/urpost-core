@@ -13,7 +13,7 @@ A post is always a **draft, left pending**. Nothing is approved or published by 
 | Title, summary | Title under 70 characters; a 25 to 45 word summary for archive pages |
 | Big idea | The message in 2 or 3 sentences |
 | Remember this | 4 to 6 takeaways, in the order the message makes them: a short heading and one or two sentences. Up to 2 verified quotations. A Bible passage is named only if the speaker named it |
-| Verse to remember | One verse, KJV wording (optional) |
+| Verse to remember | One verse, worded as the speaker read it aloud (optional) |
 | This week | One question and one practical step (each optional) |
 | Watch the full message | The YouTube video, and 3 to 6 timestamped chapters that jump into it |
 | Continuing | One line when the speaker says the teaching carries on; no manufactured conclusion |
@@ -33,18 +33,22 @@ links are added only by a person when confirmed.
 7. If the teaching continues, do not manufacture a conclusion.
 8. A person approves before anything is published.
 
-## Before you approve (7 points)
+## Before you approve (7 points, green before it reaches you)
 
-1. It matches what was taught. *(a person)*
-2. Bible references are right. *(the references exist and the speaker named the book; the verse wording is for a person)*
+The add-on does not hand over a flagged post. It checks the draft, sends the problems back to the AI, and has it rewrite (up to 3
+times), keeping the best answer. Only a post that still has a problem after that arrives flagged, with the reason. The goal is
+that the only things left for a person are the video link (automatic) and the approval.
+
+1. It matches what was taught. *(every takeaway must point to words the speaker said, checked against the transcript)*
+2. Bible references are right. *(the references exist, the speaker named the book, and the verse is worded as the speaker read it aloud)*
 3. Quotes and quoted words were really said. *(checked by the add-on)*
 4. Names and unclear spots are settled. *(the AI's flags and the add-on's findings are listed on top)*
-5. Title, summary, speaker and date are right.
+5. Title, summary, speaker and date are right. *(the speaker comes from the recording, else Brand voice's "usually preaches"; the date is filled in from when the video was scheduled)*
 6. The YouTube video is linked. *(automatic, see below)*
 7. A person has approved it.
 
 Each point is `Done` (a machine verified it), `Needs a look` (a problem was found, with the reason), `For you` or
-`Waiting for the video`. Points 1 and 7 are always for a person.
+`Waiting for the video`. Only point 7, the approval, is always for a person. A machine cannot judge doctrine: point 1 means every point is backed by real words, not that a person has agreed with the interpretation.
 
 ## Linking the video
 
