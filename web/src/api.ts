@@ -24,12 +24,34 @@ export type Content = {
   kind: 'post' | 'broadcast'
   title: string
   media_id: number | null
+  series_id: number | null
   created_at: string
   archived_at: string | null
   latest_rev: number
   latest_approved_rev: number | null
   revisions: Revision[]
 }
+export type Slot = {
+  id: number
+  series_id: number
+  scheduled_at: string
+  status: 'open' | 'filled' | 'skipped' | 'missed'
+  entry_id: number | null
+  note: string | null
+  title: string | null
+}
+export type Series = {
+  id: number
+  name: string
+  weekday: number
+  time: string
+  destinations: number[]
+  privacy: 'public' | 'unlisted' | 'private'
+  active: boolean
+  tagged: number[]
+  slots: Slot[]
+}
+export type SeriesBody = { name: string; weekday: number; time: string; destinations: number[]; privacy: string }
 export type Media = {
   id: number
   kind: string
@@ -217,6 +239,13 @@ export const api = {
   renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
   archive: (id: number) => call<Content>('POST', `/api/content/${id}/archive`),
   restore: (id: number) => call<Content>('POST', `/api/content/${id}/restore`),
+  series: () => call<Series[]>('GET', '/api/series'),
+  createSeries: (b: SeriesBody) => call<Series>('POST', '/api/series', b),
+  changeSeries: (id: number, b: Partial<SeriesBody> & { active?: boolean }) => call<Series>('PATCH', `/api/series/${id}`, b),
+  removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
+  skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
+  reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
+  tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
   schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
     call<Entry>('POST', '/api/calendar', b),

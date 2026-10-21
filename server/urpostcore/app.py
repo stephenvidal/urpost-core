@@ -9,12 +9,13 @@ from sqlalchemy import Engine
 
 from .alerts import Alerter
 from .backup import Backups
-from .api import addons, alerts, auth, brand, broadcasts, calendar, channels, connect, content, designs, library, people, player, public
+from .api import addons, alerts, auth, brand, broadcasts, calendar, channels, connect, content, designs, library, people, player, public, series
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
 from .broadcast.engine import Broadcaster
 from .publisher import Publisher
+from .series import SeriesRunner
 
 
 def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
@@ -27,6 +28,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     broadcaster = Broadcaster(settings, factory, box)
     alerter = Alerter(settings, factory, box)
     backups = Backups(settings)
+    series_runner = SeriesRunner(factory, broadcaster)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -35,17 +37,19 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             threading.Thread(target=broadcaster.run_forever, name="urpost-broadcaster", daemon=True).start()
             threading.Thread(target=alerter.run_forever, name="urpost-alerts", daemon=True).start()
             threading.Thread(target=backups.run_forever, name="urpost-backups", daemon=True).start()
+            threading.Thread(target=series_runner.run_forever, name="urpost-series", daemon=True).start()
         yield
         publisher.stop()
         broadcaster.stop_clock()
         alerter.stop()
         backups.stop()
+        series_runner.stop()
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
     app.state.alerter = alerter
-    for module in (auth, people, library, content, calendar, channels, broadcasts, connect, public, addons, brand, alerts, designs, player):
+    for module in (auth, people, library, content, calendar, channels, broadcasts, connect, public, addons, brand, alerts, designs, player, series):
         app.include_router(module.router)
 
     @app.get("/api/health")

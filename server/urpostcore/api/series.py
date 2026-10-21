@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from .. import series as svc
+from ..deps import Auth, current, require
+from ..models import CalendarEntry, Channel, ContentItem, Series, Slot, as_utc, now
+
+router = APIRouter(prefix="/api/series", tags=["series"])
+
+SHOW_SLOTS = 8  # upcoming slots shown with each series
+
+
+class SeriesIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    weekday: int = Field(ge=0, le=6)  # 0 = Monday
+    time: str = Field(pattern=r"^\d\d:\d\d$")  # HH:MM in the organization's zone
+    destinations: list[int] = Field(default_factory=list)
+    privacy: str = "public"
+
+
+class SeriesPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    weekday: int | None = Field(default=None, ge=0, le=6)
+    time: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
+    destinations: list[int] | None = None
+    privacy: str | None = None
+    active: bool | None = None
+
+
+def _check_time(value: str) -> None:
+    try:
+        svc.parse_time(value)
+    except ValueError as err:
+        raise HTTPException(422, "Time must be HH:MM, like 11:00") from err
+
+
+def _check_privacy(value: str) -> None:
+    if value not in ("public", "unlisted", "private"):
+        raise HTTPException(422, "Privacy must be public, unlisted or private")
+
+
+def _channels(request: Request, auth: Auth, ids: list[int]) -> list[int]:
+    live = request.app.state.broadcaster.providers
+    for cid in ids:
+        ch = auth.scope.get(Channel, cid)
+        if not ch or ch.status == "removed":
+            raise HTTPException(422, f"No such channel: {cid}")
+        if ch.provider not in live:
+            raise HTTPException(422, f"{ch.name} can't take a live broadcast")
+    return list(dict.fromkeys(ids))
+
+
+def _slot_row(auth: Auth, x: Slot) -> dict:
+    e = auth.scope.get(CalendarEntry, x.entry_id) if x.entry_id else None
+    c = auth.scope.get(ContentItem, e.content_id) if e else None
+    return {
+        "id": x.id, "series_id": x.series_id, "scheduled_at": as_utc(x.scheduled_at).isoformat(), "status": x.status,
+        "entry_id": x.entry_id, "note": x.note, "title": c.title if c else None,
+    }
+
+
+def _row(auth: Auth, s: Series, with_slots: bool = True) -> dict:
+    slots = [x for x in auth.scope.all(Slot, Slot.series_id == s.id, order_by=Slot.scheduled_at)
+             if as_utc(x.scheduled_at) >= now()][:SHOW_SLOTS] if with_slots else []
+    tagged = auth.scope.all(ContentItem, ContentItem.series_id == s.id, ContentItem.archived_at.is_(None))
+    return {
+        "id": s.id, "name": s.name, "weekday": s.weekday, "time": s.time, "destinations": s.destinations,
+        "privacy": s.privacy, "active": s.active, "tagged": [c.id for c in tagged],
+        "slots": [_slot_row(auth, x) for x in slots],
+    }
+
+
+def _own(auth: Auth, series_id: int) -> Series:
+    s = auth.scope.get(Series, series_id)
+    if not s or s.removed_at:
+        raise HTTPException(404, "Not found")
+    return s
+
+
+def _work(request: Request, auth: Auth) -> None:
+    svc.tick_org(auth.scope, request.app.state.broadcaster)
+
+
+@router.get("")
+def list_series(auth: Auth = Depends(current)):
+    return [_row(auth, s) for s in svc.live_series(auth.scope)]
+
+
+@router.post("", status_code=201)
+def create(body: SeriesIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    _check_time(body.time)
+    _check_privacy(body.privacy)
+    s = auth.scope.add(Series(name=body.name.strip(), weekday=body.weekday, time=body.time,
+                              destinations=_channels(request, auth, body.destinations), privacy=body.privacy,
+                              created_by=auth.user.id))
+    auth.scope.audit("series.create", str(s.id), name=s.name)
+    _work(request, auth)
+    return _row(auth, s)
+
+
+@router.patch("/{series_id}")
+def change(series_id: int, body: SeriesPatch, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    s = _own(auth, series_id)
+    moved = False
+    if body.name is not None:
+        s.name = body.name.strip()
+    if body.time is not None:
+        _check_time(body.time)
+        moved |= body.time != s.time
+        s.time = body.time
+    if body.weekday is not None:
+        moved |= body.weekday != s.weekday
+        s.weekday = body.weekday
+    if body.destinations is not None:
+        s.destinations = _channels(request, auth, body.destinations)
+    if body.privacy is not None:
+        _check_privacy(body.privacy)
+        s.privacy = body.privacy
+    if body.active is not None and body.active != s.active:
+        s.active = body.active
+        if not s.active:  # paused: its empty coming weeks are skipped; filled ones are changed in the calendar
+            for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "open"):
+                x.status, x.note = "skipped", "The series is paused"
+        else:  # resumed: the weeks it paused come back, the ones in the past stay behind
+            for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "skipped", Slot.note == "The series is paused"):
+                if as_utc(x.scheduled_at) > datetime.now(timezone.utc):
+                    x.status, x.note, x.warned = "open", None, False
+            moved = True
+    if moved and s.active:
+        svc.reschedule(auth.scope, s, datetime.now(timezone.utc))
+    auth.scope.audit("series.change", str(s.id))
+    _work(request, auth)
+    return _row(auth, s)
+
+
+@router.delete("/{series_id}")
+def remove(series_id: int, auth: Auth = Depends(require("schedule.edit"))):
+    """Takes the series away. Its empty weeks are dropped and its content untagged. What it already scheduled stays in
+    the calendar; change or cancel those there."""
+    s = _own(auth, series_id)
+    for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "open"):
+        x.status, x.note = "skipped", "The series was removed"
+    for c in auth.scope.all(ContentItem, ContentItem.series_id == s.id):
+        c.series_id = None
+    s.removed_at, s.active = now(), False
+    auth.scope.audit("series.remove", str(s.id), name=s.name)
+    return {"ok": True}
+
+
+def _slot(auth: Auth, slot_id: int) -> Slot:
+    x = auth.scope.get(Slot, slot_id)
+    if not x:
+        raise HTTPException(404, "Not found")
+    return x
+
+
+@router.post("/slots/{slot_id}/skip")
+def skip(slot_id: int, auth: Auth = Depends(require("schedule.edit"))):
+    """No broadcast this week. To drop one that is already filled, cancel its entry in the calendar."""
+    x = _slot(auth, slot_id)
+    if x.status != "open":
+        raise HTTPException(409, "Only a week that is still waiting for a recording can be skipped")
+    x.status, x.note = "skipped", "Skipped by a person"
+    auth.scope.audit("series.skip", str(x.id))
+    return _slot_row(auth, x)
+
+
+@router.post("/slots/{slot_id}/reopen")
+def reopen(slot_id: int, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    x = _slot(auth, slot_id)
+    s = auth.scope.get(Series, x.series_id)
+    if x.status not in ("skipped", "missed") or as_utc(x.scheduled_at) <= datetime.now(timezone.utc):
+        raise HTTPException(409, "Only a skipped week that hasn't started can be reopened")
+    if not s or s.removed_at or not s.active:
+        raise HTTPException(409, "Its series is paused or removed")
+    x.status, x.entry_id, x.note, x.warned = "open", None, None, False
+    auth.scope.audit("series.reopen", str(x.id))
+    _work(request, auth)
+    return _slot_row(auth, x)

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from .. import addons
 from ..deps import Auth, current, require
-from ..models import AddonToken, Approval, Broadcast, CalendarEntry, ContentItem, Job, MediaItem, Revision, as_utc, now
+from ..models import AddonToken, Approval, Broadcast, CalendarEntry, ContentItem, Job, MediaItem, Revision, Series, as_utc, now
 
 router = APIRouter(prefix="/api/content", tags=["content"])
 
@@ -18,6 +18,11 @@ class ContentIn(BaseModel):
     data: dict = Field(default_factory=dict)
     media_id: int | None = None
     thumbnail_id: int | None = None
+    series_id: int | None = None  # a live broadcast meant for a recurring service
+
+
+class SeriesTag(BaseModel):
+    series_id: int | None = None  # null takes the tag off
 
 
 class RevisionIn(BaseModel):
@@ -56,7 +61,7 @@ def detail(auth: Auth, c: ContentItem) -> dict:
     rows = [revision_row(r, approvals.get(r.id), names) for r in revs]
     approved = [r["rev"] for r in rows if r["approved"]]
     return {
-        "id": c.id, "kind": c.kind, "title": c.title, "media_id": c.media_id,
+        "id": c.id, "kind": c.kind, "title": c.title, "media_id": c.media_id, "series_id": c.series_id,
         "created_at": c.created_at.isoformat(), "archived_at": as_utc(c.archived_at).isoformat() if c.archived_at else None, "latest_rev": rows[-1]["rev"] if rows else 0,
         "latest_approved_rev": max(approved) if approved else None, "revisions": rows,
     }
@@ -87,12 +92,38 @@ def list_content(auth: Auth = Depends(current)):
 def create(body: ContentIn, auth: Auth = Depends(require("content.write"))):
     if body.kind not in KINDS:
         raise HTTPException(422, "Unknown kind")
+    if body.series_id is not None:
+        _series_for(auth, body.kind, body.series_id)
     if body.media_id is not None and not auth.scope.get(MediaItem, body.media_id):
         raise HTTPException(422, "No such library item")
     thumb = _thumbnail(auth, body.thumbnail_id)
-    c = auth.scope.add(ContentItem(kind=body.kind, title=body.title, media_id=body.media_id, created_by=auth.user.id))
+    c = auth.scope.add(ContentItem(kind=body.kind, title=body.title, media_id=body.media_id, series_id=body.series_id,
+                                   created_by=auth.user.id))
     auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, thumbnail_id=thumb, author_id=auth.user.id))
     auth.scope.audit("content.create", str(c.id), kind=c.kind)
+    return detail(auth, c)
+
+
+def _series_for(auth: Auth, kind: str, series_id: int) -> None:
+    s = auth.scope.get(Series, series_id)
+    if not s or s.removed_at:
+        raise HTTPException(422, "No such series")
+    if kind != "broadcast":
+        raise HTTPException(422, "Only a live broadcast can be meant for a recurring service")
+
+
+@router.put("/{content_id}/series")
+def tag_series(content_id: int, body: SeriesTag, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    """Meant for this recurring service: once it is approved, the series puts it in the next empty week."""
+    c = _open(auth, content_id)
+    if body.series_id is not None:
+        _series_for(auth, c.kind, body.series_id)
+    c.series_id = body.series_id
+    auth.scope.audit("content.series", str(c.id), series=body.series_id)
+    if body.series_id is not None:
+        from .. import series as svc
+
+        svc.tick_org(auth.scope, request.app.state.broadcaster)
     return detail(auth, c)
 
 
@@ -203,11 +234,16 @@ def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.
 
 
 @router.post("/{content_id}/revisions/{rev}/approve")
-def approve(content_id: int, rev: int, auth: Auth = Depends(require("content.approve"))):
+def approve(content_id: int, rev: int, request: Request, auth: Auth = Depends(require("content.approve"))):
     """Approves exactly this revision, as the signed-in person. Nothing else can call this."""
     r = find_revision(auth, content_id, rev)
     if not auth.scope.one(Approval, Approval.revision_id == r.id):
         auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id))
         auth.scope.audit("content.approve", str(content_id), rev=rev)
         addons.emit(auth.scope, "revision.approved", content_id=content_id, rev=rev)
+        c = auth.scope.get(ContentItem, content_id)
+        if c.series_id is not None:  # meant for a weekly service: it takes the next empty week now, not a minute from now
+            from .. import series as svc
+
+            svc.tick_org(auth.scope, request.app.state.broadcaster)
     return detail(auth, auth.scope.get(ContentItem, content_id))

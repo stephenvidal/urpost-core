@@ -16,7 +16,7 @@ import logging
 import smtplib
 import ssl
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from typing import Any
 
@@ -29,6 +29,7 @@ from .models import (Alert, AlertSetting, AuditEvent, Broadcast, CalendarEntry, 
                      Organization, ServerState, as_utc, now as utcnow)
 from .platforms import http
 from .scope import Scope
+from .series import org_tz
 
 log = logging.getLogger("urpost.alerts")
 
@@ -128,6 +129,14 @@ def describe(action: str, d: dict[str, Any], label: str, *, note: str = "", rece
         return "update", f"Posted on {channel or 'a channel'}: {label}", ""
     if action == "calendar.held":
         return "problem", f"On hold: {label}", note or "It missed its time by more than 2 hours, so it was not sent. Pick a new time."
+    if action == "series.needs_recording":
+        return ("problem", f"No recording yet: {label}",
+                "Nothing is ready for it. Tag an approved live broadcast for this service, or skip the week. "
+                "A service with no recording does not go live.")
+    if action == "series.missed":
+        return "problem", f"Nothing went live: {label}", "Its time passed with no recording ready, so nothing was broadcast."
+    if action == "series.filled":
+        return "update", f"Scheduled: {label}", f"{d.get('title') or 'A recording'} will go live."
     return None
 
 
@@ -165,6 +174,14 @@ def derive(db: Session, ev: AuditEvent) -> tuple[Found, int | None] | None:
         return ("problem", f"Waiting on an add-on: {what}",
                 f"Work for {what} has waited {waited} minutes and nothing that makes them has checked in for a while. "
                 "If it runs on another computer, check that it is on and online. Nothing is lost; the work starts when it returns."), None
+    if ev.action.startswith("series."):
+        try:
+            when = datetime.fromisoformat(d["when"]).astimezone(org_tz(db, ev.org_id))
+            label = f"{d.get('series') or 'Service'}, {when:%a %b} {when.day} at {when:%I:%M %p}".replace(" 0", " ")
+        except (KeyError, ValueError):
+            label = d.get("series") or "Service"
+        found = describe(ev.action, d, label)
+        return (found, d.get("entry_id")) if found else None
     if ev.action == "calendar.held" and ev.subject.isdigit():
         entry = db.get(CalendarEntry, int(ev.subject))
         found = describe(ev.action, d, _entry_label(db, entry), note=(entry.note if entry else "") or "")
