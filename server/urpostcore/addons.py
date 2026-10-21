@@ -17,7 +17,7 @@ from pathlib import Path
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from .models import AddonToken, Event, Job, as_utc, now
+from .models import AddonToken, Event, Job, MediaItem, as_utc, now
 from .scope import Scope
 
 LEASE_S = 120  # a worker must heartbeat inside this, or the job goes back to the queue
@@ -149,6 +149,8 @@ def lease(scope: Scope, token: AddonToken, kinds: list[str] | None = None) -> Jo
     for j in scope.all(Job, Job.status == "queued", Job.kind.in_(allowed), order_by=Job.id):
         if j.not_before and as_utc(j.not_before) > t:
             continue
+        if j.kind not in ("offload", "restore") and _on_the_nas(scope, j):
+            continue  # its file is on the NAS: it is being brought back, and the job is handed out once it is here
         won = scope.db.execute(
             update(Job).where(Job.id == j.id, Job.status == "queued").values(
                 status="leased", lease_owner=token.id, lease_until=t + timedelta(seconds=LEASE_S),
@@ -158,6 +160,16 @@ def lease(scope: Scope, token: AddonToken, kinds: list[str] | None = None) -> Jo
             scope.db.refresh(j)
             return j
     return None
+
+
+def _on_the_nas(scope: Scope, job: Job) -> bool:
+    from . import offload  # offload imports this module
+
+    m = scope.get(MediaItem, job.subject.get("media_id") or job.subject.get("recording_id") or 0)
+    if m is None or not m.offloaded_at:
+        return False
+    offload.request_restore(scope, m)
+    return True
 
 
 def owned(scope: Scope, token: AddonToken, job_id: int) -> Job | None:

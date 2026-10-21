@@ -280,3 +280,41 @@ def test_moving_now_still_respects_keep_and_upcoming_use(owner):
     media = owner.get(f"/api/content/{item['id']}").json()["media_id"]
     r = owner.post(f"/api/library/{media}/offload")
     assert r.status_code == 409 and "weekly service" in r.text
+
+
+# ---- found by the first real run (Hermes, Oct 21) -------------------------------------------------------------------
+def test_a_job_for_a_file_on_the_nas_waits_while_the_file_is_brought_back(owner):
+    nas = addon_token(owner)
+    m = offloaded_recording(owner, nas)
+    r = owner.post("/api/addons", json={"name": "T", "kinds": ["transcribe"], "scopes": ["jobs.work", "media.read"]}).json()
+    t = TestClient(owner.app, headers={"Authorization": f"Bearer {r['token']}"})
+    assert owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": m}}).status_code == 201
+    assert t.post("/api/addon/jobs/lease", json={}).json()["job"] is None  # not handed out while the file is away
+    assert owner.get(f"/api/library/{m}").json()["restoring"] is True  # and its return was requested
+    job = lease(nas)
+    assert job["kind"] == "restore"
+    nas.put(f"/api/addon/jobs/{job['id']}/restore", params={"offset": 0}, content=DATA)
+    assert nas.post(f"/api/addon/jobs/{job['id']}/restore/finish").status_code == 200
+    assert t.post("/api/addon/jobs/lease", json={}).json()["job"]["kind"] == "transcribe"  # now it is handed out
+
+
+def test_an_add_on_reading_a_file_on_the_nas_asks_for_it_back(owner):
+    nas = addon_token(owner)
+    m = offloaded_recording(owner, nas)
+    r = nas.get(f"/api/addon/media/{m}/file")
+    assert r.status_code == 409 and "brought back" in r.text
+    assert owner.get(f"/api/library/{m}").json()["restoring"] is True
+
+
+def test_last_heard_from_is_written_rarely_and_never_holds_the_write_lock(owner):
+    """A write left open by the add-on check made a streaming download block that add-on's own heartbeat."""
+    from types import SimpleNamespace
+    from urpostcore.api import addons as api
+    tok = owner.post("/api/addons", json={"name": "X", "kinds": ["offload"], "scopes": ["jobs.work"]}).json()["token"]
+    req = SimpleNamespace(headers={"authorization": f"Bearer {tok}"})
+    with owner.app.state.session_factory() as db:
+        a = api.addon("jobs.work")(req, db)
+        assert a.token.last_used_at is not None and not db.in_transaction()
+        first = a.token.last_used_at
+        again = api.addon("jobs.work")(req, db)
+        assert again.token.last_used_at == first  # within 10 s: no new write
