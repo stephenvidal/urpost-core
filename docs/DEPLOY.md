@@ -103,3 +103,9 @@ docker run --rm -v urpost-core_urpost-data:/data ghcr.io/stephenvidal/urpost-cor
   python -m urpostcore.backup restore /data/backups/core-<time>.zip /restore
 ```
 then start core with that folder as `/data` and copy the media folder in beside it.
+
+## Read-only access for a monitor (optional)
+Set `URPOST_BASIC_VIEWER=true` in the VPS `private.env` and a Viewer-role account can read (GET only) with HTTP Basic, so
+a monitor that can't keep a cookie (Claude's cloud sessions, with the account stored as a Network secret) can look at the
+live site. It writes nothing, starts no session, and wrong logins are limited like the sign-in form. Make the account in
+People with the Viewer role; no other role works this way. Turn it off by removing the line.

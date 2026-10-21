@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -62,10 +65,42 @@ class Auth:
     scope: Scope
 
 
+_basic_failures: dict[str, list[float]] = {}
+BASIC_MAX_FAILURES, BASIC_WINDOW_S = 10, 300
+
+
+def _basic_viewer(request: Request, db: Session) -> Auth:
+    """Read-only access for a monitor: HTTP Basic with a Viewer account, GET/HEAD only. Off unless URPOST_BASIC_VIEWER is
+    set. It starts no session and writes nothing. Wrong logins are limited per address like the sign-in form."""
+    deny = HTTPException(401, "Sign in first")
+    header = request.headers.get("authorization", "")
+    if not request.app.state.settings.basic_viewer or not header.lower().startswith("basic "):
+        raise deny
+    if request.method not in ("GET", "HEAD"):
+        raise HTTPException(403, "This sign-in is read-only")
+    ip, now = client_ip(request), time.monotonic()
+    for key in [k for k, times in _basic_failures.items() if not times or now - times[-1] >= BASIC_WINDOW_S]:
+        del _basic_failures[key]
+    recent = [t for t in _basic_failures.get(ip, []) if now - t < BASIC_WINDOW_S]
+    _basic_failures[ip] = recent
+    if len(recent) >= BASIC_MAX_FAILURES:
+        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    try:
+        email, _, password = base64.b64decode(header[6:].strip(), validate=True).decode().partition(":")
+    except (binascii.Error, UnicodeDecodeError):
+        raise deny from None
+    user = db.query(User).filter_by(email=email.lower()).first()
+    member = db.query(Membership).filter_by(user_id=user.id).order_by(Membership.id).first() if user else None
+    if not user or not security.verify_password(user.password_hash, password) or not member or member.role != "viewer":
+        _basic_failures[ip].append(now)  # a wrong password, an unknown account and a non-Viewer role all look the same
+        raise deny
+    return Auth(user, member.org_id, member.role, Scope(db, member.org_id, user.id))
+
+
 def current(request: Request, db: Session = Depends(get_db)) -> Auth:
     token = request.cookies.get(COOKIE)
     if not token:
-        raise HTTPException(401, "Sign in first")
+        return _basic_viewer(request, db)
     sess = db.query(LoginSession).filter_by(token_hash=security.token_hash(token)).first()
     if not sess or as_utc(sess.expires_at) < datetime.now(timezone.utc):
         raise HTTPException(401, "Sign in first")
