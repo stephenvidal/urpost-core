@@ -39,10 +39,10 @@ def para(n):
 ANSWER = {
     "title": "From Religion To Spiritual Operation", "excerpt": " ".join(["summary"] * 40), "service_type": "Bible Study",
     "speaker": None, "primary_scripture": "Colossians 3:1", "supporting_scriptures": ["Romans 8:6-8", "Jude 4", "Romans 40:2"],
-    "topics": ["spiritual growth"], "continues": True,
+    "topics": ["spiritual growth"], "continues": True, "continuation_note": "The study continues in the next session.",
     "headings": {"opening": "", "glance": "", "scripture": "", "highlights": "", "reflection": "", "chapters": ""},
     "opening": para(120), "glance": para(150), "central_message": "Knowledge must become operation.",
-    "scripture_foundation": para(200), "scripture_excerpt": {"reference": "Colossians 3:1", "text": "If ye then be risen with Christ, seek those things which are above."},
+    "scripture_foundation": para(200), "scripture_excerpt": {"reference": "Colossians 3:1 (KJV)", "text": "If ye then be risen with Christ, seek those things which are above."},
     "themes": [{"heading": f"Theme {i}", "body": para(200)} for i in range(4)],
     "highlights": [
         {"takeaway": "Knowledge must become operation.", "explanation": "x", "at": 30, "quote": "Set your affection on things above and not on things on the earth."},
@@ -82,6 +82,20 @@ def test_scripture_is_checked_and_a_bad_supporting_reference_is_dropped():
 def test_one_chapter_books_are_cited_by_verse():
     assert article.parse_refs("Jude 4 and Philemon 6 and Jude 1:4")[:3] == [("Jude", 1, "Jude 4"), ("Philemon", 1, "Philemon 6"), ("Jude", 1, "Jude 1:4")]
     assert article.check_scripture(["Jude 4"], "", "the book of jude says")[0] == ["Jude 4"]
+
+
+def test_speech_recognition_spellings_do_not_fail_scripture_and_invented_quoted_words_are_flagged():
+    assert article.check_scripture(["Romans 8:6-8"], "", "go to roman's chapter eight")[0] == ["Romans 8:6-8"]
+    a = copy.deepcopy(ANSWER) | {"scripture_foundation": "He told them to speak to 'dry bones' and to 'set your affection on things above'. " + para(200)}
+    b = article.build(a, long_segments())
+    assert any("'dry bones'" in f for f in b["flags"]) and not any("set your affection" in f for f in b["flags"])
+
+
+def test_the_continuation_note_closes_a_teaching_that_goes_on_and_kjv_is_not_doubled():
+    b = built()
+    assert b["body"].rstrip().endswith("*The study continues in the next session.*") is False  # chapters follow it
+    assert "*The study continues in the next session.*" in b["body"]
+    assert "— Colossians 3:1 (KJV)\n" in b["body"] and "(KJV) (KJV)" not in b["body"]
 
 
 def test_chapters_stay_inside_the_recording_and_the_dead_ones_are_dropped():

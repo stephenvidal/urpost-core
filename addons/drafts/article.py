@@ -28,6 +28,7 @@ SCHEMA: dict[str, Any] = {
         "supporting_scriptures": {"type": "array", "items": {"type": "string"}},
         "topics": {"type": "array", "items": {"type": "string"}},
         "continues": {"type": "boolean"},
+        "continuation_note": _STR_OR_NULL,
         "headings": {
             "type": "object",
             "properties": {k: {"type": "string"} for k in ("opening", "glance", "scripture", "highlights", "reflection", "chapters")},
@@ -70,7 +71,7 @@ SCHEMA: dict[str, Any] = {
         },
     },
     "required": ["title", "excerpt", "service_type", "speaker", "primary_scripture", "supporting_scriptures", "topics", "continues",
-                 "headings", "opening", "glance", "central_message", "scripture_foundation", "scripture_excerpt", "themes",
+                 "continuation_note", "headings", "opening", "glance", "central_message", "scripture_foundation", "scripture_excerpt", "themes",
                  "highlights", "questions", "challenge", "chapters", "review_flags"],
     "additionalProperties": False,
 }
@@ -83,7 +84,7 @@ Answer with JSON only. What each field is:
 - service_type: Bible Study, Praise & Worship or Special Service.
 - speaker: only if the transcript says who is teaching; otherwise null. Never guess a name.
 - primary_scripture / supporting_scriptures: references such as "Colossians 3:1" or "Romans 8:6-8", only passages the speaker actually reads or names.
-- topics: 3 to 6 searchable themes. continues: true if the speaker says the teaching carries on in another session.
+- topics: 3 to 6 searchable themes. continues: true if the speaker says the teaching carries on in another session; then continuation_note is one sentence for the end of the article saying the study continues (what the speaker says comes next), otherwise null.
 - headings: natural headings for this teaching (opening, glance, scripture, highlights, reflection, chapters). Do not reuse generic labels; name the topic.
 - opening: 100 to 150 words that begin with the central question, tension or challenge, inviting the reader in without giving every conclusion away.
 - glance: 120 to 180 words overview (the primary argument, the central Scripture, the direction), and central_message: one or two sentences.
@@ -122,6 +123,7 @@ _ALIASES = {"Psalms": "Psalm", "Song of Songs": "Song of Solomon", "Revelations"
 _BARE = {re.sub(r"^[123]\s", "", b) for b in [*_CHAPTERS, *_ALIASES]}
 _BOOK_RE = "|".join(sorted((re.escape(b) for b in _BARE), key=len, reverse=True))
 REF_RE = re.compile(rf"\b((?:[123]\s)?(?:{_BOOK_RE}))\s+(\d{{1,3}})(?::(\d{{1,3}})(?:\s?[-–—]\s?(\d{{1,3}}))?)?", re.I)
+QUOTED_RE = re.compile(r"(?<![\w'’])['‘]([^'’\n]{3,80})['’](?![\w])")
 _ORD = {"1": "first", "2": "second", "3": "third"}
 _CANON = {b.lower(): b for b in [*_CHAPTERS, *_ALIASES]}
 
@@ -155,6 +157,7 @@ def _book_named(book: str, transcript_lc: str) -> bool:
         names.add("psalms")
     if book[0] in _ORD:
         names |= {f"{_ORD[book[0]]} {book[2:].lower()}", f"{book[0]} {book[2:].lower()}"}
+    names |= {f"{n[:-1]}'s" for n in names if n.endswith("s")}  # speech recognition writes "Romans" as "roman's"
     return any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", transcript_lc) for n in names)
 
 
@@ -306,7 +309,8 @@ def build(answer: dict, segments: list[dict], *, opening_s: float = 0, avoid: li
         lines += [f"> **Central message.** {answer['central_message'].strip()}", ""]
     lines += [f"## {h['scripture'] or 'Scripture foundation'}", ""]
     if excerpt_ref and excerpt_ref.get("text", "").strip():
-        lines += [f"> {excerpt_ref['text'].strip()}", f"> — {excerpt_ref['reference']} (KJV)", ""]
+        ref = re.sub(r"\s*\(?\bKJV\b\)?", "", excerpt_ref["reference"]).strip()
+        lines += [f"> {excerpt_ref['text'].strip()}", f"> — {ref} (KJV)", ""]
         flags.append(f"Scripture excerpt: check the wording of {excerpt_ref['reference']} against a King James Bible")
     lines += [answer["scripture_foundation"].strip(), ""]
     for t in themes[: THEMES[1]]:
@@ -323,6 +327,8 @@ def build(answer: dict, segments: list[dict], *, opening_s: float = 0, avoid: li
         lines += [f"## {h['reflection'] or 'Reflection and spiritual application'}", ""] + [f"- {q}" for q in questions] + [""]
         if (answer.get("challenge") or "").strip():
             lines += [f"**This week's challenge.** {answer['challenge'].strip()}", ""]
+    if answer.get("continues") and (answer.get("continuation_note") or "").strip():
+        lines += [f"*{answer['continuation_note'].strip()}*", ""]
     if chapters:
         lines += [f"## {h['chapters'] or 'Watch the full teaching'}", ""]
         lines += [f"- {link(recording_url, c['at'], mmss(c['at']))} — {c['title']}" for c in chapters] + [""]
@@ -336,6 +342,11 @@ def build(answer: dict, segments: list[dict], *, opening_s: float = 0, avoid: li
     for w in sorted(low):
         if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", body, re.I):
             flags.append(f"Uses \"{w}\", a word the brand voice avoids")
+    spoken = " ".join(_norm(transcript))
+    for m in QUOTED_RE.finditer(prose):
+        term = " ".join(_norm(m.group(1)))
+        if term and f" {term} " not in f" {spoken} ":
+            flags.append(f"The article puts '{m.group(1)}' in quotation marks but those words aren't in the transcript")
     dup = _near_duplicates([x["takeaway"] for x in highlights])
     stretch = []
     if not BODY_WORDS[0] <= words <= BODY_WORDS[1]:
