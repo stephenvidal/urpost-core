@@ -91,7 +91,7 @@ def _basic_viewer(request: Request, db: Session) -> Auth:
         raise deny from None
     user = db.query(User).filter_by(email=email.lower()).first()
     member = db.query(Membership).filter_by(user_id=user.id).order_by(Membership.id).first() if user else None
-    if not user or not security.verify_password(user.password_hash, password) or not member or member.role != "viewer":
+    if not user or not security.verify_password(user.password_hash, password) or not member or not member.active or member.role not in security.BASIC_ROLES:
         _basic_failures[ip].append(now)  # a wrong password, an unknown account and a non-Viewer role all look the same
         raise deny
     return Auth(user, member.org_id, member.role, Scope(db, member.org_id, user.id))
@@ -106,7 +106,7 @@ def current(request: Request, db: Session = Depends(get_db)) -> Auth:
         raise HTTPException(401, "Sign in first")
     user = db.get(User, sess.user_id)
     member = db.query(Membership).filter_by(user_id=sess.user_id, org_id=sess.org_id).first()
-    if not user or not member:
+    if not user or not member or not member.active:
         raise HTTPException(401, "Sign in first")
     return Auth(user, sess.org_id, member.role, Scope(db, sess.org_id, user.id))
 

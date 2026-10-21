@@ -48,6 +48,7 @@ class Membership(Base):
     org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     role: Mapped[str] = mapped_column(String(20))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)  # off = signed out and refused
 
 
 class LoginSession(Base):

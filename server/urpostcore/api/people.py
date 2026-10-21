@@ -21,10 +21,11 @@ class PersonIn(BaseModel):
 class RoleIn(BaseModel):
     role: str | None = None
     name: str | None = Field(None, max_length=200)
+    active: bool | None = None
 
 
 def _row(m: Membership, u: User) -> dict:
-    return {"user_id": u.id, "email": u.email, "name": u.name, "role": m.role}
+    return {"user_id": u.id, "email": u.email, "name": u.name, "role": m.role, "active": m.active}
 
 
 @router.get("")
@@ -75,6 +76,17 @@ def change(user_id: int, body: RoleIn, auth: Auth = Depends(require("people.mana
         m.role = body.role
         auth.scope.audit("person.role", str(user_id), role=body.role)
     user = db.get(User, user_id)
+    if body.active is not None and body.active != m.active:
+        if m.role == "owner" and auth.role != "owner":
+            raise HTTPException(403, "Only an owner can switch an owner off")
+        if not body.active:
+            if user_id == auth.user.id:
+                raise HTTPException(409, "You can't switch yourself off. Ask another owner or admin")
+            if _last_owner(auth, m):
+                raise HTTPException(409, "An organization needs at least one owner")
+            db.query(LoginSession).filter_by(user_id=user_id, org_id=auth.org_id).delete()
+        m.active = body.active
+        auth.scope.audit("person.on" if body.active else "person.off", user.email)
     if body.name is not None and body.name.strip() != user.name:
         if m.role == "owner" and auth.role != "owner":
             raise HTTPException(403, "Only an owner can change an owner")

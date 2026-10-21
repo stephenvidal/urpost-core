@@ -91,6 +91,8 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     member = accounts.first_membership(db, user.id, org_id)
     if not member:
         raise HTTPException(403, "No access to that organization")
+    if not member.active:
+        raise HTTPException(403, "This account has been switched off. Ask an owner or admin")
     _start_session(request, response, db, user, member.org_id)
     return {"ok": True}
 

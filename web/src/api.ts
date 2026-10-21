@@ -123,7 +123,7 @@ export type ConnectApps = {
   redirect_uris: { google: string; facebook: string }
 }
 export type Provider = { key: string; label: string; posts: boolean; live: boolean; fields: string[] }
-export type Person = { user_id: number; email: string; name: string; role: string }
+export type Person = { user_id: number; email: string; name: string; role: string; active: boolean }
 
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
 export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; progress: number; error: string | null; created_at: string; result?: Record<string, unknown> }
@@ -170,7 +170,7 @@ export type AlertSettingsIn = {
 export type AlertRow = { id: number; kind: AlertKind; title: string; body: string; entry_id: number | null; delivery: Record<string, string>; pending: boolean; created_at: string }
 export type TelegramChat = { id: string; name: string; type: string }
 
-export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer']
+export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer', 'monitor']
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -307,7 +307,7 @@ export const api = {
   addPerson: (b: { email: string; name: string; password: string; role: string }) =>
     call<Person>('POST', '/api/people', b),
   setRole: (id: number, role: string) => call<Person>('PATCH', `/api/people/${id}`, { role }),
-  editPerson: (id: number, b: { name?: string; role?: string }) => call<Person>('PATCH', `/api/people/${id}`, b),
+  editPerson: (id: number, b: { name?: string; role?: string; active?: boolean }) => call<Person>('PATCH', `/api/people/${id}`, b),
   removePerson: (id: number) => call('DELETE', `/api/people/${id}`),
 }
 

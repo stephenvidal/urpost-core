@@ -38,7 +38,7 @@ def _token_row(t: AddonToken) -> dict:
 
 
 @router.get("/api/addons")
-def list_tokens(auth: Auth = Depends(require("addons.manage"))):
+def list_tokens(auth: Auth = Depends(require("addons.read"))):
     return [_token_row(t) for t in auth.scope.all(AddonToken, order_by=AddonToken.id)]
 
 
@@ -172,13 +172,13 @@ def _job_row(j: Job) -> dict:
 
 
 @router.get("/api/jobs/kinds")
-def job_kinds(auth: Auth = Depends(require("jobs.create"))):
+def job_kinds(auth: Auth = Depends(require("jobs.read"))):
     """Which kinds of work an add-on is turned on for, so the app only offers buttons that can do something."""
     return sorted(addons.registered_kinds(auth.scope))
 
 
 @router.get("/api/jobs")
-def list_jobs(auth: Auth = Depends(require("jobs.create"))):
+def list_jobs(auth: Auth = Depends(require("jobs.read"))):
     return [_job_row(j) for j in auth.scope.all(Job, order_by=Job.id.desc())][:200]
 
 
