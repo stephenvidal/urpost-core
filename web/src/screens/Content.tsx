@@ -3,6 +3,7 @@ import { aiOf, api, can, clipOf, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 import { Designer } from './Library'
+import { SeriesTag } from './Services'
 
 type Filter = 'all' | 'needs' | 'approved' | 'archived'
 
@@ -111,6 +112,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           <ThumbnailPanel c={c} />
+          {c.kind === 'broadcast' && !!c.media_id && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
           <div className="cluster">
             {last.approved
               ? <Pill tone="ok">Revision {last.rev} approved</Pill>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
+import { ServicesCard, ServicesSheet } from './Services'
 import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'all'
@@ -15,6 +16,8 @@ export function CalendarScreen() {
   const [view, setView] = useState<View>('upcoming')
   const [entryId, setEntryId] = useState<number | null>(null)
   const [scheduling, setScheduling] = useState(false)
+  const [servicesOpen, setServicesOpen] = useState(false)
+  const [servicesKey, setServicesKey] = useState(0)  // bumped when the sheet closes, so the card below reloads
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
@@ -41,8 +44,10 @@ export function CalendarScreen() {
   return (
     <>
       <PageHead eyebrow="Calendar" title="What goes out">
+        {can(me, 'schedule.edit') && <button className="btn" onClick={() => setServicesOpen(true)}><Icon name="calendar" size={18} />Weekly services</button>}
         {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule</button>}
       </PageHead>
+      <ServicesCard key={servicesKey} onOpen={() => setServicesOpen(true)} />
       <div><div className="seg" role="group" aria-label="View">
         {(['upcoming', 'past', 'all'] as View[]).map((v) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v[0].toUpperCase() + v.slice(1)}</button>)}
       </div></div>
@@ -75,6 +80,7 @@ export function CalendarScreen() {
 
       {current && <EntrySheet e={current} onClose={() => setEntryId(null)} />}
       {scheduling && <ScheduleSheet onClose={() => setScheduling(false)} />}
+      {servicesOpen && <ServicesSheet onClose={() => { setServicesOpen(false); setServicesKey((k) => k + 1) }} />}
     </>
   )
 }

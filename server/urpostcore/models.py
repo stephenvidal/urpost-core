@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -109,6 +109,8 @@ class ContentItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     # Archived content is put away, never deleted: its revisions, approvals and receipts stay. It can be restored.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The recurring service this broadcast is meant for. A series only ever fills its slots from content tagged for it.
+    series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Revision(Base):
@@ -160,6 +162,40 @@ class CalendarEntry(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Series(Base):
+    """A service that repeats: every week on a weekday at a time (the organization's zone), to the same destinations."""
+
+    __tablename__ = "series"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    weekday: Mapped[int] = mapped_column(Integer)  # 0 = Monday … 6 = Sunday
+    time: Mapped[str] = mapped_column(String(5))  # HH:MM
+    destinations: Mapped[list] = mapped_column(JSON, default=list)  # channel ids
+    privacy: Mapped[str] = mapped_column(String(20), default="public")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Removed series are put away, not deleted: the entries they filled keep their receipts.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Slot(Base):
+    """One coming occurrence of a series. Filled with a calendar entry made from tagged, approved content."""
+
+    __tablename__ = "series_slots"
+    __table_args__ = (UniqueConstraint("series_id", "scheduled_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("series.id"), index=True)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # open (waiting for a recording) | filled | skipped (a person, or its entry was cancelled) | missed (time passed empty)
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    entry_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    warned: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Channel(Base):
@@ -424,5 +460,5 @@ class ServerState(Base):
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
-    AlertSetting, Alert, Upload, Design,
+    AlertSetting, Alert, Upload, Design, Series, Slot,
 )
