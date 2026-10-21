@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, api, can, clipOf, type ClipCut, type Content } from '../api'
+import { aiOf, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 import { Designer } from './Library'
@@ -187,8 +187,37 @@ function AIDetails({ c }: { c: Content }) {
           <ul className="ideas">{ai.title_options!.map((t) => <li key={t}>{t}</li>)}</ul>
         </>
       )}
+      {ai.part === 'article' && <ArticleChecks ai={ai} />}
       {(ai.notes ?? []).map((n) => <span key={n} className="faint">{n}.</span>)}
     </div>
+  )
+}
+
+const CHECK_MARK: Record<ArticleCheck['status'], string> = { pass: 'Checked by the add-on', flag: 'Needs a look', person: 'For a person' }
+
+/** The article's publication checklist and the things to check. Nothing here is a tick a machine gave on a person's behalf. */
+function ArticleChecks({ ai }: { ai: NonNullable<ReturnType<typeof aiOf>> }) {
+  const list = ai.checklist ?? []
+  const meta = ai.article
+  return (
+    <>
+      {meta && <span className="faint">{[meta.service_type, meta.speaker, meta.service_date].filter(Boolean).join(' · ') || 'Speaker and date not set'} · {meta.words} words · {meta.chapters.length} chapters · {meta.review_status}</span>}
+      {(ai.flags?.length ?? 0) > 0 && (
+        <>
+          <span className="row-title">To review before approving</span>
+          <ul className="ideas">{ai.flags!.map((f) => <li key={f}>{f}</li>)}</ul>
+        </>
+      )}
+      <span className="row-title">Publication checklist</span>
+      <ul className="checks">
+        {list.map((k) => (
+          <li key={k.text} className={`check ${k.status}`}>
+            <span>{k.text}</span>
+            <span className="faint"> {CHECK_MARK[k.status]}{k.detail ? ` · ${k.detail}` : ''}</span>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 

@@ -27,6 +27,8 @@ from typing import Any, Protocol
 
 import httpx
 
+import article
+
 KIND = "draft"
 MAX_TRANSCRIPT_CHARS = 400_000  # about a four-hour service; longer ones are refused rather than cut silently
 CLIP_MIN_S, CLIP_MAX_S = 10, 90
@@ -79,8 +81,8 @@ class AIError(Exception):
 class Writer(Protocol):
     name: str
 
-    def write(self, system: str, prompt: str) -> str:
-        """Returns the model's JSON answer as text."""
+    def write(self, system: str, prompt: str, schema: dict[str, Any] | None = None) -> str:
+        """Returns the model's JSON answer as text, to `schema` (the drafts package when none is given)."""
 
 
 # ---- Providers ------------------------------------------------------------------------------------------
@@ -97,12 +99,12 @@ class AnthropicWriter:
             client = anthropic.Anthropic(api_key=api_key, max_retries=2)
         self.client = client
 
-    def write(self, system: str, prompt: str) -> str:
+    def write(self, system: str, prompt: str, schema: dict[str, Any] | None = None) -> str:
         try:
             with self.client.beta.messages.stream(
                 model=self.model, max_tokens=16000, system=system,
                 messages=[{"role": "user", "content": prompt}],
-                output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+                output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema or SCHEMA}},
                 # a declined request is retried on the fallback model Anthropic picks for that kind of refusal
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default",
             ) as stream:
@@ -131,14 +133,14 @@ class OpenAIWriter:
         self.http = httpx.Client(base_url=base_url or "https://api.openai.com/v1", transport=transport, timeout=600,
                                  headers={"Authorization": f"Bearer {api_key}"})
 
-    def write(self, system: str, prompt: str) -> str:
+    def write(self, system: str, prompt: str, schema: dict[str, Any] | None = None) -> str:
         body: dict[str, Any] = {"model": self.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
         if self.compatible:
             body["max_tokens"] = 8000
             body["response_format"] = {"type": "json_object"}
         else:  # reasoning models count hidden thinking against this limit, so it is generous
             body["max_completion_tokens"] = 32000
-            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "drafts", "schema": SCHEMA, "strict": True}}
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "article" if schema else "drafts", "schema": schema or SCHEMA, "strict": True}}
         try:
             r = self.http.post("/chat/completions", json=body)
         except httpx.HTTPError as e:
@@ -272,7 +274,43 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> di
             "data": {"ai": {**base, "part": "clip", "start": c["start"], "end": c["end"], "quote": c["quote"]}},
         }).raise_for_status().json()
         made.append(d["content_id"])
-    return {"content_ids": made, "clips": len(clips), "notes": len(notes), "model": writer.name, "brand_rev": voice.get("rev")}
+    result = {"content_ids": made, "clips": len(clips), "notes": len(notes), "model": writer.name, "brand_rev": voice.get("rev")}
+    result["article"] = write_article(client, job, writer, org_name, info, segments, voice, base, made)
+    return result
+
+
+def write_article(client: httpx.Client, job: dict, writer: Writer, org_name: str, info: dict, segments: list[dict],
+                  voice: dict, base: dict, made: list[int]) -> str:
+    """The website article, to docs/SERMON-ARTICLE-STANDARD.md. It is a draft like the rest. If it can't be written the
+    other drafts stand, and the reason goes in the job's result instead of failing the job."""
+    payload = job.get("payload") or {}
+    opening = voice.get("opening_s") or 0
+    held = article.hold_reason(segments, opening)
+    if held:
+        return f"held: {held}"
+    message = [s for s in segments if s["start"] >= opening]
+    system = article.SYSTEM.format(org=org_name or "the organization")
+    if voice.get("structure"):
+        system += (f"\n\nService structure: {voice['structure']} Write the article from the message only; "
+                   "a closing call described here belongs only in the closing 'ready to respond' part of the reflection, never in the teaching sections.")
+    if voice.get("block"):
+        system += f"\n\n{voice['block']}"
+    prompt = (f"Recording: {info['title']}\nLength: {clock(segments[-1]['end'])}\n\n"
+              f"Transcript (each line starts with its time):\n{transcript_text(message)}")
+    try:
+        raw = writer.write(system, prompt, article.SCHEMA)
+        answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+        built = article.build(answer, segments, opening_s=opening, avoid=voice.get("avoid_words") or [],
+                              recording_url=str(payload.get("recording_url") or ""), service_date=str(payload.get("service_date") or ""))
+    except (AIError, ValueError, KeyError, TypeError) as e:
+        return f"not written: {e}"
+    d = client.post("/api/addon/drafts", json={
+        "title": built["title"], "body": built["body"], "media_id": None,
+        "data": {"ai": {**base, "part": "article", "article": built["meta"], "checklist": built["checklist"],
+                        "flags": built["flags"], "notes": built["notes"]}},
+    }).raise_for_status().json()
+    made.append(d["content_id"])
+    return "written"
 
 
 class _Beat:

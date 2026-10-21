@@ -45,7 +45,7 @@ class FakeAI:
     def __init__(self, answer=ANSWER, fail=None):
         self.answer, self.fail, self.calls = answer, fail, []
 
-    def write(self, system, prompt):
+    def write(self, system, prompt, schema=None):
         self.calls.append((system, prompt))
         if self.fail:
             raise self.fail
@@ -78,7 +78,7 @@ def set_ai(owner, **kw):
     return r.json()
 
 
-def recording_with_transcript(app, owner):
+def recording_with_transcript(app, owner, segments=None):
     t = turn_on(owner, "transcripts")
     assert t["on"]
     m = owner.post("/api/library", files={"file": ("sunday.mp4", b"VIDEO", "video/mp4")}, data={"kind": "recording", "title": "Sunday"}).json()
@@ -86,7 +86,7 @@ def recording_with_transcript(app, owner):
 
     class Rec:
         def transcribe(self, path, on_segment):
-            return "en", SEGMENTS
+            return "en", segments or SEGMENTS
 
     assert ta.work_once(addon_client(app, key), Rec())
     return m
