@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     # Reverse proxies (IPs or CIDRs, comma-separated) whose CF-Connecting-IP / X-Forwarded-For headers name the real
     # visitor, e.g. the tunnel and front containers (172.16.0.0/12 covers Docker's private networks). Empty: trust none.
     trusted_proxies: str | None = None
+    # A Viewer account may read (GET only) with HTTP Basic, for monitors that can't hold a cookie. Off by default.
+    basic_viewer: bool = False
     secret_key: str | None = None  # else <data_dir>/secret.key is made on first run
     backup_every_h: int = 24  # the app makes a backup when the newest is older than this; 0 turns the schedule off
     backup_keep: int = 14
