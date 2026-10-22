@@ -344,12 +344,12 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .ai-box { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface2); }
 .ai-box .quote { margin: 0; padding-left: 12px; border-left: 3px solid var(--gold, currentColor); font-style: italic; color: var(--ink); }
 .ai-box .ideas { margin: 0; padding-left: 18px; color: var(--ink2); }
-.ai-box .ideas li { margin: 2px 0; }
+.ai-box .ideas li { margin: 2px 0; overflow-wrap: anywhere; }
 .ai-box .checks { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.ai-box .check { padding-left: 10px; border-left: 3px solid var(--line); }
-.ai-box .check.flag { border-left-color: var(--warn, #b7791f); }
-.ai-box .check.wait { border-left-color: var(--gold, currentColor); }
-.ai-box .check.pass { border-left-color: var(--ok, #2f855a); }
+.ai-box .ai-check { display: grid; gap: 2px; padding-left: 10px; border-left: 3px solid var(--line); overflow-wrap: anywhere; }
+.ai-box .ai-check.flag { border-left-color: var(--warn, #b7791f); }
+.ai-box .ai-check.wait { border-left-color: var(--gold, currentColor); }
+.ai-box .ai-check.pass { border-left-color: var(--ok, #2f855a); }
 .body-text { white-space: pre-line; overflow-wrap: anywhere; }
 
 /* ---- Brand voice --------------------------------------------------------------------------- */

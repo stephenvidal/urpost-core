@@ -63,6 +63,7 @@ def test_a_draft_changes_nothing_until_a_person_approves_the_exact_version(app, 
     assert got["rev"] == 1 and got["opening_s"] == 120 and got["avoid_words"] == ["amazing"]
     assert "Tribe of Fire" in got["block"] and "Trabaphire" in got["block"] and "Acts 2:38" in got["structure"]
     assert "#TribeOfFire" in got["block"]
+    assert before["speaker"] == "" and got["speaker"] == "Bishop Marlon Curtis"  # who a post is credited to when the recording names nobody
 
 
 def test_an_approved_version_never_changes_and_editing_makes_the_next_one(app, owner):

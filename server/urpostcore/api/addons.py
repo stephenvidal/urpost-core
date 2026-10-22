@@ -406,7 +406,8 @@ def addon_brand(a: AddonAuth = Depends(addon("drafts.create"))):
             "block": brand.prompt_block(data, ["youtube", "facebook", "instagram"], approved=found is not None),
             "structure": brand.structure_text(data) if found else "",
             "opening_s": round(data.service.opening_min * 60) if found else 0,
-            "avoid_words": data.avoid_words if found else []}
+            "avoid_words": data.avoid_words if found else [],
+            "speaker": next((sp.refer_as or " ".join(x for x in (sp.title, sp.name) if x) for sp in data.speakers if sp.usual and (sp.refer_as or sp.name)), "") if found else ""}
 
 
 @router.get("/api/addon/media/{media_id}/file")

@@ -297,13 +297,24 @@ def write_article(client: httpx.Client, job: dict, writer: Writer, org_name: str
         system += f"\n\n{voice['block']}"
     prompt = (f"Recording: {info['title']}\nLength: {clock(segments[-1]['end'])}\n\n"
               f"Transcript (each line starts with its time):\n{transcript_text(message)}")
+    best = best_answer = None
+    rounds = 0
     try:
-        raw = writer.write(system, prompt, article.SCHEMA)
-        answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
-        built = article.build(answer, segments, opening_s=opening, avoid=voice.get("avoid_words") or [],
-                              service_date=str(payload.get("service_date") or ""))
+        for rounds in range(article.REVISIONS + 1):  # the first answer, then up to REVISIONS rewrites against the checks
+            ask = prompt if best is None else article.revise_prompt(prompt, best_answer, best["issues"])
+            raw = writer.write(system, ask, article.SCHEMA)
+            answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+            built = article.build(answer, segments, opening_s=opening, avoid=voice.get("avoid_words") or [],
+                                  service_date=str(payload.get("service_date") or ""), default_speaker=voice.get("speaker") or "")
+            if best is None or len(built["issues"]) <= len(best["issues"]):
+                best, best_answer = built, answer
+            if not best["issues"]:
+                break
     except (AIError, ValueError, KeyError, TypeError) as e:
-        return f"not written: {e}"
+        if best is None:
+            return f"not written: {e}"  # a failed rewrite keeps the best earlier answer
+    built = best
+    built["meta"]["revisions"] = rounds
     d = client.post("/api/addon/drafts", json={
         "title": built["title"], "body": built["body"], "media_id": None,
         "data": {"ai": {**base, "part": "article", "article": built["meta"], "checklist": built["checklist"],
