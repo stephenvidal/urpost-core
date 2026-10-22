@@ -30,6 +30,11 @@ def upload(owner, kind="recording"):
     return r.json()
 
 
+def ask(owner, m):
+    """Nothing runs by itself: a person asks for the transcript."""
+    return owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": m["id"]}})
+
+
 def token(owner):
     return make_token(owner, scopes=["jobs.work", "media.read", "media.attach"], kinds=("transcribe",), name="Transcripts")
 
@@ -40,27 +45,28 @@ def test_captions_format():
     assert srt.startswith("1\n00:00:00,000 --> 00:00:02,500\n") and "2\n00:00:02,500 --> 00:01:05,250\nOpen your Bibles" in srt
 
 
-def test_a_new_recording_is_queued_only_when_an_addon_takes_transcribe(app, owner):
-    upload(owner)
-    assert owner.get("/api/jobs").json() == []
+def test_nothing_is_queued_by_itself_and_asking_needs_an_addon_that_takes_it(app, owner):
+    m0 = upload(owner)
+    assert owner.get("/api/jobs").json() == [] and ask(owner, m0).status_code == 409  # no add-on is on
     token(owner)
     m = upload(owner)
+    assert owner.get("/api/jobs").json() == []  # an add-on being on starts nothing
+    assert ask(owner, m).status_code == 201
     jobs = owner.get("/api/jobs").json()
     assert [(j["kind"], j["subject"]) for j in jobs] == [("transcribe", {"media_id": m["id"]})]
-    upload(owner, kind="image")
-    assert len(owner.get("/api/jobs").json()) == 1  # pictures aren't transcribed
 
 
 def test_the_same_work_is_not_queued_twice(app, owner):
     token(owner)
     m = upload(owner)
-    assert owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": m["id"]}}).status_code == 409
+    assert ask(owner, m).status_code == 201 and ask(owner, m).status_code == 409
     assert owner.get("/api/jobs/kinds").json() == ["transcribe"]
 
 
 def test_a_recording_gets_its_transcript_and_captions(app, owner):
     t = token(owner)
     m = upload(owner)
+    ask(owner, m)
     client, fake = addon_client(app, t["token"]), Fake()
     assert ta.work_once(client, fake) is True and ta.work_once(client, fake) is False
     assert fake.heard == b"VIDEOBYTES"  # it downloaded the recording through the API
@@ -76,6 +82,7 @@ def test_a_recording_gets_its_transcript_and_captions(app, owner):
 def test_silence_makes_a_transcript_but_no_empty_caption_files(app, owner):
     t = token(owner)
     m = upload(owner)
+    ask(owner, m)
     ta.work_once(addon_client(app, t["token"]), Fake(segments=[]))
     names = sorted(x["filename"] for x in owner.get("/api/library").json() if x["parent_id"] == m["id"])
     assert names == ["transcript.json"]
@@ -83,7 +90,7 @@ def test_silence_makes_a_transcript_but_no_empty_caption_files(app, owner):
 
 def test_a_recognizer_failure_is_reported_and_retried(app, owner):
     t = token(owner)
-    upload(owner)
+    ask(owner, upload(owner))
     ta.work_once(addon_client(app, t["token"]), Fake(fail="out of memory"))
     job = owner.get("/api/jobs").json()[0]
     assert job["status"] == "queued" and "out of memory" in job["error"] and job["attempts"] == 1

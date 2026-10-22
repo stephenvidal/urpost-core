@@ -359,10 +359,17 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
   )
 }
 
+const DRAFT_PARTS = [
+  { key: 'video', label: 'Video title and description' },
+  { key: 'clips', label: 'Clip captions (3 to 5 moments)' },
+  { key: 'post', label: 'Website post (short summary of the message)' },
+]
+
 /** Drafts the AI wrote from this recording, waiting for a person. Tapping one opens it in Content to approve. */
 function DraftsPanel({ media, hasTranscript, job, canQueue, onChanged, onOpen }: { media: Media; hasTranscript: boolean; job?: Job; canQueue: boolean; onChanged: () => Promise<void>; onOpen: () => void }) {
   const { me, content, entries, go, refresh } = useStore()
   const { busy, run } = useDo()
+  const [pick, setPick] = useState<Set<string>>(new Set(DRAFT_PARTS.map((p) => p.key)))
   const mine = content.filter((c) => !c.archived_at && aiOf(c.revisions[0])?.recording_id === media.id).sort((a, b) => a.id - b.id)
   const open = job && (job.status === 'queued' || job.status === 'leased')
   if (!mine.length && !open && !canQueue) return null
@@ -394,11 +401,20 @@ function DraftsPanel({ media, hasTranscript, job, canQueue, onChanged, onOpen }:
           </div>
         )}
         {canQueue && can(me, 'jobs.create') && !open && (
-          <div className="cluster">
-            <button className="btn sm" disabled={busy || !hasTranscript} onClick={() => void run(async () => { await api.createJob('draft', { media_id: media.id }); await onChanged(); await refresh() }, 'Writing drafts')}>
-              <Icon name="spark" size={16} />{mine.length ? 'Write new drafts' : 'Write drafts'}
-            </button>
-            {!hasTranscript && <span className="faint">Needs a transcript first.</span>}
+          <div className="stack-s">
+            <span className="row-title">{mine.length ? 'Write more drafts' : 'Choose what to write'}</span>
+            {DRAFT_PARTS.map((p) => (
+              <label className="check" key={p.key}>
+                <input type="checkbox" checked={pick.has(p.key)} onChange={() => setPick((s) => { const n = new Set(s); if (n.has(p.key)) n.delete(p.key); else n.add(p.key); return n })} />
+                <span className="ctag">{p.label}</span>
+              </label>
+            ))}
+            <div className="cluster">
+              <button className="btn sm" disabled={busy || !hasTranscript || pick.size === 0} onClick={() => void run(async () => { await api.createJob('draft', { media_id: media.id }, { parts: DRAFT_PARTS.filter((p) => pick.has(p.key)).map((p) => p.key) }); await onChanged(); await refresh() }, 'Writing drafts')}>
+                <Icon name="spark" size={16} />Write selected
+              </button>
+              {!hasTranscript && <span className="faint">Needs a transcript first.</span>}
+            </div>
           </div>
         )}
       </div>

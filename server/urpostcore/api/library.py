@@ -63,8 +63,7 @@ def list_media(auth: Auth = Depends(current)):
 def _added(auth: Auth, m: MediaItem) -> dict:
     auth.scope.audit("media.add", str(m.id), title=m.title)
     addons.emit(auth.scope, "media.added", media_id=m.id, kind=m.kind, by="user")
-    if m.kind == "recording":  # a transcript is made for every recording when a transcripts add-on is on
-        addons.queue_if_taken(auth.scope, "transcribe", {"media_id": m.id})
+    # Nothing is queued for an add-on here: a person asks for a transcript, drafts or clips when they want them.
     return _row(m)
 
 

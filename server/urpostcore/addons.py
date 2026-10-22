@@ -29,7 +29,10 @@ LIGHT_KINDS = frozenset({"draft"})  # never "clip": rendering video is the heavi
 YIELD_MIN = 20
 
 # When a job of the first kind succeeds, the second is queued for the same subject (only if an add-on takes it).
-FOLLOW_UPS = {"transcribe": "draft"}
+# Empty on purpose: add-ons only work when a person asks (a transcript, then drafts for the items they choose).
+FOLLOW_UPS: dict[str, str] = {}
+
+DRAFT_PARTS = ("video", "clips", "post")  # what the AI drafts job can write: the video's title and description, clip captions, the website post
 
 
 @dataclass(frozen=True)

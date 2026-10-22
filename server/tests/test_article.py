@@ -169,7 +169,7 @@ def write_article(app, owner, answer=None):  # noqa: F811
             return json.dumps((answer or ANSWER) if schema else package)
 
     ai = Both()
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"service_date": "October 14, 2026"}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"], "service_date": "October 14, 2026"}})
     assert da.work_once(drafts_client(app), lambda s: ai)
     return m, ai
 
@@ -201,7 +201,7 @@ def test_the_ai_rewrites_until_the_checks_pass_and_the_best_answer_is_kept(app, 
     m = recording_with_transcript(app, owner, long_segments())
     turn_on(owner, "ai-drafts")
     set_ai(owner)
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     assert da.work_once(drafts_client(app), lambda s: Fixes())
     assert len(seen) == 2 and "found these problems" in seen[1] and "dry bones" in seen[1]  # the checks' own words go back to the AI
     art = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])[-1]["revisions"][0]["data"]["ai"]
@@ -221,7 +221,7 @@ def test_a_post_that_stays_flagged_after_the_rewrites_says_so(app, owner):  # no
     m = recording_with_transcript(app, owner, long_segments())
     turn_on(owner, "ai-drafts")
     set_ai(owner)
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     assert da.work_once(drafts_client(app), lambda s: Stubborn())
     assert len(calls) == article.REVISIONS + 1  # never loops forever
     ai = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])[-1]["revisions"][0]["data"]["ai"]
@@ -239,7 +239,7 @@ def test_an_article_that_cannot_be_written_never_fails_the_other_drafts(app, own
                 raise da.AIError("The AI's answer was cut off", retry=False)
             return json.dumps({"titles": ["A Title"], "description": "A description.", "clips": []})
 
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     assert da.work_once(drafts_client(app), lambda s: Bad())
     job = owner.get("/api/jobs").json()[0]
     assert job["status"] == "succeeded" and job["result"]["article"].startswith("not written") and len(owner.get("/api/content").json()) == 1
@@ -249,7 +249,7 @@ def test_a_short_service_is_held_and_says_why(app, owner):  # noqa: F811
     m = recording_with_transcript(app, owner)
     turn_on(owner, "ai-drafts")
     set_ai(owner)
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     ai = FakeAI()
     assert da.work_once(drafts_client(app), lambda s: ai)
     assert owner.get("/api/jobs").json()[0]["result"]["article"].startswith("held:") and len(ai.calls) == 1
