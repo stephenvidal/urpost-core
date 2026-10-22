@@ -165,7 +165,7 @@ def test_ai_drafts_follow_the_approved_version_and_record_which(app, tmp_path):
     m = recording_with_transcript(app, owner)
     turn_on(owner, "ai-drafts")
     set_ai(owner)
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     ai = FakeAI({**ANSWER, "clips": [{"start": 0, "end": 30, "quote": "Welcome, church.", "caption": "Hi"}, *ANSWER["clips"][:2]]})
     assert da.work_once(drafts_client(app), lambda s: ai)
     system = ai.calls[0][0]

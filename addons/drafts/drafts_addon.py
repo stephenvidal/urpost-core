@@ -30,6 +30,7 @@ import httpx
 import article
 
 KIND = "draft"
+PARTS = ("video", "clips", "post")  # what a draft job can write; the request names which
 MAX_TRANSCRIPT_CHARS = 400_000  # about a four-hour service; longer ones are refused rather than cut silently
 CLIP_MIN_S, CLIP_MAX_S = 10, 90
 
@@ -237,6 +238,10 @@ def _get_transcript(client: httpx.Client, media_id: int, payload: dict) -> dict:
     return client.get(f"/api/addon/media/{doc_id}/file").raise_for_status().json()
 
 
+def payload_of(job: dict) -> dict:
+    return job.get("payload") or {}
+
+
 def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> dict:
     media_id = job["subject"]["media_id"]
     info = client.get(f"/api/addon/media/{media_id}").raise_for_status().json()
@@ -254,28 +259,33 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> di
         system += f"\n\nService structure: {voice['structure']} Clips and the description come from the message only."
     if voice.get("block"):
         system += f"\n\n{voice['block']}"
-    raw = writer.write(system, prompt)
-    try:
-        answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
-    except ValueError as e:
-        raise AIError("The AI didn't answer in the expected format") from e
-    titles, description, clips, notes = check(answer, segments, voice.get("opening_s") or 0, voice.get("avoid_words") or [])
-
+    parts = [p for p in (payload_of(job).get("parts") or PARTS) if p in PARTS]  # only what was asked for is written
     made: list[int] = []
     base = {"recording_id": media_id, "job_id": job["id"], "model": writer.name, "brand_rev": voice.get("rev")}
-    video = client.post("/api/addon/drafts", json={
-        "title": titles[0], "body": description, "media_id": media_id,
-        "data": {"ai": {**base, "part": "video", "title_options": titles[1:], "notes": notes}},
-    }).raise_for_status().json()
-    made.append(video["content_id"])
-    for i, c in enumerate(clips, 1):
-        d = client.post("/api/addon/drafts", json={
-            "title": f"Clip {i}: {info['title']}"[:300], "body": c["caption"],
-            "data": {"ai": {**base, "part": "clip", "start": c["start"], "end": c["end"], "quote": c["quote"]}},
-        }).raise_for_status().json()
-        made.append(d["content_id"])
-    result = {"content_ids": made, "clips": len(clips), "notes": len(notes), "model": writer.name, "brand_rev": voice.get("rev")}
-    result["article"] = write_article(client, job, writer, org_name, info, segments, voice, base, made)
+    result: dict[str, Any] = {"content_ids": made, "parts": parts, "clips": 0, "notes": 0, "model": writer.name, "brand_rev": voice.get("rev")}
+    if "video" in parts or "clips" in parts:
+        raw = writer.write(system, prompt)
+        try:
+            answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+        except ValueError as e:
+            raise AIError("The AI didn't answer in the expected format") from e
+        titles, description, clips, notes = check(answer, segments, voice.get("opening_s") or 0, voice.get("avoid_words") or [])
+        result["notes"] = len(notes)
+        if "video" in parts:
+            video = client.post("/api/addon/drafts", json={
+                "title": titles[0], "body": description, "media_id": media_id,
+                "data": {"ai": {**base, "part": "video", "title_options": titles[1:], "notes": notes}},
+            }).raise_for_status().json()
+            made.append(video["content_id"])
+        if "clips" in parts:
+            for i, c in enumerate(clips, 1):
+                d = client.post("/api/addon/drafts", json={
+                    "title": f"Clip {i}: {info['title']}"[:300], "body": c["caption"],
+                    "data": {"ai": {**base, "part": "clip", "start": c["start"], "end": c["end"], "quote": c["quote"]}},
+                }).raise_for_status().json()
+                made.append(d["content_id"])
+            result["clips"] = len(clips)
+    result["article"] = write_article(client, job, writer, org_name, info, segments, voice, base, made) if "post" in parts else "not asked for"
     return result
 
 

@@ -190,6 +190,11 @@ def create_job(body: JobIn, auth: Auth = Depends(require("jobs.create"))):
     mid = body.subject.get("media_id")
     if mid is not None and not auth.scope.get(MediaItem, mid):
         raise HTTPException(422, "No such library item")
+    if body.kind == "draft":  # which drafts to write is part of the request, so nothing is written that wasn't asked for
+        parts = body.payload.get("parts")
+        if not isinstance(parts, list) or not parts or any(p not in addons.DRAFT_PARTS for p in parts):
+            raise HTTPException(422, f"Choose what to draft: {', '.join(addons.DRAFT_PARTS)}")
+        body.payload["parts"] = [p for p in addons.DRAFT_PARTS if p in parts]
     j = addons.queue_if_taken(auth.scope, body.kind, body.subject, body.payload)
     if j is None:
         raise HTTPException(409, "That work is already queued")

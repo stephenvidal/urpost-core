@@ -82,6 +82,7 @@ def recording_with_transcript(app, owner, segments=None):
     t = turn_on(owner, "transcripts")
     assert t["on"]
     m = owner.post("/api/library", files={"file": ("sunday.mp4", b"VIDEO", "video/mp4")}, data={"kind": "recording", "title": "Sunday"}).json()
+    assert owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": m["id"]}}).status_code == 201  # nothing runs until asked
     key = (app.state.settings.addon_keys_dir / "transcripts" / "token").read_text()
 
     class Rec:
@@ -183,31 +184,53 @@ def test_heavy_work_waits_while_a_broadcast_is_near_but_drafts_do_not(app, owner
         db.add(CalendarEntry(org_id=1, content_id=c.id, revision_id=r.id, scheduled_at=now() + timedelta(minutes=10), status="scheduled"))
         db.commit()
     assert addon_client(app, tkey).post("/api/addon/jobs/lease", json={"kinds": ["transcribe"]}).json()["job"] is None
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     assert drafts_client(app).post("/api/addon/jobs/lease", json={"kinds": ["draft"]}).json()["job"]["kind"] == "draft"
 
 
 # ---- AI drafts ----------------------------------------------------------------------------------------
-def test_a_finished_transcript_queues_drafts_only_when_the_addon_is_on(app, owner):
-    recording_with_transcript(app, owner)
-    assert [j["kind"] for j in owner.get("/api/jobs").json()] == ["transcribe"]
+def test_a_finished_transcript_queues_nothing_and_a_draft_request_must_say_what_to_write(app, owner):
+    m = recording_with_transcript(app, owner)
+    assert [j["kind"] for j in owner.get("/api/jobs").json()] == ["transcribe"]  # nothing followed the transcript
     turn_on(owner, "ai-drafts")
-    m2 = owner.post("/api/library", files={"file": ("b.mp4", b"V2", "video/mp4")}, data={"kind": "recording", "title": "Wed"}).json()
-    key = (app.state.settings.addon_keys_dir / "transcripts" / "token").read_text()
+    subject = {"media_id": m["id"]}
+    assert owner.post("/api/jobs", json={"kind": "draft", "subject": subject}).status_code == 422  # no parts named
+    assert owner.post("/api/jobs", json={"kind": "draft", "subject": subject, "payload": {"parts": []}}).status_code == 422
+    assert owner.post("/api/jobs", json={"kind": "draft", "subject": subject, "payload": {"parts": ["video", "tweets"]}}).status_code == 422
+    r = owner.post("/api/jobs", json={"kind": "draft", "subject": subject, "payload": {"parts": ["post", "video"]}})
+    assert r.status_code == 201 and owner.get("/api/jobs").json()[0]["kind"] == "draft"
 
-    class Rec:
-        def transcribe(self, path, on_segment):
-            return "en", SEGMENTS
 
-    ta.work_once(addon_client(app, key), Rec())
-    draft = [j for j in owner.get("/api/jobs").json() if j["kind"] == "draft"]
-    assert len(draft) == 1 and draft[0]["subject"] == {"media_id": m2["id"]} and draft[0]["payload"]["transcript_media_id"]
+def test_only_the_items_asked_for_are_written(app, owner):
+    m = recording_with_transcript(app, owner)
+    turn_on(owner, "ai-drafts")
+    set_ai(owner)
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["clips"]}})
+    ai = FakeAI()
+    assert da.work_once(drafts_client(app), lambda s: ai)
+    job = owner.get("/api/jobs").json()[0]
+    assert job["status"] == "succeeded" and job["result"]["parts"] == ["clips"] and job["result"]["article"] == "not asked for"
+    items = owner.get("/api/content").json()
+    assert [c["revisions"][0]["data"]["ai"]["part"] for c in items] == ["clip", "clip"]  # no video draft, no post
+    assert len(ai.calls) == 1
+
+
+def test_only_a_post_asks_the_ai_once_for_the_post(app, owner):
+    m = recording_with_transcript(app, owner, [{"start": float(i), "end": i + 1.0, "text": "word " * 60} for i in range(0, 40)])
+    turn_on(owner, "ai-drafts")
+    set_ai(owner)
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["post"]}})
+    ai = FakeAI()
+    assert da.work_once(drafts_client(app), lambda s: ai)
+    job = owner.get("/api/jobs").json()[0]
+    assert job["status"] == "succeeded" and job["result"]["parts"] == ["post"] and owner.get("/api/content").json() == []  # the fake answer isn't a post, so none is written
+    assert job["result"]["article"].startswith(("not written", "held"))
 
 
 def test_drafts_wait_for_an_ai_key(app, owner):
     m = recording_with_transcript(app, owner)
     turn_on(owner, "ai-drafts")
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     ai = FakeAI()
     assert da.work_once(drafts_client(app), lambda s: ai) is False and not ai.calls
     assert owner.get("/api/jobs").json()[0]["status"] == "queued"
@@ -217,7 +240,7 @@ def test_drafts_from_a_transcript_are_checked_and_never_approved(app, owner):
     m = recording_with_transcript(app, owner)
     turn_on(owner, "ai-drafts")
     set_ai(owner)
-    job = owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}}).json()  # "Write drafts"
+    job = owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}}).json()  # "Write drafts"
     ai, seen = FakeAI(), {}
     assert da.work_once(drafts_client(app), lambda s: seen.update(s) or ai) is True
     assert seen["api_key"] == "sk-ant-secret"
@@ -243,7 +266,7 @@ def test_an_ai_failure_says_what_to_fix_and_a_bad_key_is_not_retried(app, owner)
     m = recording_with_transcript(app, owner)
     turn_on(owner, "ai-drafts")
     set_ai(owner)
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     da.work_once(drafts_client(app), lambda s: FakeAI(fail=da.AIError("Couldn't reach Anthropic")))
     j = owner.get("/api/jobs").json()[0]
     assert j["status"] == "queued" and "reach Anthropic" in j["error"]
@@ -259,7 +282,7 @@ def test_no_transcript_fails_with_plain_words(app, owner):
     turn_on(owner, "ai-drafts")
     set_ai(owner)
     m = owner.post("/api/library", files={"file": ("a.mp4", b"V", "video/mp4")}, data={"kind": "recording", "title": "A"}).json()
-    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}})
+    owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["video", "clips", "post"]}})
     da.work_once(drafts_client(app), lambda s: FakeAI())
     j = owner.get("/api/jobs").json()[0]
     assert j["status"] == "failed" and "no transcript yet" in j["error"]

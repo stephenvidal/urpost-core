@@ -13,7 +13,7 @@ The ready-to-use files are in `deploy/church-pc/` (compose file, `.env.example`,
 1. You upload a recording to core on the VPS.
 2. Core sees that some connected add-on takes `transcribe` and queues a job (`addons.queue_if_taken`).
 3. The transcripts add-on on the church computer leases the job (a conditional claim, so only one worker ever gets it), downloads the recording, transcribes it, and attaches `transcript.json`, `captions.vtt` and `captions.srt` back to the recording. It sends a heartbeat while working; if the PC sleeps or loses internet, the lease runs out after 120 s and the job goes back in the queue.
-4. A finished transcript queues `draft`. The AI drafts add-on (keep this one on the VPS, see below) writes the titles, description and clip captions for you to approve.
+4. Nothing runs by itself. In the Library, tap Transcribe on a recording, then choose what to draft (video title and description, clip captions, website post). The AI drafts add-on (keep this one on the VPS, see below) writes only those, for you to approve.
 5. You tap **Make the video** on a clip draft. The clips add-on on the church computer leases the `clip` job, downloads the recording, renders the clip, and uploads the mp4 and poster frame. Core makes it a new revision that needs your approval.
 
 Core still decides everything about timing: it hands out no heavy work (`transcribe`, `clip`) while a broadcast is on air or starts within 20 minutes. That stays useful even with the work on another machine, because every download from the VPS uses the same upload bandwidth the live stream needs.

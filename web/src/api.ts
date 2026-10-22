@@ -293,7 +293,7 @@ export const api = {
   jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
   makeClip: (contentId: number, b: { start: number; end: number; format: string; captions: boolean }) =>
     call<{ job_id: number; status: string }>('POST', `/api/content/${contentId}/clip`, b),
-  createJob: (kind: string, subject: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject }),
+  createJob: (kind: string, subject: Record<string, unknown>, payload?: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject, ...(payload ? { payload } : {}) }),
   jobs: () => call<Job[]>('GET', '/api/jobs'),
   brand: () => call<BrandState>('GET', '/api/brand'),
   startBrand: () => call<BrandState>('POST', '/api/brand/draft'),
