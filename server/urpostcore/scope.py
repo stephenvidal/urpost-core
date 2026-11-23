@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TypeVar
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, select, update
 from sqlalchemy.orm import Session
 
 from .models import ORG_OWNED, AuditEvent
@@ -41,6 +41,18 @@ class Scope:
 
     def get(self, model: type[T], id_: int) -> T | None:
         return self.one(model, model.id == id_)  # type: ignore[attr-defined]
+
+    def lock_content(self, id_: int) -> None:
+        """Serialize content mutations against other cover writers on SQLite."""
+        from .models import ContentItem
+        self.db.execute(update(ContentItem).where(ContentItem.org_id == self.org_id, ContentItem.id == id_)
+                        .values(id=ContentItem.id))
+
+    def lock_media(self, id_: int) -> None:
+        """Serialize deletion against binding this organization's media."""
+        from .models import MediaItem
+        self.db.execute(update(MediaItem).where(MediaItem.org_id == self.org_id, MediaItem.id == id_)
+                        .values(id=MediaItem.id))
 
     def add(self, obj: T) -> T:
         self._check(type(obj))

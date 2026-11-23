@@ -26,6 +26,8 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(200))
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
     upload_limit_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: the server's default
+    upcoming_thumbnail_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    thumbnail_settings_version: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
     player_slug: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # the website player's name; None: switched off
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -135,6 +137,10 @@ class Revision(Base):
     media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # The picture shown before anyone presses play (a YouTube thumbnail). Part of what is approved.
     thumbnail_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    upcoming_thumbnail_mode: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    thumbnail_default_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    replay_thumbnail_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    replay_thumbnail_intent: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Who wrote it: a person, or an add-on drafting on a person's behalf. Add-ons only ever write drafts.
     author_kind: Mapped[str] = mapped_column(String(20), default="user")  # user | addon
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

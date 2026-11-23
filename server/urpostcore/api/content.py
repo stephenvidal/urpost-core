@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import update
 from .. import addons
 from ..deps import Auth, current, require
-from ..models import AddonToken, Approval, Broadcast, CalendarEntry, ContentItem, Job, MediaItem, Revision, Series, as_utc, now
+from ..models import AddonToken, Approval, Broadcast, CalendarEntry, ContentItem, Job, MediaItem, Organization, Revision, Series, as_utc, now
+from .thumbnail_settings import validate_image
 
 router = APIRouter(prefix="/api/content", tags=["content"])
 
@@ -18,6 +22,7 @@ class ContentIn(BaseModel):
     data: dict = Field(default_factory=dict)
     media_id: int | None = None
     thumbnail_id: int | None = None
+    thumbnail_default_version: int | None = None
     series_id: int | None = None  # a live broadcast meant for a recurring service
 
 
@@ -29,6 +34,14 @@ class RevisionIn(BaseModel):
     body: str
     data: dict | None = None  # left out: the next revision keeps the last one's (an AI draft's moment, a clip's cut)
     thumbnail_id: int | None = None  # left out: keeps the last one's; null removes it
+
+
+class CoversIn(BaseModel):
+    expected_rev: int = Field(ge=1)
+    upcoming_mode: Literal['inherit', 'custom', 'leave_unchanged'] | None = None
+    upcoming_thumbnail_id: int | None = None
+    thumbnail_default_version: int | None = Field(default=None, ge=0)
+    replay_thumbnail_id: int | None = None
 
 
 class ClipIn(BaseModel):
@@ -45,6 +58,8 @@ CLIP_MIN_S, CLIP_MAX_S = 5.0, 180.0
 def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, str] | None = None) -> dict:
     return {
         "rev": r.rev, "body": r.body, "data": r.data, "media_id": r.media_id, "thumbnail_id": r.thumbnail_id,
+        "upcoming_thumbnail_mode": r.upcoming_thumbnail_mode, "thumbnail_default_version": r.thumbnail_default_version,
+        "replay_thumbnail_id": r.replay_thumbnail_id, "replay_thumbnail_intent": r.replay_thumbnail_intent,
         "author_kind": r.author_kind,
         "author_name": (addon_names or {}).get(r.author_id or 0) if r.author_kind == "addon" else None,
         "created_at": r.created_at.isoformat(),
@@ -89,7 +104,7 @@ def list_content(auth: Auth = Depends(current)):
 
 
 @router.post("", status_code=201)
-def create(body: ContentIn, auth: Auth = Depends(require("content.write"))):
+def create(body: ContentIn, request: Request, auth: Auth = Depends(require("content.write"))):
     if body.kind not in KINDS:
         raise HTTPException(422, "Unknown kind")
     if body.series_id is not None:
@@ -97,11 +112,35 @@ def create(body: ContentIn, auth: Auth = Depends(require("content.write"))):
     if body.media_id is not None and not auth.scope.get(MediaItem, body.media_id):
         raise HTTPException(422, "No such library item")
     thumb = _thumbnail(auth, body.thumbnail_id)
+    mode, version = None, None
+    if body.kind == 'broadcast' and body.thumbnail_default_version is not None and 'thumbnail_id' not in body.model_fields_set:
+        thumb = _inherit(auth, request, body.thumbnail_default_version, allow_empty=True)
+        mode = 'inherit' if thumb is not None else 'leave_unchanged'
+        version = body.thumbnail_default_version if thumb is not None else None
     c = auth.scope.add(ContentItem(kind=body.kind, title=body.title, media_id=body.media_id, series_id=body.series_id,
                                    created_by=auth.user.id))
-    auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, thumbnail_id=thumb, author_id=auth.user.id))
+    auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, thumbnail_id=thumb,
+                            upcoming_thumbnail_mode=mode, thumbnail_default_version=version, author_id=auth.user.id))
     auth.scope.audit("content.create", str(c.id), kind=c.kind)
-    return detail(auth, c)
+    result = detail(auth, c)
+    if body.kind == 'broadcast' and body.thumbnail_default_version is not None:
+        auth.scope.db.commit()
+    return result
+
+
+def _inherit(auth: Auth, request: Request, version: int, allow_empty: bool = False) -> int | None:
+    # Lock settings until the reviewed choice has been snapshotted.
+    result = auth.scope.db.execute(update(Organization).where(
+        Organization.id == auth.org_id, Organization.thumbnail_settings_version == version
+    ).values(thumbnail_settings_version=Organization.thumbnail_settings_version))
+    if result.rowcount != 1:
+        raise HTTPException(409, "Thumbnail settings changed; refresh and review")
+    org = auth.scope.db.get(Organization, auth.org_id)
+    if org.upcoming_thumbnail_id is None:
+        if allow_empty:
+            return None
+        raise HTTPException(422, "There is no workspace default")
+    return validate_image(auth, request, org.upcoming_thumbnail_id)
 
 
 def _series_for(auth: Auth, kind: str, series_id: int) -> None:
@@ -192,9 +231,14 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
     c = _open(auth, content_id)
     prev = _latest(auth, c.id)
     thumb = _thumbnail(auth, body.thumbnail_id) if "thumbnail_id" in body.model_fields_set else prev.thumbnail_id
+    mode, version = prev.upcoming_thumbnail_mode, prev.thumbnail_default_version
+    if mode is not None and 'thumbnail_id' in body.model_fields_set and thumb != prev.thumbnail_id:
+        mode, version = ('custom' if thumb is not None else 'leave_unchanged'), None
     # A rendered clip and its thumbnail stay with the words: changing the caption keeps both, and all need approval again.
     auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=body.body, data=prev.data if body.data is None else body.data,
-                            media_id=prev.media_id, thumbnail_id=thumb, author_id=auth.user.id))
+                            media_id=prev.media_id, thumbnail_id=thumb, upcoming_thumbnail_mode=mode,
+                            thumbnail_default_version=version, replay_thumbnail_id=prev.replay_thumbnail_id,
+                            replay_thumbnail_intent=prev.replay_thumbnail_intent, author_id=auth.user.id))
     auth.scope.audit("content.edit", str(c.id), rev=prev.rev + 1)
     addons.emit(auth.scope, "revision.created", content_id=c.id, rev=prev.rev + 1, by="user")
     return detail(auth, c)
@@ -202,6 +246,80 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
 
 def _latest(auth: Auth, content_id: int) -> Revision:
     return max(auth.scope.all(Revision, Revision.content_id == content_id), key=lambda r: r.rev)
+
+
+def _cover_tuple(r: Revision) -> tuple:
+    return (r.thumbnail_id, r.upcoming_thumbnail_mode, r.thumbnail_default_version,
+            r.replay_thumbnail_id, r.replay_thumbnail_intent)
+
+
+def _retry_matches(body: CoversIn, old: Revision, new: Revision) -> bool:
+    if (new.body, new.data, new.media_id) != (old.body, old.data, old.media_id):
+        return False
+    fields = body.model_fields_set
+    mode = body.upcoming_mode if 'upcoming_mode' in fields else old.upcoming_thumbnail_mode
+    if 'upcoming_mode' not in fields:
+        upcoming_ok = (new.thumbnail_id, new.upcoming_thumbnail_mode, new.thumbnail_default_version) == _cover_tuple(old)[:3]
+    elif mode == 'inherit':
+        upcoming_ok = (new.upcoming_thumbnail_mode == mode and new.thumbnail_id is not None and
+                       new.thumbnail_default_version == body.thumbnail_default_version)
+    elif mode == 'custom':
+        upcoming_ok = (new.upcoming_thumbnail_mode == mode and new.thumbnail_id == body.upcoming_thumbnail_id and
+                       new.thumbnail_default_version is None)
+    else:
+        upcoming_ok = (new.upcoming_thumbnail_mode == mode and new.thumbnail_id is None and new.thumbnail_default_version is None)
+    replay = body.replay_thumbnail_id if 'replay_thumbnail_id' in fields else old.replay_thumbnail_id
+    return upcoming_ok and new.replay_thumbnail_id == replay and new.replay_thumbnail_intent == ('draft_only' if replay is not None else None)
+
+
+@router.put('/{content_id}/covers')
+def covers(content_id: int, body: CoversIn, request: Request, auth: Auth = Depends(require('content.write'))):
+    auth.scope.lock_content(content_id)
+    c = _open(auth, content_id)
+    prev = _latest(auth, c.id)
+    fields = body.model_fields_set
+    if 'upcoming_mode' in fields and body.upcoming_mode is None:
+        raise HTTPException(422, 'Choose an upcoming mode')
+    if 'upcoming_mode' not in fields and ('upcoming_thumbnail_id' in fields or 'thumbnail_default_version' in fields):
+        raise HTTPException(422, 'Choose an upcoming mode')
+    if body.upcoming_mode == 'inherit' and (c.kind != 'broadcast' or body.thumbnail_default_version is None or 'upcoming_thumbnail_id' in fields):
+        raise HTTPException(422, 'Inherit requires a broadcast and reviewed settings version')
+    if body.upcoming_mode == 'custom' and (body.upcoming_thumbnail_id is None or 'thumbnail_default_version' in fields):
+        raise HTTPException(422, 'Custom requires an image')
+    if body.upcoming_mode == 'leave_unchanged' and ('upcoming_thumbnail_id' in fields or 'thumbnail_default_version' in fields):
+        raise HTTPException(422, 'Leave unchanged does not take an image or settings version')
+    if 'replay_thumbnail_id' in fields and c.kind != 'broadcast':
+        raise HTTPException(422, 'Replay is only available for broadcasts')
+    if prev.rev != body.expected_rev:
+        if prev.rev == body.expected_rev + 1:
+            old = find_revision(auth, c.id, body.expected_rev)
+            if _retry_matches(body, old, prev):
+                result = detail(auth, c)
+                auth.scope.db.commit()
+                return result
+        raise HTTPException(409, 'Content changed; refresh and review')
+    thumb, mode, version, replay, intent = _cover_tuple(prev)
+    if body.upcoming_mode == 'inherit':
+        thumb, mode, version = _inherit(auth, request, body.thumbnail_default_version), 'inherit', body.thumbnail_default_version
+    elif body.upcoming_mode == 'custom':
+        thumb, mode, version = validate_image(auth, request, body.upcoming_thumbnail_id), 'custom', None
+    elif body.upcoming_mode == 'leave_unchanged':
+        thumb, mode, version = None, 'leave_unchanged', None
+    if 'replay_thumbnail_id' in fields:
+        replay = validate_image(auth, request, body.replay_thumbnail_id) if body.replay_thumbnail_id is not None else None
+        intent = 'draft_only' if replay is not None else None
+    if (thumb, mode, version, replay, intent) == _cover_tuple(prev):
+        result = detail(auth, c)
+        auth.scope.db.commit()
+        return result
+    auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=prev.body, data=prev.data, media_id=prev.media_id,
+                            thumbnail_id=thumb, upcoming_thumbnail_mode=mode, thumbnail_default_version=version,
+                            replay_thumbnail_id=replay, replay_thumbnail_intent=intent, author_id=auth.user.id))
+    auth.scope.audit('content.covers', str(c.id), rev=prev.rev + 1)
+    addons.emit(auth.scope, 'revision.created', content_id=c.id, rev=prev.rev + 1, by='user')
+    result = detail(auth, c)
+    auth.scope.db.commit()
+    return result
 
 
 @router.post("/{content_id}/clip", status_code=201)
