@@ -301,7 +301,7 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Content) => void }) {
   const media = useLoad(() => api.library())
   const settings = useLoad(() => api.thumbnailSettings())
-  const [useDefault, setUseDefault] = useState(false)
+  const [useDefault, setUseDefault] = useState(true)
   const [conflict, setConflict] = useState('')
   const [f, setF] = useState({ kind: 'post', title: '', body: '', media_id: '' })
   const { busy, run } = useDo()
@@ -310,7 +310,7 @@ function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Cont
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault()
         const c = await run(async () => {
-          try { return await api.createContent({ ...f, media_id: f.media_id ? Number(f.media_id) : null, ...(f.kind === 'broadcast' && useDefault && settings.data && !settings.error ? { thumbnail_default_version: settings.data.version } : {}) }) }
+          try { return await api.createContent({ ...f, media_id: f.media_id ? Number(f.media_id) : null, ...(f.kind === 'broadcast' && useDefault && settings.data?.upcoming_thumbnail_id && !settings.error ? { thumbnail_default_version: settings.data.version } : {}) }) }
           catch (e) {
             if (e instanceof ApiError && e.status === 409 && useDefault) { setUseDefault(false); await settings.reload(); setConflict('The workspace default changed. Review it and choose again before saving.') }
             throw e
@@ -332,7 +332,7 @@ function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Cont
           </> : <p className="muted">No workspace default is set (version {settings.data.version}).</p>}
           {conflict && <Notice tone="warn">{conflict}</Notice>}
         </div>}
-        <button className="btn primary block" disabled={busy || (useDefault && !!settings.error)}>Save draft</button>
+        <button className="btn primary block" disabled={busy || (f.kind === 'broadcast' && !settings.data && !settings.error)}>Save draft</button>
       </form>
     </Sheet>
   )

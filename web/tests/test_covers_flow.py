@@ -116,12 +116,16 @@ try:
         page.get_by_label('Title').fill('Synthetic broadcast')
         page.get_by_label('Text').fill('Synthetic text')
         page.get_by_label('Recording to play live').select_option('9')
-        page.get_by_label('Use this default (version 5) for this draft').check()
+        default_box = page.get_by_label('Use this default (version 5) for this draft')
+        default_box.wait_for()
+        assert default_box.is_checked(), 'A configured workspace default should apply to a new broadcast without another opt-in'
         page.get_by_role('button', name='Save draft').click()
         page.get_by_text('The workspace default changed.', exact=False).wait_for()
         assert writes[-1][1]['thumbnail_default_version'] == 5
         assert len(writes) == 8, 'create conflict must not retry'
-        page.get_by_label('Use this default (version 6) for this draft').check()
+        refreshed_box = page.get_by_label('Use this default (version 6) for this draft')
+        assert not refreshed_box.is_checked(), 'Never replace the reviewed default after a version conflict without confirmation'
+        refreshed_box.check()
         page.get_by_role('button', name='Save draft').click()
         page.wait_for_function("!document.querySelector('[aria-label=\"New content\"]')")
         assert writes[-1][1]['thumbnail_default_version'] == 6 and len(writes) == 9
