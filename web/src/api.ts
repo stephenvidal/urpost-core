@@ -243,12 +243,14 @@ export const api = {
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   designs: () => call<DesignRow[]>('GET', '/api/designs'),
   design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
-  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob }) => {
+  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string }) => {
     const f = new FormData()
     f.append('name', b.name)
     f.append('doc', JSON.stringify(b.doc))
     if (b.version !== undefined) f.append('version', String(b.version))
     f.append('file', b.picture, 'design.jpg')
+    if (!b.id && b.frame) f.append('frame', b.frame, 'frame.jpg')
+    if (!b.id && b.createKey) f.append('create_key', b.createKey)
     return b.id ? call<DesignFull & { kept_previous: boolean }>('PUT', `/api/designs/${b.id}`, f) : call<DesignFull>('POST', '/api/designs', f)
   },
   deleteDesign: (id: number) => call<{ ok: boolean; kept_image: boolean }>('DELETE', `/api/designs/${id}`),

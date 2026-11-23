@@ -22,7 +22,7 @@ export type TextLayer = Base & {
 export type ShapeLayer = Base & { type: 'shape'; shape: 'rect' | 'ellipse' | 'fade'; w: number; h: number; fill: string; radius: number; dir: 'left' | 'right' | 'up' | 'down' }
 export type ImageLayer = Base & { type: 'image'; media_id: number; w: number; h: number; fit: 'cover' | 'contain'; radius: number; circle: boolean }
 export type Layer = TextLayer | ShapeLayer | ImageLayer
-export type Doc = { w: number; h: number; bg: Background; layers: Layer[] }
+export type Doc = { w: number; h: number; bg: Background; layers: Layer[]; builder?: { frame_seconds?: number } }
 
 export const SIZES = [
   { key: 'youtube', label: 'YouTube thumbnail', hint: '1280 × 720', w: 1280, h: 720 },
@@ -57,6 +57,15 @@ export function imageLayer(d: Doc, media_id: number, natural?: { w: number; h: n
 /** Starting points. Everything is placed relative to the size, so each one works on any shape. */
 export const TEMPLATES: { key: string; label: string; make: (w: number, h: number) => Doc }[] = [
   { key: 'blank', label: 'Blank', make: (w, h) => ({ w, h, bg: { color: '#15264d' }, layers: [] }) },
+  { key: 'core', label: 'Core Build', make: (w, h) => {
+    const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.15 }, layers: [] }
+    d.layers = [
+      shapeLayer(d, 'fade', { w: w * 0.78, h, fill: '#0d1630', dir: 'left', opacity: 0.98 }),
+      textLayer(d, { x: w * 0.07, y: h * 0.22, w: w * 0.58, font: 'bricolage', size: Math.min(w, h) * 0.14, weight: 800, text: 'Your title here', align: 'left', color: '#f6ecd6', line: 1.04 }),
+      shapeLayer(d, 'rect', { x: w * 0.07, y: h * 0.68, w: w * 0.08, h: Math.max(4, h * 0.008), fill: '#e2b45c' }),
+    ]
+    return d
+  } },
   {
     key: 'title', label: 'Title card', make: (w, h) => {
       const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.35 }, layers: [] }
