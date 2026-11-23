@@ -104,6 +104,16 @@ docker run --rm -v urpost-core_urpost-data:/data ghcr.io/stephenvidal/urpost-cor
 ```
 then start core with that folder as `/data` and copy the media folder in beside it.
 
+## Verifying that a commit actually reached production
+The `deploy` branch moving proves CI passed; it does not prove the VPS switched. Check the switch itself:
+```
+cat /opt/urpost-core/autodeploy/last.json                       # {"commit": "<sha>", "result": "deployed"}
+docker inspect -f '{{.Config.Image}}' urpost-core-core-1       # ghcr.io/stephenvidal/urpost-core:<sha>
+curl -s -o /dev/null -w '%{http_code}\n' https://<address>/api/health   # 200, body {"ok": true}
+```
+A `result` of `rolled-back` means the new image failed its health check and the previous one is running again;
+`failed-<sha>` in `/opt/urpost-core/autodeploy/` marks a commit that will never be retried.
+
 ## Read-only access for a monitor (optional)
 Set `URPOST_BASIC_VIEWER=true` in the VPS `private.env` and a Viewer-role account can read (GET only) with HTTP Basic, so
 a monitor that can't keep a cookie (Claude's cloud sessions, with the account stored as a Network secret) can look at the
