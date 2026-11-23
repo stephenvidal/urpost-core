@@ -9,6 +9,18 @@ type BuilderProps = { title: string; seriesName?: string; mediaId: number | null
 const builders = import.meta.glob<{ default: ComponentType<BuilderProps> }>('./ThumbnailBuilder.tsx')
 const loader = builders['./ThumbnailBuilder.tsx']
 const Builder = loader ? lazy(loader) : null
+export const thumbnailBuilderAvailable = !!Builder
+
+export function ThumbnailStudio(props: BuilderProps & { seriesId: number | null }) {
+  return <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}><BuilderWithSeries {...props} /></Suspense>
+}
+
+function BuilderWithSeries({ seriesId, ...props }: BuilderProps & { seriesId: number | null }) {
+  const series = useLoad(() => seriesId === null ? Promise.resolve([]) : api.series())
+  if (!Builder) return null
+  if (seriesId !== null && !series.data && !series.error) return <div className="studio"><Skeleton rows={2} height={200} /></div>
+  return <Builder {...props} seriesName={series.data?.find(s => s.id === seriesId)?.name} />
+}
 
 export function CoverPanel({ c }: { c: Content }) {
   const { me, refresh } = useStore()
@@ -48,7 +60,7 @@ export function CoverPanel({ c }: { c: Content }) {
     <div className="thumb-now">{id ? <img src={`/api/library/${id}/file`} alt={`${which} cover`} /> : <span>No image selected</span>}</div>
     <span className="faint">{which === 'replay' ? 'Draft only — replay delivery is not enabled.' : source}</span>
     {may && <div className="cluster"><button type="button" className="btn sm" disabled={busy} onClick={() => { setError(''); setSlot(which) }}>Choose image</button>
-      {Builder && can(me, 'library.write') && <button type="button" className="btn sm" disabled={busy} onClick={() => { setSlot(null); setStudio(which) }}>Build</button>}
+      {Builder && can(me, 'library.write') && <button type="button" className="btn sm" disabled={busy} onClick={() => { setSlot(null); setStudio(which) }}>Build thumbnail</button>}
       {id && <button type="button" className="btn sm quiet" disabled={busy} onClick={() => void commit(which === 'replay' ? { replay_thumbnail_id: null } : { upcoming_mode: 'leave_unchanged' }).catch(() => {})}>Clear</button>}
     </div>}
     {which === 'upcoming' && may && c.kind === 'broadcast' && !settings.error && settings.data?.upcoming_thumbnail_id && <div className="stack-s"><span className="faint">Current workspace default · version {settings.data.version}</span><div className="thumb-now"><img src={`/api/library/${settings.data.upcoming_thumbnail_id}/file`} alt="Current workspace default" /></div><div><button type="button" className="btn sm" disabled={busy} onClick={() => void commit({ upcoming_mode: 'inherit', thumbnail_default_version: settings.data!.version }).catch(() => {})}>Use workspace default (v{settings.data.version})</button></div></div>}
@@ -59,6 +71,6 @@ export function CoverPanel({ c }: { c: Content }) {
     {error && <Notice tone="warn">{error}</Notice>}
     {slot && <CoverPicker key={slot} items={items} canUpload={can(me, 'library.write')} onCancel={() => setSlot(null)} onUse={id => attach(slot, id)} />}
     <span className="faint">Changing a cover creates a draft revision for approval. It does not approve or schedule anything.</span>
-    {studio && Builder && <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}><Builder title={c.title} mediaId={last.media_id ?? c.media_id} onClose={() => { setStudio(null); void lib.reload(); void designs.reload() }} onAttach={id => attach(studio, id)} /></Suspense>}
+    {studio && Builder && <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}><BuilderWithSeries key={`${c.id}:${c.series_id}:${studio}`} title={c.title} seriesId={c.series_id} mediaId={last.media_id ?? c.media_id} onClose={() => { setStudio(null); void lib.reload(); void designs.reload() }} onAttach={id => attach(studio, id)} /></Suspense>}
   </div>
 }
