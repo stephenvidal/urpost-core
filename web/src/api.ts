@@ -12,6 +12,10 @@ export type Revision = {
   data: Record<string, unknown>
   media_id: number | null
   thumbnail_id: number | null
+  upcoming_thumbnail_mode?: 'inherit' | 'custom' | 'leave_unchanged' | null
+  thumbnail_default_version?: number | null
+  replay_thumbnail_id?: number | null
+  replay_thumbnail_intent?: 'draft_only' | null
   author_kind: string
   author_name?: string | null
   created_at: string
@@ -19,6 +23,8 @@ export type Revision = {
   approved_by: number | null
   approved_at: string | null
 }
+export type ThumbnailSettings = { upcoming_thumbnail_id: number | null; version: number }
+export type CoversUpdate = { expected_rev: number; upcoming_mode?: 'inherit' | 'custom' | 'leave_unchanged'; upcoming_thumbnail_id?: number | null; thumbnail_default_version?: number; replay_thumbnail_id?: number | null }
 export type Content = {
   id: number
   kind: 'post' | 'broadcast'
@@ -209,8 +215,11 @@ export const api = {
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),
   logout: () => call('POST', '/api/auth/logout'),
   content: () => call<Content[]>('GET', '/api/content'),
-  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null }) =>
+  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number }) =>
     call<Content>('POST', '/api/content', b),
+  thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
+  setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
+  setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),
   edit: (id: number, body: string, extra?: { thumbnail_id?: number | null }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),

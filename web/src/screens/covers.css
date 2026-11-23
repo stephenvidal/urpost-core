@@ -1,0 +1,7 @@
+.cover-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.cover-card { min-width: 0; }
+.cover-card .thumb-now { width: 100%; max-width: 320px; }
+.cover-upload { position: relative; align-self: flex-start; cursor: pointer; }
+.cover-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.cover-upload:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (min-width: 700px) { .cover-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
