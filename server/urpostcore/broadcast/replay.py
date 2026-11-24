@@ -31,9 +31,18 @@ class ReplayCandidate:
 
 
 def eligible_replay(db: Session, org_id: int, destination_id: int) -> ReplayCandidate | None:
-    """Require the same org, approved revision, and final video across both receipts."""
+    """Read persisted receipt fields without loading credentials or flushing the session."""
     row = db.execute(
-        select(BroadcastDestination, Broadcast, CalendarEntry, Revision, Approval, Delivery)
+        select(
+            BroadcastDestination.id.label("destination_id"), BroadcastDestination.channel_id,
+            BroadcastDestination.external_id.label("video_id"), BroadcastDestination.started_at.label("dest_started"),
+            BroadcastDestination.ended_at.label("dest_ended"), BroadcastDestination.detail.label("dest_detail"),
+            Broadcast.id.label("broadcast_id"), Broadcast.started_at.label("broadcast_started"),
+            Broadcast.ended_at.label("broadcast_ended"), Broadcast.receipt,
+            CalendarEntry.destinations, Revision.id.label("revision_id"),
+            Revision.replay_thumbnail_id, Revision.thumbnail_id, Approval.approved_at,
+            Delivery.detail.label("delivery_detail"),
+        )
         .select_from(BroadcastDestination)
         .join(Broadcast, Broadcast.id == BroadcastDestination.broadcast_id)
         .join(CalendarEntry, and_(CalendarEntry.id == Broadcast.entry_id, CalendarEntry.revision_id == Broadcast.revision_id))
@@ -55,23 +64,24 @@ def eligible_replay(db: Session, org_id: int, destination_id: int) -> ReplayCand
             BroadcastDestination.external_id == Delivery.external_id,
             MediaItem.kind == "image", MediaItem.content_type.in_(("image/jpeg", "image/png")),
             MediaItem.offloaded_at.is_(None),
-        )
+        ).execution_options(autoflush=False)
     ).one_or_none()
-    if row is None:
+    if row is None or not row.video_id or not _YOUTUBE_VIDEO_ID.fullmatch(row.video_id):
         return None
-    dest, broadcast, entry, rev, approval, delivery = row
-    if not dest.external_id or not _YOUTUBE_VIDEO_ID.fullmatch(dest.external_id):
+    if not isinstance(row.destinations, list) or row.channel_id not in row.destinations:
         return None
-    if dest.channel_id not in (entry.destinations or []) or rev.replay_thumbnail_id == rev.thumbnail_id:
+    if row.replay_thumbnail_id == row.thumbnail_id:
         return None
-    if not (broadcast.started_at and broadcast.ended_at and dest.started_at and dest.ended_at and approval.approved_at):
+    times = (row.approved_at, row.broadcast_started, row.dest_started, row.dest_ended, row.broadcast_ended)
+    if any(t is None for t in times):
         return None
-    if not (as_utc(approval.approved_at) <= as_utc(broadcast.started_at) <= as_utc(dest.ended_at) <= as_utc(broadcast.ended_at)
-            and as_utc(broadcast.started_at) <= as_utc(dest.started_at) < as_utc(dest.ended_at)):
+    approved, started, dest_started, dest_ended, ended = map(as_utc, times)
+    if not approved <= started <= dest_started < dest_ended <= ended:
         return None
-    if not all(isinstance(receipt, dict) for receipt in (broadcast.receipt, dest.detail, delivery.detail)):
+    if not all(isinstance(receipt, dict) for receipt in (row.receipt, row.dest_detail, row.delivery_detail)):
         return None
-    if (broadcast.receipt.get("reason") != "finished" or dest.detail.get("outcome") != "ended"
-            or delivery.detail.get("outcome") != "ended" or delivery.detail.get("closed_by_hand") is not False):
+    if (row.receipt.get("reason") != "finished" or row.dest_detail.get("outcome") != "ended"
+            or row.delivery_detail.get("outcome") != "ended" or row.delivery_detail.get("closed_by_hand") is not False):
         return None
-    return ReplayCandidate(org_id, broadcast.id, dest.id, dest.channel_id, rev.id, rev.replay_thumbnail_id, dest.external_id)
+    return ReplayCandidate(org_id, row.broadcast_id, row.destination_id, row.channel_id, row.revision_id,
+                           row.replay_thumbnail_id, row.video_id)

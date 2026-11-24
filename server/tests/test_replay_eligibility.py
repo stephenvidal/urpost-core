@@ -58,6 +58,15 @@ def test_uses_exact_approved_snapshot_not_newer_draft(replay):
     assert db.scalar(select(Delivery.external_id)) == expected.video_id
 
 
+def test_selector_reads_only_persisted_values_and_does_not_flush(replay):
+    db, ids, expected, _, _ = replay
+    revision = db.get(Revision, ids[Revision])
+    revision.replay_thumbnail_intent = 'draft_only'
+    assert eligible_replay(db, expected.org_id, expected.destination_id) == expected
+    assert revision in db.dirty
+    db.rollback()
+
+
 @pytest.mark.parametrize(('model', 'attr', 'bad'), [
     (Revision, 'replay_thumbnail_intent', 'draft_only'),
     (Revision, 'replay_thumbnail_intent', None),
@@ -78,6 +87,7 @@ def test_uses_exact_approved_snapshot_not_newer_draft(replay):
     (Delivery, 'status', 'failed'),
     (Delivery, 'external_id', None),
     (CalendarEntry, 'status', 'cancelled'),
+    (CalendarEntry, 'destinations', 1),
     (Channel, 'provider', 'facebook'),
     (Channel, 'status', 'unchecked'),
     (MediaItem, 'content_type', 'video/mp4'),
