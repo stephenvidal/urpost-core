@@ -33,10 +33,15 @@ _row = media_row
 
 def in_use(scope: Scope, media_id: int) -> str | None:
     """What still needs this file, in words, or None. A design's own picture doesn't count: deleting it deletes the design."""
+    org = scope.db.get(Organization, scope.org_id)
+    if org and org.upcoming_thumbnail_id == media_id:
+        return "The workspace default uses this picture"
     if scope.one(ContentItem, ContentItem.media_id == media_id) or scope.one(Revision, Revision.media_id == media_id):
         return "Content still uses this file"
     if scope.one(Revision, Revision.thumbnail_id == media_id):
         return "Content uses this picture as its thumbnail"
+    if scope.one(Revision, Revision.replay_thumbnail_id == media_id):
+        return "Content uses this picture for replay"
     from .designs import media_refs  # designs import this module
 
     if any(media_id in media_refs(d.doc or {}) for d in scope.all(Design)):
@@ -281,6 +286,7 @@ def restore(media_id: int, auth: Auth = Depends(require("library.write"))):
 
 @router.delete("/{media_id}")
 def delete_media(media_id: int, request: Request, auth: Auth = Depends(require("library.delete")), db: Session = Depends(get_db)):
+    auth.scope.lock_media(media_id)
     m = auth.scope.get(MediaItem, media_id)
     if not m:
         raise HTTPException(404, "Not found")

@@ -3,6 +3,7 @@ import { aiOf, api, can, type DesignRow, getTranscript, type Job, type Media, ty
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
 import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
+import { WorkspaceCover } from './WorkspaceCover'
 
 type Sending = { key: number; name: string; size: number; kind: string; file?: File; state: 'waiting' | 'sending' | 'done' | 'failed'; p?: Progress; error?: string; ctrl?: AbortController }
 let nextKey = 1
@@ -150,6 +151,7 @@ export function LibraryScreen() {
       <PageHead eyebrow="Library" title="Files">
         {mayDesign && <button className="btn sm quiet" onClick={() => setStudio({})}><Icon name="brush" size={18} />New design</button>}
       </PageHead>
+      {can(me, 'library.settings') && <WorkspaceCover media={lib.data ?? []} designs={designs.data ?? []} canUpload={can(me, 'library.write')} />}
       {(mayDesign || (designs.data ?? []).length > 0) && (
         <Section title="Designs" count={designs.data?.length || ''}>
           {designs.data === null ? <Skeleton rows={1} height={150} /> : (

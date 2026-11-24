@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from io import BytesIO
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from PIL import Image
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import addons
@@ -70,7 +74,7 @@ def _doc(auth: Auth, raw: str) -> dict:
     return doc
 
 
-def _save_image(request: Request, auth: Auth, file: UploadFile, name: str, design_id: int) -> MediaItem:
+def _save_image(request: Request, auth: Auth, file: UploadFile, name: str, design_id: int, written=None) -> MediaItem:
     data = file.file.read(MAX_IMAGE + 1)
     if len(data) > MAX_IMAGE:
         raise HTTPException(413, "The picture is too big")
@@ -81,9 +85,29 @@ def _save_image(request: Request, auth: Auth, file: UploadFile, name: str, desig
                                  size=len(data), sha256=hashlib.sha256(data).hexdigest(), created_by=auth.user.id))
     path = media_path(request.app.state.settings.media_dir, m)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if written is not None:
+        written.append(path)
     path.write_bytes(data)
     addons.emit(auth.scope, "media.added", media_id=m.id, kind=m.kind, by="user", design_id=design_id)
     return m
+
+
+def _builder_jpeg(file: UploadFile, cover: bool) -> None:
+    """Bound input and fully decode before writing anything; MIME and magic alone are insufficient."""
+    data = file.file.read(2 * 1024 * 1024 + 1)
+    file.file.seek(0)
+    if len(data) >= 2 * 1024 * 1024:
+        raise HTTPException(413, "The picture is too big")
+    if file.content_type != "image/jpeg" or not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9"):
+        raise HTTPException(422, "Use a valid JPEG picture")
+    try:
+        with Image.open(BytesIO(data), formats=["JPEG"]) as img:
+            w, h = img.size
+            if not (0 < w <= 4096 and 0 < h <= 4096) or (cover and (w, h) != (1280, 720)):
+                raise ValueError("Unexpected JPEG dimensions")
+            img.load()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(422, "Use a valid JPEG with the expected dimensions") from None
 
 
 def _drop_image(request: Request, auth: Auth, db: Session, media_id: int | None) -> bool:
@@ -122,7 +146,51 @@ def get_design(design_id: int, auth: Auth = Depends(current)):
 
 @router.post("", status_code=201)
 def create(request: Request, name: str = Form(...), doc: str = Form(...), file: UploadFile = File(...),
-           auth: Auth = Depends(require("library.write"))):
+           frame: UploadFile | None = File(None), create_key: str | None = Form(None),
+           auth: Auth = Depends(require("library.write")), db: Session = Depends(get_db)):
+    if create_key is not None:
+        try:
+            create_key = str(UUID(create_key))
+        except (ValueError, AttributeError):
+            raise HTTPException(422, "The create key must be a UUID") from None
+        # Decode in memory before acquiring SQLite's shared writer lock.
+        _builder_jpeg(file, cover=True)
+        if frame is not None:
+            _builder_jpeg(frame, cover=False)
+        # SQLite's deferred SELECT is not a lock: acquire the writer lock BEFORE the lookup.
+        db.execute(text("BEGIN IMMEDIATE"))
+        existing = auth.scope.one(Design, Design.created_by == auth.user.id, Design.create_key == create_key)
+        if existing:
+            return {**_row(existing, with_doc=True), "image": media_row(auth.scope.get(MediaItem, existing.media_id))}
+        layout = _doc(auth, doc)
+        clean_name = _name(name)
+        if (layout["w"], layout["h"]) != (1280, 720):
+            raise HTTPException(422, "A builder design must be 1280x720")
+        bg = layout.get("bg")
+        if frame is not None and (not isinstance(bg, dict) or bg.get("media_id") is not None):
+            raise HTTPException(422, "A frame needs an empty background")
+        written = []
+        try:
+            d = auth.scope.add(Design(name=clean_name, width=1280, height=720, doc=layout,
+                                      created_by=auth.user.id, create_key=create_key))
+            if frame is not None:
+                source = _save_image(request, auth, frame, f"{clean_name} frame", d.id, written)
+                d.doc = {**layout, "bg": {**layout["bg"], "media_id": source.id}}
+            d.media_id = _save_image(request, auth, file, d.name, d.id, written).id
+            auth.scope.audit("design.create", str(d.id), name=d.name)
+            result = {**_row(d, with_doc=True), "image": media_row(auth.scope.get(MediaItem, d.media_id))}
+            db.commit()  # keep file cleanup inside the same error boundary as the database commit
+            return result
+        except Exception:
+            try:
+                # Keep the SQLite writer lock until old paths are removed: rollback can reuse IDs.
+                for path in written:
+                    path.unlink(missing_ok=True)
+            finally:
+                db.rollback()
+            raise
+    if frame is not None:
+        raise HTTPException(422, "A frame needs a create key")
     layout = _doc(auth, doc)
     d = auth.scope.add(Design(name=_name(name), width=layout["w"], height=layout["h"], doc=layout, created_by=auth.user.id))
     d.media_id = _save_image(request, auth, file, d.name, d.id).id

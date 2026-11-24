@@ -301,10 +301,13 @@ def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("job
     thumb = last.thumbnail_id
     if cover and cover.kind == "image" and cover.parent_id == m.parent_id:
         clip["poster_id"] = cover.id
-        thumb = thumb or cover.id  # the frame is the thumbnail unless a person already chose one
+        if last.upcoming_thumbnail_mode is None:
+            thumb = thumb or cover.id  # legacy drafts take a frame unless a person already chose one
     data = (dict(last.data) if isinstance(last.data, dict) else {}) | {"clip": clip}
     a.scope.add(Revision(content_id=c.id, rev=last.rev + 1, body=last.body, data=data, media_id=m.id,
-                         thumbnail_id=thumb, author_kind="addon", author_id=a.token.id))
+                         thumbnail_id=thumb, upcoming_thumbnail_mode=last.upcoming_thumbnail_mode,
+                         thumbnail_default_version=last.thumbnail_default_version, replay_thumbnail_id=last.replay_thumbnail_id,
+                         replay_thumbnail_intent=last.replay_thumbnail_intent, author_kind="addon", author_id=a.token.id))
     addons.emit(a.scope, "revision.created", content_id=c.id, rev=last.rev + 1, by="addon")
     a.scope.audit("addon.clip", str(c.id), addon=a.token.name, rev=last.rev + 1, media=m.id)
     return {"content_id": c.id, "rev": last.rev + 1, "approved": False}
@@ -528,8 +531,12 @@ def draft(body: DraftIn, a: AddonAuth = Depends(addon("drafts.create"))):
         if body.media_id is not None and not a.scope.get(MediaItem, body.media_id):
             raise HTTPException(422, "No such library item")
         c = a.scope.add(ContentItem(kind="post", title=body.title, media_id=body.media_id))
-        rev, thumb = 1, None
+        rev, thumb, prev = 1, None, None
     a.scope.add(Revision(content_id=c.id, rev=rev, body=body.body, data=body.data, thumbnail_id=thumb,
+                         upcoming_thumbnail_mode=prev.upcoming_thumbnail_mode if prev else None,
+                         thumbnail_default_version=prev.thumbnail_default_version if prev else None,
+                         replay_thumbnail_id=prev.replay_thumbnail_id if prev else None,
+                         replay_thumbnail_intent=prev.replay_thumbnail_intent if prev else None,
                          author_kind="addon", author_id=a.token.id))
     addons.emit(a.scope, "revision.created", content_id=c.id, rev=rev, by="addon")
     a.scope.audit("addon.draft", str(c.id), addon=a.token.name, rev=rev)

@@ -62,6 +62,10 @@ def add_missing_columns(engine: Engine) -> None:
                 if col.default is not None and getattr(col.default, "is_scalar", False):
                     default = f" DEFAULT {col.default.arg!r}"
                 conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}{default}'))
+        # Nullable keys leave legacy designs unchanged; keys belong to one person in one org.
+        if insp.has_table("designs"):
+            conn.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS "ix_designs_create_key_scope" '
+                              'ON "designs" (org_id, created_by, create_key)'))
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

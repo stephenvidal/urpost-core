@@ -1,7 +1,8 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
+import { aiOf, ApiError, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
+import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer } from './Library'
 import { SeriesTag } from './Services'
 
@@ -111,7 +112,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           <p className="body-text">{last.body}</p>
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
-          <ThumbnailPanel c={c} />
+          {c.kind === 'broadcast' ? <CoverPanel c={c} /> : <LegacyThumbnailPanel c={c} />}
           {c.kind === 'broadcast' && !!c.media_id && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
           <div className="cluster">
             {last.approved
@@ -297,13 +298,14 @@ function ClipPanel({ c }: { c: Content }) {
 }
 
 /** The picture YouTube shows before play. It belongs to the revision, so choosing one needs approval again. */
-function ThumbnailPanel({ c }: { c: Content }) {
+function LegacyThumbnailPanel({ c }: { c: Content }) {
   const { me, refresh } = useStore()
   const last = c.revisions[c.revisions.length - 1]
   const lib = useLoad(() => api.library())
   const designs = useLoad(() => api.designs())
   const [choosing, setChoosing] = useState(false)
   const [studio, setStudio] = useState(false)
+  const [builder, setBuilder] = useState(false)
   const made = useRef<number | null>(null)
   const { busy, run } = useDo()
   const media = (lib.data ?? []).find((m) => m.id === (last.media_id ?? c.media_id))
@@ -327,6 +329,7 @@ function ThumbnailPanel({ c }: { c: Content }) {
       {may && !choosing && (
         <div className="cluster">
           <button className="btn sm" onClick={() => setChoosing(true)}><Icon name="image" size={16} />{last.thumbnail_id ? 'Change' : 'Choose a thumbnail'}</button>
+          {thumbnailBuilderAvailable && can(me, 'library.write') && <button className="btn sm" disabled={busy} onClick={() => setBuilder(true)}>Build thumbnail</button>}
           {last.thumbnail_id && <button className="btn sm quiet" disabled={busy} onClick={() => void pick(null)}>Remove</button>}
         </div>
       )}
@@ -347,7 +350,18 @@ function ThumbnailPanel({ c }: { c: Content }) {
           <div className="cluster"><button className="btn sm" onClick={() => setChoosing(false)}>Cancel</button></div>
         </div>
       )}
-      <span className="faint">Shown on YouTube before play{c.kind === 'broadcast' ? ' and while the broadcast is upcoming' : ''}. A new thumbnail makes a new revision that needs approval.</span>
+      <span className="faint">Shown on YouTube before play. A new thumbnail makes a new revision that needs approval.</span>
+      {builder && <ThumbnailStudio title={c.title} seriesId={null} mediaId={last.media_id ?? c.media_id}
+        onClose={() => { setBuilder(false); void designs.reload(); void lib.reload() }}
+        onAttach={async (id) => {
+          try { await api.setCovers(c.id, { expected_rev: last.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: id }) }
+          catch (e) {
+            if (!(e instanceof ApiError) || e.status !== 409) throw e
+            await refresh()
+            throw new Error('The draft changed. The latest draft was loaded; choose Use saved image to apply your thumbnail to it.')
+          }
+          await refresh()
+        }} />}
       {studio && (
         <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}>
           <Designer preset="youtube" onSaved={(d) => { made.current = d.media_id }} onClose={() => {
@@ -366,13 +380,22 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Content) => void }) {
   const media = useLoad(() => api.library())
+  const settings = useLoad(() => api.thumbnailSettings())
+  const [useDefault, setUseDefault] = useState(true)
+  const [conflict, setConflict] = useState('')
   const [f, setF] = useState({ kind: 'post', title: '', body: '', media_id: '' })
   const { busy, run } = useDo()
   return (
     <Sheet title="New content" eyebrow="Draft" onClose={onClose}>
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault()
-        const c = await run(() => api.createContent({ ...f, media_id: f.media_id ? Number(f.media_id) : null }), 'Draft saved')
+        const c = await run(async () => {
+          try { return await api.createContent({ ...f, media_id: f.media_id ? Number(f.media_id) : null, ...(f.kind === 'broadcast' && useDefault && settings.data?.upcoming_thumbnail_id && !settings.error ? { thumbnail_default_version: settings.data.version } : {}) }) }
+          catch (e) {
+            if (e instanceof ApiError && e.status === 409 && useDefault) { setUseDefault(false); await settings.reload(); setConflict('The workspace default changed. Review it and choose again before saving.') }
+            throw e
+          }
+        }, 'Draft saved')
         if (c) onSaved(c)
       }}>
         <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
@@ -381,7 +404,15 @@ function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Cont
         <Field label="Text"><textarea className="textarea" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required /></Field>
         <Field label={f.kind === 'broadcast' ? 'Recording to play live' : 'Library file (optional)'}><select className="select" value={f.media_id} required={f.kind === 'broadcast'} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
           <option value="">{f.kind === 'broadcast' ? 'Choose a recording…' : 'None'}</option>{(media.data ?? []).filter((m) => f.kind !== 'broadcast' || m.kind === 'recording').map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></Field>
-        <button className="btn primary block" disabled={busy}>Save draft</button>
+        {f.kind === 'broadcast' && <div className="thumb-panel stack-s">
+          <span className="eyebrow">Workspace upcoming cover</span>
+          {settings.error ? <p className="muted">Workspace default unavailable. You can save without it.</p> : !settings.data ? <p className="muted">Loading workspace default…</p> : settings.data.upcoming_thumbnail_id ? <>
+            <div className="thumb-now"><img src={`/api/library/${settings.data.upcoming_thumbnail_id}/file`} alt="Workspace default cover" /></div>
+            <label className="check"><input type="checkbox" checked={useDefault} onChange={e => { setUseDefault(e.target.checked); setConflict('') }} />Use this default (version {settings.data.version}) for this draft</label>
+          </> : <p className="muted">No workspace default is set (version {settings.data.version}).</p>}
+          {conflict && <Notice tone="warn">{conflict}</Notice>}
+        </div>}
+        <button className="btn primary block" disabled={busy || (f.kind === 'broadcast' && !settings.data && !settings.error)}>Save draft</button>
       </form>
     </Sheet>
   )
