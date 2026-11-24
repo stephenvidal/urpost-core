@@ -60,30 +60,30 @@ def test_concurrent_retries_serialize_and_create_only_one_design(live, jpeg):
 def test_competing_create_waits_for_uncommitted_same_key(live, live_app, jpeg, monkeypatch):
     from sqlalchemy import event
     from urpostcore.api import designs
-    first_in_validation, second_begins, release = Event(), Event(), Event()
+    first_in_write, second_begins, release = Event(), Event(), Event()
     begin_count = 0
-    validation_count = 0
-    original = designs._builder_jpeg
+    write_count = 0
+    original = designs._save_image
     def watch_begin(conn, cursor, statement, parameters, context, executemany):
         nonlocal begin_count
         if statement == "BEGIN IMMEDIATE":
             begin_count += 1
             if begin_count == 2:
                 second_begins.set()
-    def pause_first(file, cover):
-        nonlocal validation_count
-        validation_count += 1
-        if validation_count == 1:
-            first_in_validation.set()
+    def pause_first(*args, **kwargs):
+        nonlocal write_count
+        write_count += 1
+        if write_count == 1:
+            first_in_write.set()
             assert release.wait(10)
-        return original(file, cover)
+        return original(*args, **kwargs)
     event.listen(live_app.state.engine, "before_cursor_execute", watch_begin)
-    monkeypatch.setattr(designs, "_builder_jpeg", pause_first)
+    monkeypatch.setattr(designs, "_save_image", pause_first)
     key = str(uuid4())
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(builder, live, key, jpeg)
-            assert first_in_validation.wait(10)
+            assert first_in_write.wait(10)
             second = pool.submit(builder, live, key, jpeg)
             assert second_begins.wait(10)
             assert not second.done()
@@ -91,7 +91,7 @@ def test_competing_create_waits_for_uncommitted_same_key(live, live_app, jpeg, m
             responses = [first.result(timeout=30), second.result(timeout=30)]
         assert [r.status_code for r in responses] == [201, 201]
         assert responses[0].json()["id"] == responses[1].json()["id"]
-        assert validation_count == 2
+        assert write_count == 2
         assert len(live.get("/api/library").json()) == 2
     finally:
         release.set()

@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
+from io import BytesIO
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -100,18 +101,12 @@ def _builder_jpeg(file: UploadFile, cover: bool) -> None:
     if file.content_type != "image/jpeg" or not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9"):
         raise HTTPException(422, "Use a valid JPEG picture")
     try:
-        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                "stream=codec_name,width,height", "-of", "json", "-i", "pipe:0"],
-                               input=data, capture_output=True, timeout=10, check=True)
-        stream = json.loads(probe.stdout)["streams"][0]
-        w, h = stream["width"], stream["height"]
-        if stream["codec_name"] != "mjpeg" or not (0 < w <= 4096 and 0 < h <= 4096):
-            raise ValueError("Invalid JPEG dimensions")
-        if cover and (w, h) != (1280, 720):
-            raise ValueError("Cover must be 1280x720")
-        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-err_detect", "explode", "-i", "pipe:0",
-                        "-frames:v", "1", "-f", "null", "-"], input=data, capture_output=True, timeout=10, check=True)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError):
+        with Image.open(BytesIO(data), formats=["JPEG"]) as img:
+            w, h = img.size
+            if not (0 < w <= 4096 and 0 < h <= 4096) or (cover and (w, h) != (1280, 720)):
+                raise ValueError("Unexpected JPEG dimensions")
+            img.load()
+    except (OSError, ValueError, Image.DecompressionBombError):
         raise HTTPException(422, "Use a valid JPEG with the expected dimensions") from None
 
 
@@ -158,6 +153,10 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
             create_key = str(UUID(create_key))
         except (ValueError, AttributeError):
             raise HTTPException(422, "The create key must be a UUID") from None
+        # Decode in memory before acquiring SQLite's shared writer lock.
+        _builder_jpeg(file, cover=True)
+        if frame is not None:
+            _builder_jpeg(frame, cover=False)
         # SQLite's deferred SELECT is not a lock: acquire the writer lock BEFORE the lookup.
         db.execute(text("BEGIN IMMEDIATE"))
         existing = auth.scope.one(Design, Design.created_by == auth.user.id, Design.create_key == create_key)
@@ -170,9 +169,6 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
         bg = layout.get("bg")
         if frame is not None and (not isinstance(bg, dict) or bg.get("media_id") is not None):
             raise HTTPException(422, "A frame needs an empty background")
-        _builder_jpeg(file, cover=True)
-        if frame is not None:
-            _builder_jpeg(frame, cover=False)
         written = []
         try:
             d = auth.scope.add(Design(name=clean_name, width=1280, height=720, doc=layout,
