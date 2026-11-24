@@ -46,9 +46,9 @@ export function CoverPanel({ c }: { c: Content }) {
       await refresh(); setSlot(null)
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setSlot(null); setStudio(null)
+        setSlot(null)
         try { await Promise.all([refresh(), settings.reload()]); setError('This draft or workspace default changed. Review the refreshed version before choosing again; nothing was retried.') }
-        catch { setError('This draft changed, but refresh failed. Close and reopen it before choosing again.'); setStale(true) }
+        catch { setStudio(null); setError('This draft changed, but refresh failed. Close and reopen it before choosing again.'); setStale(true) }
       } else setError(e instanceof Error ? e.message : String(e))
       throw e
     } finally { setBusy(false) }

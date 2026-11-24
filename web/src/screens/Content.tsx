@@ -353,7 +353,15 @@ function LegacyThumbnailPanel({ c }: { c: Content }) {
       <span className="faint">Shown on YouTube before play. A new thumbnail makes a new revision that needs approval.</span>
       {builder && <ThumbnailStudio title={c.title} seriesId={null} mediaId={last.media_id ?? c.media_id}
         onClose={() => { setBuilder(false); void designs.reload(); void lib.reload() }}
-        onAttach={async (id) => { await api.setCovers(c.id, { expected_rev: last.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: id }); await refresh() }} />}
+        onAttach={async (id) => {
+          try { await api.setCovers(c.id, { expected_rev: last.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: id }) }
+          catch (e) {
+            if (!(e instanceof ApiError) || e.status !== 409) throw e
+            await refresh()
+            throw new Error('The draft changed. The latest draft was loaded; choose Use saved image to apply your thumbnail to it.')
+          }
+          await refresh()
+        }} />}
       {studio && (
         <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}>
           <Designer preset="youtube" onSaved={(d) => { made.current = d.media_id }} onClose={() => {

@@ -60,6 +60,7 @@ export default function ThumbnailBuilder({ title, seriesName, mediaId, onClose, 
   const images = useMemo<Images>(() => source ? new Map([[source.kind === 'frame' ? -1 : source.id, source.image]]) : new Map(), [source])
   useEffect(() => { let active = true; if (layout.doc && canvas.current) { void loadFonts(layout.doc).then(() => { if (active && canvas.current) render(canvas.current.getContext('2d')!, layout.doc!, images) }) } return () => { active = false } }, [layout.doc, images, designer])
   const selectFrame = async (frame: CapturedFrame) => {
+    if (frame.suggested && source) return // Browsing tabs must not replace a deliberate choice.
     const request = ++sourceVersion.current, url = URL.createObjectURL(frame.blob)
     try { const image = await imageFrom(url); if (request !== sourceVersion.current) { URL.revokeObjectURL(url); return }; if (lastUrl.current) URL.revokeObjectURL(lastUrl.current); lastUrl.current = url; setSource({ kind: 'frame', frame, image, url }); setMessage('') }
     catch { URL.revokeObjectURL(url); if (request === sourceVersion.current) setMessage('Could not read that frame.') }

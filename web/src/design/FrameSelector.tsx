@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export type CapturedFrame = { blob: Blob; at: number }
+export type CapturedFrame = { blob: Blob; at: number; suggested?: boolean }
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 async function seek(video: HTMLVideoElement, at: number): Promise<void> {
@@ -68,7 +68,7 @@ export default function FrameSelector({ id, onFrame, onPending }: { id: number; 
         await sample(Math.max(0, Math.min(v.duration - .05, v.duration * fraction)), gen, true, frame => {
           if (suggested) return
           suggested = true
-          setAt(frame.at); setSelected(frame.at); onFrameRef.current(frame)
+          setAt(frame.at); setSelected(frame.at); onFrameRef.current({ ...frame, suggested: true })
         })
       }
       if (generation.current === gen) setStatus(suggested ? 'Preview uses the suggested frame. Choose another moment below.' : 'No usable frame was found automatically. Choose a different moment, recording, or library image.')
