@@ -107,3 +107,56 @@ def test_partial_calendar_can_keep_successful_youtube_destination(replay):
     db.get(CalendarEntry, ids[CalendarEntry]).status = 'partial'
     db.commit()
     assert eligible_replay(db, expected.org_id, expected.destination_id) == expected
+
+
+def test_real_completed_receipt_makes_approved_cover_eligible(live, short_video):
+    """Use the actual FFmpeg worker and receipt writer with a local-only provider."""
+    from conftest import add_recording, broadcast_done
+    from urpostcore.broadcast.providers import TestProvider
+
+    class LocalYouTube(TestProvider):
+        key = "youtube"
+
+        def prime(self, ch, secrets, ctx):
+            return {"external_id": "VideoAbc123", "watch_url": None, "secret": {}}
+
+    clock = live.app.state.broadcaster
+    clock.providers["youtube"] = LocalYouTube()
+    recording = add_recording(live, short_video)
+    factory = live.app.state.session_factory
+    with factory() as db:
+        org_id = db.scalar(select(Organization.id))
+        ch = Channel(org_id=org_id, provider="youtube", name="Synthetic YouTube", status="connected")
+        art = MediaItem(org_id=org_id, kind="image", title="Replay", filename="replay.jpg", content_type="image/jpeg",
+                        size=1, sha256="synthetic")
+        db.add_all([ch, art]); db.flush()
+        channel_id, art_id = ch.id, art.id
+        db.commit()
+    item = live.post("/api/content", json={"kind": "broadcast", "title": "Synthetic study", "body": "Fixture", "media_id": recording})
+    assert item.status_code == 201, item.text
+    content_id = item.json()["id"]
+    # The explicit opt-in API is not wired yet; seed the intent only on this fixture before approval.
+    with factory() as db:
+        rev = db.scalar(select(Revision).where(Revision.content_id == content_id))
+        rev.replay_thumbnail_id, rev.replay_thumbnail_intent = art_id, 'apply_after_end'
+        db.commit()
+    assert live.post(f"/api/content/{content_id}/revisions/1/approve").status_code == 200
+    at = datetime.now(timezone.utc) + timedelta(hours=2)
+    response = live.post("/api/calendar", json={"content_id": content_id, "rev": 1, "scheduled_at": at.isoformat(),
+                                               "destinations": [channel_id], "privacy": "unlisted"})
+    assert response.status_code == 201, response.text
+    entry_id = response.json()["id"]
+    bid = live.get(f"/api/broadcasts/{entry_id}").json()["id"]
+    assert clock.prime(bid)
+    clock.wait(bid)
+    with factory() as db:
+        dest = db.scalar(select(BroadcastDestination).where(BroadcastDestination.broadcast_id == bid))
+        assert dest.status == "primed"
+        assert eligible_replay(db, org_id, dest.id) is None
+    assert clock.start(bid)
+    done = broadcast_done(live, entry_id)
+    assert done["status"] == "completed" and done["reason"] == "finished"
+    with factory() as db:
+        dest = db.scalar(select(BroadcastDestination).where(BroadcastDestination.broadcast_id == bid))
+        candidate = eligible_replay(db, org_id, dest.id)
+        assert candidate and candidate.media_id == art_id and candidate.video_id == 'VideoAbc123'
