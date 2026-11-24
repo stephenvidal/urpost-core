@@ -21,7 +21,8 @@ export function makeCoreDoc(ctx: CanvasRenderingContext2D, copy: BuilderCopy, st
   const common = { x, w: width, align: 'left' as const }
   const title = fit(ctx, textLayer(d, { ...common, name: 'core-title', text: copy.title.trim(), font: style.titleFont, size: 104, weight: style.titleWeight, color: style.titleColor, shadow: true, line: 1.03 }), 300, 104, 22)
   const series = copy.series.trim() ? fit(ctx, textLayer(d, { ...common, name: 'core-series', text: copy.series.trim(), font: 'instrument', weight: 700, color: '#e2b45c', line: 1.15 }), 62, 29, 16) : null
-  const footer = [copy.subtitle.trim(), copy.part.trim()].filter(Boolean).join('  ·  ')
+  const part = copy.part.trim()
+  const footer = [copy.subtitle.trim(), /^\d+[a-z]?$/i.test(part) ? `Part ${part}` : part].filter(Boolean).join('  ·  ')
   const subtitle = footer ? fit(ctx, textLayer(d, { ...common, name: 'core-subtitle', text: footer, font: 'instrument', weight: 600, color: '#f6ecd6', line: 1.15 }), 84, 32, 16) : null
   const titleH = textHeight(wrap(ctx, title).length, title)
   const seriesH = series ? textHeight(wrap(ctx, series).length, series) + 22 : 0

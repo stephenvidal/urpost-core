@@ -22,10 +22,10 @@ async function capture(video: HTMLVideoElement): Promise<Blob | null> {
   let light = 0
   for (let i = 0; i < data.length; i += 4) light += (data[i] + data[i + 1] + data[i + 2]) / 3
   if (light / (data.length / 4) < 18) return null
-  const c = document.createElement('canvas'); c.width = 1280; c.height = 720
-  const scale = Math.max(c.width / video.videoWidth, c.height / video.videoHeight)
-  const w = video.videoWidth * scale, h = video.videoHeight * scale
-  c.getContext('2d')!.drawImage(video, (1280 - w) / 2, (720 - h) / 2, w, h)
+  // Keep the whole frame so crop controls can reveal edges of non-16:9 footage.
+  const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight))
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(video.videoWidth * scale)); c.height = Math.max(1, Math.round(video.videoHeight * scale))
+  c.getContext('2d')!.drawImage(video, 0, 0, c.width, c.height)
   return await new Promise(resolve => c.toBlob(resolve, 'image/jpeg', .85))
 }
 
@@ -39,7 +39,7 @@ export default function FrameSelector({ id, onFrame, onPending }: { id: number; 
   const [selected, setSelected] = useState<number | null>(null)
   const urls = useRef<string[]>([])
   useEffect(() => () => { generation.current++; urls.current.forEach(URL.revokeObjectURL) }, [])
-  const sample = (requested: number, generationId: number, automatic: boolean) => {
+  const sample = (requested: number, generationId: number, automatic: boolean, firstSuitable?: (frame: CapturedFrame) => void) => {
     serial.current = serial.current.catch(() => {}).then(async () => {
       const v = video.current
       if (!v || generation.current !== generationId) return
@@ -51,6 +51,7 @@ export default function FrameSelector({ id, onFrame, onPending }: { id: number; 
       if (automatic) {
         const url = URL.createObjectURL(blob); urls.current.push(url)
         setSamples(old => [...old, { at: requested, url, blob }])
+        firstSuitable?.({ at: requested, blob })
       } else { setSelected(requested); setStatus(`Frame selected at ${time(requested)}.`); onFrameRef.current({ blob, at: requested }) }
     }).catch((e: unknown) => { if (generation.current === generationId) { if (!automatic) onPending(false); setStatus(e instanceof Error ? e.message : 'Could not read this recording.') } })
     return serial.current
@@ -60,12 +61,17 @@ export default function FrameSelector({ id, onFrame, onPending }: { id: number; 
     if (!Number.isFinite(v.duration) || !v.duration || !v.videoWidth || !v.videoHeight) { setStatus('This recording is not supported. Choose another recording or a library image.'); return }
     setDuration(v.duration); setStatus('Choose a suggested frame or seek to another moment.')
     const gen = ++generation.current
+    let suggested = false
     void (async () => {
       for (const fraction of [.15, .35, .55, .75]) {
         if (generation.current !== gen) return
-        await sample(Math.min(v.duration - .05, Math.max(0, v.duration * fraction)), gen, true)
+        await sample(Math.max(0, Math.min(v.duration - .05, v.duration * fraction)), gen, true, frame => {
+          if (suggested) return
+          suggested = true
+          setAt(frame.at); setSelected(frame.at); onFrameRef.current(frame)
+        })
       }
-      if (generation.current === gen) setStatus('Choose a suggested frame or seek to another moment. Dark frames are omitted.')
+      if (generation.current === gen) setStatus(suggested ? 'Preview uses the suggested frame. Choose another moment below.' : 'No usable frame was found automatically. Choose a different moment, recording, or library image.')
     })()
   }
   const change = (n: number) => { onPending(true); setAt(n); const gen = ++generation.current; setStatus('Finding frame…'); void sample(n, gen, false) }
