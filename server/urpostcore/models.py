@@ -457,6 +457,7 @@ class Design(Base):
     media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the image the last save rendered
     version: Mapped[int] = mapped_column(Integer, default=1)  # bumped by each save, so two editors can't overwrite each other
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    create_key: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
