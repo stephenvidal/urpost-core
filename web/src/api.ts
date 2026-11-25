@@ -49,6 +49,7 @@ export type Slot = {
   speaker?: string | null
   description?: string | null
 }
+export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
 export type Series = {
   id: number
@@ -63,13 +64,29 @@ export type Series = {
   default_title: string | null
   default_speaker: string | null
   default_description: string | null
+  recording_cadence: Cadence
   tagged: number[]
   slots: Slot[]
 }
 export type SeriesBody = {
   name: string; weekday: number; time: string; destinations: number[]; privacy: string
-  kind?: ScheduleKind; one_date?: string | null; default_title?: string | null; default_speaker?: string | null; default_description?: string | null
+  kind?: ScheduleKind; one_date?: string | null; default_title?: string | null; default_speaker?: string | null; default_description?: string | null; recording_cadence?: Cadence
 }
+export type SbSlot = { id: number; series_id: number; series: string; status: string; scheduled_at: string }
+export type SbFeed = {
+  id: number; status: 'receiving' | 'finishing' | 'done' | 'failed'; started_at: string; ended_at: string | null; bytes: number
+  series: string | null; matched: SbSlot | null; goes_to: { where: 'slot' | 'library' | 'ask'; why: string; slot: SbSlot | null }
+  chosen: boolean; media_id: number | null; content_id: number | null; note: string | null; duration_s: number | null
+}
+export type Streambox = {
+  enabled: boolean; address: string | null; can_manage: boolean; receiving: number[]
+  keys: { id: number; label: string; slot_id: number | null; created_at: string; last_used_at: string | null }[]
+  feeds: SbFeed[]
+  next: { series: string; recorded: SbSlot | null; where: 'slot' | 'library' | 'ask'; why: string; slot: SbSlot | null } | null
+  missed: { slot: SbSlot; empty: SbSlot }[]
+  schedules: { id: number; name: string; kind: ScheduleKind; recording_cadence: Cadence }[]
+}
+export type SbNewKey = { id: number; secret: string; stream_key: string; address: string | null; url: string | null; label: string }
 export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
 export type Media = {
   id: number
@@ -279,6 +296,11 @@ export const api = {
   bin: () => call<BinItem[]>('GET', '/api/bin'),
   restoreFromBin: (kind: BinItem['kind'], id: number) => call('POST', `/api/bin/${kind}/${id}/restore`),
   removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
+  streambox: () => call<Streambox>('GET', '/api/streambox'),
+  newStreamboxKey: (label: string) => call<SbNewKey>('POST', '/api/streambox/keys', { label }),
+  revokeStreamboxKey: (id: number) => call('DELETE', `/api/streambox/keys/${id}`),
+  retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
+  useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),

@@ -12,6 +12,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { tab: 'channels', icon: 'channels', title: 'Channels', blurb: 'YouTube, Facebook and Instagram logins and the website player', perm: 'channels.manage' },
   ] },
   { title: 'Going live', items: [
+    { tab: 'streambox', icon: 'mic', title: 'Streambox', blurb: 'Record the church box straight into urPost, and where each recording airs' },
     { tab: 'alerts', icon: 'bell', title: 'Alerts', blurb: 'What urPost tells you, and where' },
   ] },
   { title: 'AI and storage', items: [

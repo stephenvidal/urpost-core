@@ -140,6 +140,23 @@ def describe(action: str, d: dict[str, Any], label: str, *, note: str = "", rece
     return None
 
 
+def describe_streambox(action: str, d: dict[str, Any]) -> Found | None:
+    title = d.get("title") or d.get("series") or "A recording"
+    if action == "streambox.ready":
+        return "update", f"Recording filed: {title}", "It is in the library and waiting for approval. It will air by its schedule once an admin approves it."
+    if action == "streambox.needs_decision":
+        return "problem", f"Where should it go? {title}", (d.get("why") or "It matches no schedule") + ". It is saved in the library; open Streambox to choose a date."
+    if action == "streambox.missed":
+        return "problem", f"No feed arrived: {d.get('series') or 'a schedule'}", \
+            "The streambox did not start recording. Check the box, then use an earlier recording for the empty week or skip it."
+    if action == "streambox.failed":
+        return "problem", "A streambox recording was not filed", d.get("why") or "Check Streambox."
+    if action == "streambox.codec":
+        return "problem", f"Check the video format: {title}", \
+            f"It arrived as {d.get('video') or '?'}/{d.get('audio') or '?'}, not H.264/AAC. Facebook live needs H.264, so re-encode it before it goes live."
+    return None
+
+
 def _entry_label(db: Session, entry: CalendarEntry | None) -> str:
     if entry is None:
         return "A calendar entry"
@@ -174,6 +191,9 @@ def derive(db: Session, ev: AuditEvent) -> tuple[Found, int | None] | None:
         return ("problem", f"Waiting on an add-on: {what}",
                 f"Work for {what} has waited {waited} minutes and nothing that makes them has checked in for a while. "
                 "If it runs on another computer, check that it is on and online. Nothing is lost; the work starts when it returns."), None
+    if ev.action.startswith("streambox."):
+        found = describe_streambox(ev.action, d)
+        return (found, None) if found else None
     if ev.action.startswith("series."):
         try:
             when = datetime.fromisoformat(d["when"]).astimezone(org_tz(db, ev.org_id))

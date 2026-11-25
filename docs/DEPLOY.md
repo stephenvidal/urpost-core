@@ -75,6 +75,20 @@ Add-ons › Included, and give AI drafts its AI key there. The first transcript 
 at low priority and gets no new work while a broadcast is near. Clips render with ffmpeg the same way (low priority, no
 new work near a broadcast); a one-minute vertical clip takes about a minute on one CPU (estimate, not yet measured there).
 
+## Streambox ingest (MediaMTX)
+Service `mediamtx` in `compose.yaml` receives the church box's RTMP push on port 1935 and records it without
+re-encoding into the `streambox-rec` volume; core (which mounts the same volume at `/recordings`) files each finished
+push in the library. One-time steps on the VPS:
+1. Add `URPOST_STREAMBOX_TOKEN=<a long random string>` to `private.env` (it is the shared secret MediaMTX shows core;
+   `openssl rand -hex 24`). Without it ingest stays off and every push is refused.
+2. Open TCP 1935 in the VPS firewall. It cannot go through the Cloudflare tunnel (no RTMP there), so the box pushes to the
+   VPS directly: `rtmp://<a DNS name that points at the VPS, not the proxied tunnel name>:1935/in`. Set
+   `URPOST_STREAMBOX_HOST` to that name (it is only shown in the app).
+3. In the app: Settings › Streambox › Make a new key (shown once), then turn on "Recorded by the streambox" per schedule.
+   The box's stream key is `k<id>?pass=<secret>`; if it cannot take a `?` key, test with the full address first.
+Rehearse with a test push from any computer before relying on it: `ffmpeg -re -f lavfi -i testsrc -f lavfi -i sine -c:v libx264 -c:a aac -t 60 -f flv "<full address>"`.
+Not run on the VPS yet.
+
 ## Things to know
 - Fresh data: core starts empty (`/api/setup` creates the organization). Nothing is copied from the hub.
 - Never connect the church's real YouTube or Facebook Page here until a clean rehearsal, and never let both the hub

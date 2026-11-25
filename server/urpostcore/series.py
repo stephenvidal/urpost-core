@@ -141,7 +141,11 @@ def fill(scope: Scope, bcaster, now: datetime) -> int:  # noqa: ANN001
             if not dest:
                 slot.note = "None of this series' channels can take a live broadcast. Fix its channels."
                 break
-            c, r = pool.pop(0)
+            # a streambox recording airs no sooner than its cadence says (`not_before`); the others keep their order
+            i = next((n for n, (c, _) in enumerate(pool) if c.not_before is None or as_utc(c.not_before) <= as_utc(slot.scheduled_at)), None)
+            if i is None:
+                continue
+            c, r = pool.pop(i)
             e = scope.add(CalendarEntry(content_id=c.id, revision_id=r.id, scheduled_at=slot.scheduled_at, destinations=dest,
                                         privacy=s.privacy, created_by=None))
             bcaster.sync_entry(scope, e).privacy = s.privacy

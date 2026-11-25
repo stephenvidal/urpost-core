@@ -26,6 +26,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "brand.write": {"owner", "admin", "producer"},
     "brand.approve": {"owner", "admin"},
     "alerts.manage": {"owner", "admin"},
+    "streambox.manage": {"owner", "admin"},
     # The monitor role (a troubleshooting account, e.g. Claude's) reads jobs, add-on logins (never keys) and the activity
     # log. It holds no write permission at all, and an admin can switch the account off in People.
     "jobs.read": {"owner", "admin", "producer", "monitor"},
