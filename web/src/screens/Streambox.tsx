@@ -123,6 +123,7 @@ export function StreamboxScreen() {
 
       {manage && (
         <Section title="Box address and key">
+          <HostField current={d.host} fromEnv={d.host_from_env} address={d.address} onSaved={sb.reload} />
           <p className="muted">Give the box this address and a key. A key is shown once, so copy it into the box right away. If the box can't take a key after the address, use the full address.</p>
           {d.keys.length > 0 && <div className="list">
             {d.keys.map((k) => (
@@ -194,5 +195,19 @@ function EarlierPicker({ slot, onDone }: { slot: SbSlot; onDone: () => Promise<v
         </Sheet>
       )}
     </>
+  )
+}
+
+/** The name the box pushes to. Saved here, so nothing has to be put in a settings file to try it. */
+function HostField({ current, fromEnv, address, onSaved }: { current: string | null; fromEnv: boolean; address: string | null; onSaved: () => Promise<void> }) {
+  const [v, setV] = useState(current ?? '')
+  const { busy, run } = useDo()
+  return (
+    <form className="stack-s" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api.setStreamboxHost(v); await onSaved() }, 'Saved') }}>
+      <Field label="Server name (points straight at the VPS, not the tunnel name)">
+        <input className="input" value={v} onChange={(e) => setV(e.target.value)} placeholder={fromEnv ? 'Set on the server; type here to override' : 'ingest.example.org'} />
+      </Field>
+      <div className="cluster"><button className="btn sm" disabled={busy}>Save name</button><span className="faint">{address ? `Address: ${address}` : 'No address yet'}</span></div>
+    </form>
   )
 }

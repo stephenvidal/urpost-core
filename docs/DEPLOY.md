@@ -79,11 +79,11 @@ new work near a broadcast); a one-minute vertical clip takes about a minute on o
 Service `mediamtx` in `compose.yaml` receives the church box's RTMP push on port 1935 and records it without
 re-encoding into the `streambox-rec` volume; core (which mounts the same volume at `/recordings`) files each finished
 push in the library. One-time steps on the VPS:
-1. Add `URPOST_STREAMBOX_TOKEN=<a long random string>` to `private.env` (it is the shared secret MediaMTX shows core;
-   `openssl rand -hex 24`). Without it ingest stays off and every push is refused.
+1. Nothing is required in `private.env`. (Optional hardening: `URPOST_STREAMBOX_TOKEN=<random>` makes MediaMTX show core
+   a shared secret; without it core refuses any gate request that came through a proxy.)
 2. Open TCP 1935 in the VPS firewall. It cannot go through the Cloudflare tunnel (no RTMP there), so the box pushes to the
-   VPS directly: `rtmp://<a DNS name that points at the VPS, not the proxied tunnel name>:1935/in`. Set
-   `URPOST_STREAMBOX_HOST` to that name (it is only shown in the app).
+   VPS directly, using a DNS name that points at the VPS and is not the proxied tunnel name. Enter that name in the app
+   (Settings › Streambox › Server name); `URPOST_STREAMBOX_HOST` is only a fallback.
 3. In the app: Settings › Streambox › Make a new key (shown once), then turn on "Recorded by the streambox" per schedule.
    The box's stream key is `k<id>?pass=<secret>`; if it cannot take a `?` key, test with the full address first.
 Rehearse with a test push from any computer before relying on it: `ffmpeg -re -f lavfi -i testsrc -f lavfi -i sine -c:v libx264 -c:a aac -t 60 -f flv "<full address>"`.

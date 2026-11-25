@@ -34,7 +34,7 @@ services:
       URPOST_WEB_DIR: /app/web/dist
       URPOST_DISK_RESERVE_MB: "4096"
       URPOST_ADDON_KEYS_DIR: /addon-keys
-      # Streambox ingest: core files what MediaMTX recorded. Off until URPOST_STREAMBOX_TOKEN is set in private.env.
+      # Streambox ingest: core files what MediaMTX recorded. URPOST_STREAMBOX_TOKEN is optional hardening (private.env).
       URPOST_STREAMBOX_DIR: /recordings
       URPOST_STREAMBOX_API: http://mediamtx:9997
       URPOST_STREAMBOX_TOKEN: ${URPOST_STREAMBOX_TOKEN:-}
@@ -65,7 +65,7 @@ services:
     ports:
       - "1935:1935"
     environment:
-      MTX_AUTHHTTPADDRESS: http://core:8200/api/streambox/mtx/auth?t=${URPOST_STREAMBOX_TOKEN:-unset}
+      MTX_AUTHHTTPADDRESS: http://core:8200/api/streambox/mtx/auth?t=${URPOST_STREAMBOX_TOKEN:-}
     volumes:
       - ./deploy/mediamtx/mediamtx.yml:/mediamtx.yml:ro
       - streambox-rec:/recordings

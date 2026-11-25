@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import streambox as sb
 from ..deps import Auth, current, get_db, require
-from ..models import ContentItem, Revision, Series, Slot, StreamboxFeed, StreamboxKey, as_utc, now
+from ..models import ServerState, ContentItem, Revision, Series, Slot, StreamboxFeed, StreamboxKey, as_utc, now
 from ..series import fill_text, org_tz
 
 router = APIRouter(prefix="/api/streambox", tags=["streambox"])
@@ -19,26 +20,38 @@ router = APIRouter(prefix="/api/streambox", tags=["streambox"])
 RECENT = 12
 
 
-def _mtx_ok(settings, token: str | None) -> bool:  # noqa: ANN001
+def _mtx_ok(request: Request, token: str | None) -> bool:
+    """MediaMTX calls core straight over the compose network. With URPOST_STREAMBOX_TOKEN set (optional hardening) it
+    must present it; without one, anything that came through a proxy (the tunnel or `front` adds these headers) is
+    refused. Either way a push still needs a live key's secret, so nothing has to be put in a file to use this."""
     import hmac
 
-    return bool(settings.streambox_token and token and hmac.compare_digest(settings.streambox_token, token))
+    want = request.app.state.settings.streambox_token
+    if want:
+        return bool(token and hmac.compare_digest(want, token))
+    return not any(h in request.headers for h in ("x-forwarded-for", "cf-connecting-ip", "x-real-ip", "forwarded"))
 
 
 @router.post("/mtx/auth", include_in_schema=False)
 def mtx_auth(body: dict, request: Request, t: str | None = None, db: Session = Depends(get_db)):
     """MediaMTX asks this before it lets a push start. Reads and playback are never allowed; only a live key may publish."""
-    settings = request.app.state.settings
-    if not _mtx_ok(settings, t):
+    if not request.app.state.streambox.enabled or not _mtx_ok(request, t):
         raise HTTPException(401, "No")
     if body.get("action") != "publish" or sb.check_push(db, body.get("path") or "", sb.password_of(body)) is None:
         raise HTTPException(401, "No")
     return {}
 
 
-def address(request: Request) -> str | None:
+def _host_row(db: Session, org_id: int) -> ServerState | None:
+    return db.get(ServerState, f"streambox_host:{org_id}")
+
+
+def address(request: Request, db: Session, org_id: int) -> str | None:
+    """The RTMP address the box is given. A name saved in the app wins over URPOST_STREAMBOX_HOST."""
     settings = request.app.state.settings
-    host = settings.streambox_host or (urlparse(settings.public_url).hostname if settings.public_url else None)
+    row = _host_row(db, org_id)
+    host = (row.value or {}).get("host") if row else None
+    host = host or settings.streambox_host or (urlparse(settings.public_url).hostname if settings.public_url else None)
     return f"rtmp://{host}:1935/in" if host else None
 
 
@@ -93,7 +106,9 @@ def status(request: Request, auth: Auth = Depends(current)):
     nxt = sb.next_destination(auth.scope, datetime.now(timezone.utc), settings.streambox_match_h)
     return {
         "enabled": request.app.state.streambox.enabled,
-        "address": address(request),
+        "address": address(request, auth.scope.db, auth.org_id),
+        "host": (_host_row(auth.scope.db, auth.org_id).value or {}).get("host") if _host_row(auth.scope.db, auth.org_id) else None,
+        "host_from_env": bool(settings.streambox_host),
         "keys": [_key_row(k) for k in auth.scope.all(StreamboxKey, StreamboxKey.revoked_at.is_(None), order_by=StreamboxKey.id)],
         "feeds": [_feed_row(auth, f, tz) for f in feeds[:RECENT]],
         "receiving": [f.id for f in feeds if f.status == "receiving"],
@@ -118,7 +133,7 @@ def new_key(body: KeyIn, request: Request, auth: Auth = Depends(require("streamb
         raise HTTPException(422, "No such date")
     k, secret = sb.make_key(auth.scope, body.label or ("Standing key" if body.slot_id is None else "One date"), body.slot_id)
     auth.scope.audit("streambox.key", str(k.id), slot_id=body.slot_id)
-    addr = address(request)
+    addr = address(request, auth.scope.db, auth.org_id)
     return {**_key_row(k), "secret": secret, "stream_key": sb.stream_key_text(k.id, secret), "address": addr,
             "url": f"{addr}/{sb.stream_key_text(k.id, secret)}" if addr else None}  # shown this once
 
@@ -181,3 +196,26 @@ def use_earlier(slot_id: int, body: EarlierIn, request: Request, auth: Auth = De
                             data={"speaker": s.default_speaker} if s.default_speaker else {}, author_id=auth.user.id))
     auth.scope.audit("streambox.earlier", str(c.id), slot_id=x.id, from_content=old.id)
     return {"content_id": c.id}
+
+
+class HostIn(BaseModel):
+    host: str = ""  # a DNS name that points straight at the VPS (not the tunnel's name); empty goes back to the env value
+
+
+@router.put("/host")
+def set_host(body: HostIn, request: Request, auth: Auth = Depends(require("streambox.manage"))):
+    host = body.host.strip().lower()
+    if host and not re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", host):
+        raise HTTPException(422, "Enter just the name, like ingest.example.org")
+    db = auth.scope.db
+    row = _host_row(db, auth.org_id)
+    if host:
+        if row is None:
+            db.add(ServerState(key=f"streambox_host:{auth.org_id}", value={"host": host}))
+        else:
+            row.value = {"host": host}
+    elif row is not None:
+        db.delete(row)
+    auth.scope.audit("streambox.host", "", host=host or None)
+    db.flush()
+    return {"address": address(request, db, auth.org_id), "host": host or None}

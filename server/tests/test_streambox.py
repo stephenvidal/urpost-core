@@ -100,6 +100,22 @@ def test_only_a_live_key_may_publish(box):
     assert gate(box, path, k["secret"]).status_code == 401
 
 
+def test_the_gate_needs_no_token_but_refuses_anything_that_came_through_a_proxy(tmp_path):
+    settings = Settings(_env_file=None, data_dir=tmp_path / "d", publisher=False, streambox_dir=tmp_path / "rec")
+    c = setup_org(TestClient(create_app(settings, engine=make_engine(settings))))
+    k = standing_key(c)
+    body = {"action": "publish", "path": f"in/k{k['id']}", "password": k["secret"]}
+    assert c.post("/api/streambox/mtx/auth", json=body).status_code == 200
+    assert c.post("/api/streambox/mtx/auth", json=body, headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 401
+
+
+def test_the_address_can_be_set_in_the_app(box):
+    assert box.put("/api/streambox/host", json={"host": "ingest.example.org"}).json()["address"] == "rtmp://ingest.example.org:1935/in"
+    assert box.get("/api/streambox").json()["host"] == "ingest.example.org"
+    assert box.put("/api/streambox/host", json={"host": "bad host!"}).status_code == 422
+    assert box.put("/api/streambox/host", json={"host": ""}).json()["host"] is None
+
+
 def test_the_secret_is_shown_once_and_only_its_hash_is_kept(box):
     k = standing_key(box)
     assert k["secret"] in k["stream_key"]

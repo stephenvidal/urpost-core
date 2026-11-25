@@ -79,7 +79,7 @@ export type SbFeed = {
   chosen: boolean; media_id: number | null; content_id: number | null; note: string | null; duration_s: number | null
 }
 export type Streambox = {
-  enabled: boolean; address: string | null; can_manage: boolean; receiving: number[]
+  enabled: boolean; address: string | null; host: string | null; host_from_env: boolean; can_manage: boolean; receiving: number[]
   keys: { id: number; label: string; slot_id: number | null; created_at: string; last_used_at: string | null }[]
   feeds: SbFeed[]
   next: { series: string; recorded: SbSlot | null; where: 'slot' | 'library' | 'ask'; why: string; slot: SbSlot | null } | null
@@ -298,6 +298,7 @@ export const api = {
   removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
   streambox: () => call<Streambox>('GET', '/api/streambox'),
   newStreamboxKey: (label: string) => call<SbNewKey>('POST', '/api/streambox/keys', { label }),
+  setStreamboxHost: (host: string) => call<{ address: string | null; host: string | null }>('PUT', '/api/streambox/host', { host }),
   revokeStreamboxKey: (id: number) => call('DELETE', `/api/streambox/keys/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),

@@ -309,7 +309,7 @@ class StreamboxWatcher:
 
     @property
     def enabled(self) -> bool:
-        return bool(self.settings.streambox_dir and self.settings.streambox_token)
+        return bool(self.settings.streambox_dir)
 
     def tick(self, at: datetime | None = None) -> None:
         at = at or datetime.now(timezone.utc)
@@ -379,7 +379,7 @@ class StreamboxWatcher:
 
     def run_forever(self) -> None:
         if not self.enabled:
-            log.info("streambox ingest is off (set URPOST_STREAMBOX_DIR and URPOST_STREAMBOX_TOKEN)")
+            log.info("streambox ingest is off (set URPOST_STREAMBOX_DIR)")
             return
         while not self._stop.wait(self.settings.streambox_tick_s):
             try:
