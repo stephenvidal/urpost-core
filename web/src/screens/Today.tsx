@@ -1,4 +1,6 @@
-import { can } from '../api'
+import { useState } from 'react'
+import { can, type Content, type Entry } from '../api'
+import { ReviewSheet } from './Review'
 import { useStore } from '../store'
 import { ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useNow, type IconName, type Tone } from '../ui'
 
@@ -6,6 +8,7 @@ type Need = { key: string; tone: Tone; icon: IconName; label: string; title: str
 
 export function TodayScreen() {
   const { me, content, entries, channels, ready, go } = useStore()
+  const [reviewing, setReviewing] = useState<number | null>(null)
   const now = useNow()
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
@@ -17,21 +20,22 @@ export function TodayScreen() {
   const first = (me.name || me.email).split(/[\s@]/)[0]
 
   const upcoming = entries.filter((e) => e.status === 'scheduled').sort((a, b) => +new Date(a.scheduled_at) - +new Date(b.scheduled_at))
-  const next = upcoming[0]
+  const next = upcoming.find((e) => e.live) ?? upcoming[0]
+  const week = upcoming.filter((e) => +new Date(e.scheduled_at) - now < 7 * 86_400_000)
   const cd = next ? countdown(+new Date(next.scheduled_at), now) : null
 
   const needs: Need[] = []
   if (can(me, 'content.approve')) {
     for (const c of content.filter((x) => !x.archived_at)) {
       const last = c.revisions[c.revisions.length - 1]
-      if (!last.approved) needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: c.latest_approved_rev ? 'Edited, approve again' : 'Approve', title: c.title || `Content ${c.id}`, detail: last.body.slice(0, 90), onClick: () => go('content', { content: c.id }) })
+      if (!last.approved) needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: c.latest_approved_rev ? 'Edited, approve again' : 'Approve', title: c.title || `Content ${c.id}`, detail: last.body.slice(0, 90), onClick: () => setReviewing(c.id) })
     }
   }
   for (const e of entries) {
     const unknown = e.deliveries.filter((d) => d.status === 'unknown')
-    if (unknown.length) needs.push({ key: `u${e.id}`, tone: 'bad', icon: 'alert', label: 'Check the channel', title: title(e.content_id), detail: `Unsure if it posted to ${unknown.map((d) => channelName(d.channel_id)).join(', ')}.`, onClick: () => go('calendar', { entry: e.id }) })
-    else if (e.status === 'held') needs.push({ key: `h${e.id}`, tone: 'warn', icon: 'clock', label: 'Held, pick a new time', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('calendar', { entry: e.id }) })
-    else if (e.status === 'failed' || e.status === 'partial') needs.push({ key: `f${e.id}`, tone: 'bad', icon: 'alert', label: e.status === 'partial' ? 'Partly sent' : 'Did not send', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('calendar', { entry: e.id }) })
+    if (unknown.length) needs.push({ key: `u${e.id}`, tone: 'bad', icon: 'alert', label: 'Check the channel', title: title(e.content_id), detail: `Unsure if it posted to ${unknown.map((d) => channelName(d.channel_id)).join(', ')}.`, onClick: () => go('services', { entry: e.id }) })
+    else if (e.status === 'held') needs.push({ key: `h${e.id}`, tone: 'warn', icon: 'clock', label: 'Held, pick a new time', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('services', { entry: e.id }) })
+    else if (e.status === 'failed' || e.status === 'partial') needs.push({ key: `f${e.id}`, tone: 'bad', icon: 'alert', label: e.status === 'partial' ? 'Partly sent' : 'Did not send', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('services', { entry: e.id }) })
   }
   if (can(me, 'channels.manage')) {
     for (const ch of channels) if (ch.status === 'error') needs.push({ key: `c${ch.id}`, tone: 'bad', icon: 'channels', label: 'Login needs attention', title: ch.name, detail: ch.last_error ?? '', onClick: () => go('channels') })
@@ -68,8 +72,24 @@ export function TodayScreen() {
           <p className="eyebrow">Next up</p>
           <h2>Nothing is scheduled</h2>
           <p className="when">Approved content you schedule will count down here.</p>
-          {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('calendar', { schedule: true })}><Icon name="plus" size={18} />Schedule something</button></div>}
+          {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('services', { schedule: true })}><Icon name="plus" size={18} />Schedule something</button></div>}
         </section>
+      )}
+
+      {ready && next && <Readiness entry={next} content={content.find((c) => c.id === next.content_id)} channelCount={next.destinations.length} />}
+
+      {ready && week.length > 0 && (
+        <Section title="This week" count={week.length}>
+          <div className="list">
+            {week.map((e) => (
+              <button className="row" key={e.id} onClick={() => go('services', { entry: e.id })}>
+                <span className="time">{dateShort(e.scheduled_at, tz)}<br />{timeOf(e.scheduled_at, tz)}</span>
+                <span className="row-main"><span className="row-title">{title(e.content_id)}</span><span className="faint ctags">{e.destinations.map((id) => tag(id, 18))}</span></span>
+                {e.live ? <Pill tone="gold">Live</Pill> : <Pill>Post</Pill>}
+              </button>
+            ))}
+          </div>
+        </Section>
       )}
 
       <Section title="Needs you" count={needs.length || undefined}>
@@ -110,6 +130,30 @@ export function TodayScreen() {
           )}
         </Section>
       )}
+      {reviewing !== null && <ReviewSheet startId={reviewing} onClose={() => setReviewing(null)} />}
     </>
+  )
+}
+
+/** Is the next service ready to air? Each line is true or false from what the server holds; missing ones are listed, not hidden. */
+function Readiness({ entry, content, channelCount }: { entry: Entry; content?: Content; channelCount: number }) {
+  const { go } = useStore()
+  const rev = content?.revisions.find((r) => r.rev === entry.rev) ?? content?.revisions[content.revisions.length - 1]
+  const checks = [
+    { label: 'Video in the library', ok: !!(rev?.media_id ?? content?.media_id) },
+    { label: 'Title and description', ok: !!content?.title && !!rev?.body.trim() },
+    { label: 'Thumbnail chosen', ok: !!rev?.thumbnail_id },
+    { label: 'Channels picked', ok: channelCount > 0 },
+    { label: 'Approved by an Admin', ok: !!rev?.approved },
+  ]
+  const missing = checks.filter((c) => !c.ok)
+  return (
+    <Section title={missing.length ? `Ready to air: ${checks.length - missing.length} of ${checks.length}` : 'Ready to air'}>
+      <div className="list">
+        {checks.map((c) => (
+          <div className="row" key={c.label}><Glyph name={c.ok ? 'check' : 'alert'} tone={c.ok ? 'ok' : 'warn'} /><span className="row-main"><span className="row-title">{c.label}</span></span>{!c.ok && content && <button className="btn sm" onClick={() => go('content', { content: content.id })}>Fix</button>}</div>
+        ))}
+      </div>
+    </Section>
   )
 }

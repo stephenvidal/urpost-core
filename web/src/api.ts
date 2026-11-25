@@ -45,7 +45,11 @@ export type Slot = {
   entry_id: number | null
   note: string | null
   title: string | null
+  default_title?: string | null
+  speaker?: string | null
+  description?: string | null
 }
+export type ScheduleKind = 'service' | 'study' | 'special'
 export type Series = {
   id: number
   name: string
@@ -54,10 +58,19 @@ export type Series = {
   destinations: number[]
   privacy: 'public' | 'unlisted' | 'private'
   active: boolean
+  kind: ScheduleKind
+  one_date: string | null
+  default_title: string | null
+  default_speaker: string | null
+  default_description: string | null
   tagged: number[]
   slots: Slot[]
 }
-export type SeriesBody = { name: string; weekday: number; time: string; destinations: number[]; privacy: string }
+export type SeriesBody = {
+  name: string; weekday: number; time: string; destinations: number[]; privacy: string
+  kind?: ScheduleKind; one_date?: string | null; default_title?: string | null; default_speaker?: string | null; default_description?: string | null
+}
+export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
 export type Media = {
   id: number
   kind: string
@@ -263,6 +276,8 @@ export const api = {
   series: () => call<Series[]>('GET', '/api/series'),
   createSeries: (b: SeriesBody) => call<Series>('POST', '/api/series', b),
   changeSeries: (id: number, b: Partial<SeriesBody> & { active?: boolean }) => call<Series>('PATCH', `/api/series/${id}`, b),
+  bin: () => call<BinItem[]>('GET', '/api/bin'),
+  restoreFromBin: (kind: BinItem['kind'], id: number) => call('POST', `/api/bin/${kind}/${id}/restore`),
   removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),

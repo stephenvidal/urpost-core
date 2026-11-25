@@ -47,6 +47,10 @@ const PATHS = {
   alignc: 'M4 6h16M7 10h10M4 14h16M7 18h10',
   alignr: 'M4 6h16M10 10h10M4 14h16M10 18h10',
   brush: 'M4 20c3 0 5-2 5-4.5a2.5 2.5 0 0 0-5 0c0 1.5-1 2.5-2 2.5M8.5 13.5L19 3l2 2-10.5 10.5',
+  home: 'M3 11l9-8 9 8M5 9.5V20h14V9.5M10 20v-6h4v6',
+  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',
+  studio: 'M12 3l2.2 4.6 5 .7-3.6 3.5.9 5L12 14.4 7.5 16.8l.9-5L4.8 8.3l5-.7z',
+  bin: 'M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3M9 12l3 3 3-3M12 15V9',
   key: 'M14.5 9.5a4.5 4.5 0 1 0-1.3 3.2L21 20.5V17h-2.5v-2.5H16l-2.8-2.8M8.5 9.5h.01',
 } as const
 export type IconName = keyof typeof PATHS
@@ -234,22 +238,24 @@ export function Sheet({ title, eyebrow, onClose, children }: { title: string; ey
 }
 
 // ---- Toasts -----------------------------------------------------------------------------------------------
-type ToastFn = (message: string, tone?: 'bad') => void
+export type ToastAction = { label: string; run: () => void | Promise<unknown> }
+type ToastFn = (message: string, tone?: 'bad', action?: ToastAction) => void
 const ToastCtx = createContext<ToastFn>(() => {})
 export const useToast = () => useContext(ToastCtx)
 
 export function Toasts({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<{ id: number; message: string; tone?: 'bad' }[]>([])
-  const push = useCallback<ToastFn>((message, tone) => {
+  const [items, setItems] = useState<{ id: number; message: string; tone?: 'bad'; action?: ToastAction }[]>([])
+  const push = useCallback<ToastFn>((message, tone, action) => {
     const id = Date.now() + Math.random()
-    setItems((c) => [...c, { id, message, tone }])
-    window.setTimeout(() => setItems((c) => c.filter((t) => t.id !== id)), tone === 'bad' ? 6000 : 3200)
+    setItems((c) => [...c, { id, message, tone, action }])
+    window.setTimeout(() => setItems((c) => c.filter((t) => t.id !== id)), action ? 10_000 : tone === 'bad' ? 6000 : 3200)
   }, [])
   return (
     <ToastCtx.Provider value={push}>
       {children}
       <div className="toasts" aria-live="polite">
-        {items.map((t) => <div key={t.id} className={`toast ${t.tone ?? ''}`}><Icon name={t.tone === 'bad' ? 'alert' : 'check'} size={18} />{t.message}</div>)}
+        {items.map((t) => <div key={t.id} className={`toast ${t.tone ?? ''}`}><Icon name={t.tone === 'bad' ? 'alert' : 'check'} size={18} /><span className="toast-text">{t.message}</span>
+          {t.action && <button className="toast-act" onClick={() => { setItems((c) => c.filter((x) => x.id !== t.id)); void t.action!.run() }}>{t.action.label}</button>}</div>)}
       </div>
     </ToastCtx.Provider>
   )

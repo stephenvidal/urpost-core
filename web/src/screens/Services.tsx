@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { api, can, type Series, type Slot } from '../api'
+import { api, can, type ScheduleKind, type Series, type Slot } from '../api'
 import { useStore } from '../store'
-import { ChannelTag, Empty, Field, Icon, Notice, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad, type Tone } from '../ui'
+import { ChannelTag, Empty, Field, Icon, Notice, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const KIND: Record<ScheduleKind, string> = { service: 'Service', study: 'Study', special: 'Special' }
 const SLOT: Record<Slot['status'], { tone: Tone; label: string }> = {
   open: { tone: 'warn', label: 'Needs a recording' }, filled: { tone: 'ok', label: 'Scheduled' }, skipped: { tone: '', label: 'Skipped' }, missed: { tone: 'bad', label: 'Missed' },
 }
@@ -14,50 +15,65 @@ const clock = (hhmm: string) => {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
 
-/** The weekly services at the top of the calendar: what each one needs next. */
-export function ServicesCard({ onOpen }: { onOpen: () => void }) {
-  const { me } = useStore()
+/** Dates on a schedule that still wait for a recording, soonest first. Skipping one is undone by Reopen. */
+export function OpenSlots({ reloadKey = 0 }: { reloadKey?: number }) {
+  const { me, refresh } = useStore()
   const tz = me.org.timezone
   const list = useLoad(() => api.series())
-  const rows = (list.data ?? []).filter((s) => s.active)
+  const { busy, run } = useDo()
+  const toast = useToast()
+  const edit = can(me, 'schedule.edit')
+  const [seen, setSeen] = useState(reloadKey)
+  if (seen !== reloadKey) { setSeen(reloadKey); void list.reload() }
+  const rows = (list.data ?? []).filter((s) => s.active).flatMap((s) => s.slots.filter((x) => x.status === 'open').map((x) => ({ s, x })))
+    .sort((a, b) => +new Date(a.x.scheduled_at) - +new Date(b.x.scheduled_at)).slice(0, 6)
   if (!rows.length) return null
   return (
-    <div className="list">
-      {rows.map((s) => {
-        const next = s.slots.find((x) => x.status === 'open' || x.status === 'filled')
-        return (
-          <button className="row" key={s.id} onClick={onOpen}>
+    <section>
+      <div className="h-sec"><h2>Waiting for a recording</h2><span className="count num">{rows.length}</span></div>
+      <div className="list">
+        {rows.map(({ s, x }) => (
+          <div className="row" key={x.id}>
+            <span className="time">{timeOf(x.scheduled_at, tz)}</span>
             <span className="row-main">
-              <span className="row-title">{s.name}</span>
-              <span className="faint">{next ? `Next: ${dateShort(next.scheduled_at, tz)}, ${timeOf(next.scheduled_at, tz)}${next.title ? ` · ${next.title}` : ''}` : 'No coming weeks'}</span>
+              <span className="row-title">{x.default_title || s.name}</span>
+              <span className="faint">{dateShort(x.scheduled_at, tz)} · {KIND[s.kind]}{x.speaker ? ` · ${x.speaker}` : ''}</span>
             </span>
-            {next && <Pill tone={SLOT[next.status].tone}>{SLOT[next.status].label}</Pill>}
-          </button>
-        )
-      })}
-    </div>
+            <Pill tone="warn">Open</Pill>
+            {edit && <button className="btn sm" disabled={busy} onClick={() => void run(async () => {
+              await api.skipSlot(x.id); await refresh(); await list.reload()
+              toast('Date skipped', undefined, { label: 'Undo', run: async () => { await api.reopenSlot(x.id); await refresh(); await list.reload() } })
+            })}>Skip this date</button>}
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 
-export function ServicesSheet({ onClose }: { onClose: () => void }) {
+/** Schedules: every service, study or special that fills the calendar with prefilled slots. */
+export function SchedulesPanel() {
   const { me } = useStore()
   const list = useLoad(() => api.series())
   const [form, setForm] = useState<Series | 'new' | null>(null)
   const edit = can(me, 'schedule.edit')
   const reload = () => void list.reload()
   return (
-    <Sheet title="Weekly services" eyebrow="Calendar" onClose={onClose}>
-      <p className="muted">A weekly service makes each coming week for you. Tag an approved live broadcast for it, and the oldest tagged recording goes into the next empty week. Nothing goes live unless a person approved it.</p>
-      {!list.data ? <Skeleton rows={2} /> : form ? (
-        <SeriesForm series={form === 'new' ? null : form} onDone={() => { setForm(null); reload() }} />
-      ) : (
+    <>
+      <p className="muted">A schedule puts its coming dates on the calendar with the details already filled in. Open a date to change what is different that week. Nothing goes live unless an Admin approved it.</p>
+      {!list.data ? <Skeleton rows={2} /> : (
         <>
-          {list.data.length === 0 && <Empty icon="calendar" title="No weekly service yet">Add one, for example Saturday at 11:00 AM, and its coming weeks appear on the calendar.</Empty>}
+          {list.data.length === 0 && <Empty icon="calendar" title="No schedule yet">Add one, for example a service every Saturday at 11:00 AM, and its coming dates appear on the calendar.</Empty>}
           {list.data.map((s) => <SeriesBlock key={s.id} s={s} edit={edit} onEdit={() => setForm(s)} onChanged={reload} />)}
-          {edit && <button className="btn primary" onClick={() => setForm('new')}><Icon name="plus" size={18} />New weekly service</button>}
+          {edit && <div><button className="btn primary" onClick={() => setForm('new')}><Icon name="plus" size={18} />New schedule</button></div>}
         </>
       )}
-    </Sheet>
+      {form && (
+        <Sheet title={form === 'new' ? 'New schedule' : 'Change schedule'} eyebrow="Schedules" onClose={() => setForm(null)}>
+          <SeriesForm series={form === 'new' ? null : form} onDone={() => { setForm(null); reload() }} />
+        </Sheet>
+      )}
+    </>
   )
 }
 
@@ -65,6 +81,7 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
   const { me, channels, content, refresh } = useStore()
   const tz = me.org.timezone
   const { busy, run } = useDo()
+  const toast = useToast()
   const [confirm, setConfirm] = useState(false)
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await refresh(); onChanged() }, msg)
   const tagged = content.filter((c) => s.tagged.includes(c.id))
@@ -73,8 +90,9 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
     <section className="stack">
       <div className="cluster" style={{ justifyContent: 'space-between' }}>
         <div className="stack-s">
-          <h3 className="h3">{s.name}</h3>
-          <span className="muted">{DAYS[s.weekday]}s at {clock(s.time)} · {s.privacy[0].toUpperCase() + s.privacy.slice(1)}{s.active ? '' : ' · paused'}</span>
+          <h3 className="h-card">{s.name} <Pill>{KIND[s.kind]}</Pill></h3>
+          <span className="muted">{s.one_date ? `${dateShort(`${s.one_date}T12:00:00Z`, 'UTC')}, one date only` : `Every ${DAYS[s.weekday]}`} at {clock(s.time)} · {s.privacy[0].toUpperCase() + s.privacy.slice(1)}{s.active ? '' : ' · paused'}</span>
+          {(s.default_title || s.default_speaker) && <span className="faint">{[s.default_title, s.default_speaker].filter(Boolean).join(' · ')}</span>}
         </div>
         {edit && <button className="btn sm" onClick={onEdit}><Icon name="edit" size={16} />Change</button>}
       </div>
@@ -83,23 +101,23 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
         : <span className="faint">No channel yet</span>}</span>
       <p className="faint">{tagged.length ? `${tagged.length} live broadcast${tagged.length === 1 ? '' : 's'} tagged${waiting ? `, ${waiting} waiting for approval` : ''}.` : 'No live broadcast is tagged for it yet. Open a live broadcast in Content and choose this service.'}</p>
       <div className="list">
-        {s.slots.length === 0 && <p className="muted" style={{ padding: 12 }}>No coming weeks{s.active ? '' : ' while it is paused'}.</p>}
+        {s.slots.length === 0 && <p className="muted" style={{ padding: 12 }}>No coming dates{s.active ? '' : ' while it is paused'}.</p>}
         {s.slots.map((x) => (
           <div className="row" key={x.id}>
             <span className="row-main">
               <span className="row-title">{dateShort(x.scheduled_at, tz)}, {timeOf(x.scheduled_at, tz)}</span>
-              <span className="faint">{x.title ?? x.note ?? ''}</span>
+              <span className="faint">{x.title ?? x.default_title ?? x.note ?? ''}{x.speaker && !x.title ? ` · ${x.speaker}` : ''}</span>
             </span>
             <Pill tone={SLOT[x.status].tone}>{SLOT[x.status].label}</Pill>
-            {edit && x.status === 'open' && <button className="btn sm" disabled={busy} onClick={() => void act(() => api.skipSlot(x.id), 'Skipped')}>Skip</button>}
+            {edit && x.status === 'open' && <button className="btn sm" disabled={busy} onClick={() => void act(() => api.skipSlot(x.id), 'Skipped')}>Skip this date</button>}
             {edit && (x.status === 'skipped' || x.status === 'missed') && s.active && <button className="btn sm" disabled={busy} onClick={() => void act(() => api.reopenSlot(x.id), 'Reopened')}>Reopen</button>}
           </div>
         ))}
       </div>
       {edit && (confirm
         ? <div className="stack-s">
-            <Notice tone="warn">Its empty weeks are dropped and its tagged broadcasts are untagged. What it already scheduled stays on the calendar.</Notice>
-            <div className="cluster"><button className="btn danger" disabled={busy} onClick={() => void act(() => api.removeSeries(s.id), 'Removed')}>Yes, remove it</button><button className="btn" onClick={() => setConfirm(false)}>Keep it</button></div>
+            <Notice tone="warn">Its empty dates leave the calendar and its tagged broadcasts are untagged. Services it already scheduled stay. You can undo this for 30 days in Settings › Recently removed.</Notice>
+            <div className="cluster"><button className="btn danger" disabled={busy} onClick={() => void run(async () => { await api.removeSeries(s.id); await refresh(); onChanged(); toast(`${s.name} removed`, undefined, { label: 'Undo', run: async () => { await api.restoreFromBin('schedule', s.id); await refresh(); onChanged() } }) })}>Yes, remove it</button><button className="btn" onClick={() => setConfirm(false)}>Keep it</button></div>
           </div>
         : <div className="cluster">
             <button className="btn" disabled={busy} onClick={() => void act(() => api.changeSeries(s.id, { active: !s.active }), s.active ? 'Paused' : 'Resumed')}>{s.active ? 'Pause' : 'Resume'}</button>
@@ -115,15 +133,19 @@ function SeriesForm({ series, onDone }: { series: Series | null; onDone: () => v
   const live = new Set((providers.data ?? []).filter((p) => p.live).map((p) => p.key))
   const channels = all.filter((c) => !c.removed && live.has(c.provider))
   const { busy, run } = useDo()
-  const [f, setF] = useState({ name: series?.name ?? '', weekday: series?.weekday ?? 5, time: series?.time ?? '11:00', privacy: (series?.privacy ?? 'public') as string, dest: series?.destinations ?? ([] as number[]) })
+  const [f, setF] = useState({ kind: (series?.kind ?? 'service') as ScheduleKind, oneDate: series?.one_date ?? '', repeat: !series?.one_date, title: series?.default_title ?? '', speaker: series?.default_speaker ?? '', desc: series?.default_description ?? '', name: series?.name ?? '', weekday: series?.weekday ?? 5, time: series?.time ?? '11:00', privacy: (series?.privacy ?? 'public') as string, dest: series?.destinations ?? ([] as number[]) })
   return (
     <form className="stack" onSubmit={async (e) => {
       e.preventDefault()
-      const body = { name: f.name, weekday: f.weekday, time: f.time, privacy: f.privacy, destinations: f.dest }
-      if (await run(() => (series ? api.changeSeries(series.id, body) : api.createSeries(body)), series ? 'Saved' : 'Weekly service added')) { await refresh(); onDone() }
+      const body = { name: f.name, weekday: f.weekday, time: f.time, privacy: f.privacy, destinations: f.dest, kind: f.kind, default_title: f.title, default_speaker: f.speaker, default_description: f.desc, ...(series ? {} : { one_date: f.repeat ? null : f.oneDate }) }
+      if (await run(() => (series ? api.changeSeries(series.id, body) : api.createSeries(body)), series ? 'Saved' : 'Schedule added')) { await refresh(); onDone() }
     }}>
       <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Saturday service" maxLength={200} required /></Field>
-      <Field label="Day"><select className="select" value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></Field>
+      <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as ScheduleKind })}><option value="service">Service</option><option value="study">Study</option><option value="special">Special (a one-off event)</option></select></Field>
+      {!series && <Field label="Repeats"><select className="select" value={f.repeat ? 'weekly' : 'once'} onChange={(e) => setF({ ...f, repeat: e.target.value === 'weekly' })}><option value="weekly">Every week</option><option value="once">One date only</option></select></Field>}
+      {f.repeat && !series?.one_date
+        ? <Field label="Day"><select className="select" value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></Field>
+        : <Field label="Date"><input className="input" type="date" value={f.oneDate} disabled={!!series} onChange={(e) => setF({ ...f, oneDate: e.target.value })} required /></Field>}
       <Field label={`Time (${me.org.timezone})`}><input className="input" type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} required /></Field>
       <Field label="Who can watch on YouTube"><select className="select" value={f.privacy} onChange={(e) => setF({ ...f, privacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted (a rehearsal)</option><option value="private">Private</option></select></Field>
       <div className="stack-s"><span className="eyebrow">Where</span>
@@ -134,9 +156,12 @@ function SeriesForm({ series, onDone }: { series: Series | null; onDone: () => v
           </label>
         ))}
       </div>
-      {series && <p className="faint">Changing the day or time remakes the empty coming weeks. Weeks that already have a recording keep their time; change those in the calendar.</p>}
+      <Field label="Default title (optional)"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={200} /></Field>
+      <Field label="Speaker (optional)"><input className="input" value={f.speaker} onChange={(e) => setF({ ...f, speaker: e.target.value })} maxLength={200} /></Field>
+      <Field label="Description (optional, {date} becomes each date)"><textarea className="input" rows={3} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} maxLength={4000} /></Field>
+      {series && !series.one_date && <p className="faint">Changing the day or time remakes the empty coming weeks. Weeks that already have a recording keep their time; change those in the calendar.</p>}
       <div className="cluster">
-        <button className="btn primary" disabled={busy || !f.name.trim() || f.dest.length === 0}>{series ? 'Save changes' : 'Add weekly service'}</button>
+        <button className="btn primary" disabled={busy || !f.name.trim() || f.dest.length === 0 || (!f.repeat && !f.oneDate)}>{series ? 'Save changes' : 'Add schedule'}</button>
         <button type="button" className="btn" onClick={onDone}>Cancel</button>
       </div>
     </form>

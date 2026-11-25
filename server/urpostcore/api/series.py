@@ -20,6 +20,11 @@ class SeriesIn(BaseModel):
     time: str = Field(pattern=r"^\d\d:\d\d$")  # HH:MM in the organization's zone
     destinations: list[int] = Field(default_factory=list)
     privacy: str = "public"
+    kind: str = "service"
+    one_date: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")  # a single date instead of every week
+    default_title: str | None = Field(default=None, max_length=200)
+    default_speaker: str | None = Field(default=None, max_length=200)
+    default_description: str | None = Field(default=None, max_length=4000)
 
 
 class SeriesPatch(BaseModel):
@@ -29,6 +34,25 @@ class SeriesPatch(BaseModel):
     destinations: list[int] | None = None
     privacy: str | None = None
     active: bool | None = None
+    kind: str | None = None
+    default_title: str | None = Field(default=None, max_length=200)
+    default_speaker: str | None = Field(default=None, max_length=200)
+    default_description: str | None = Field(default=None, max_length=4000)
+
+
+KINDS = ("service", "study", "special")
+
+
+def _check_kind(value: str) -> None:
+    if value not in KINDS:
+        raise HTTPException(422, "Type must be service, study or special")
+
+
+def _one_date_weekday(value: str) -> int:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").weekday()
+    except ValueError as err:
+        raise HTTPException(422, "Date must be YYYY-MM-DD") from err
 
 
 def _check_time(value: str) -> None:
@@ -57,7 +81,11 @@ def _channels(request: Request, auth: Auth, ids: list[int]) -> list[int]:
 def _slot_row(auth: Auth, x: Slot) -> dict:
     e = auth.scope.get(CalendarEntry, x.entry_id) if x.entry_id else None
     c = auth.scope.get(ContentItem, e.content_id) if e else None
+    sr = auth.scope.get(Series, x.series_id)
+    tz = svc.org_tz(auth.scope.db, auth.scope.org_id)
     return {
+        "default_title": sr.default_title if sr else None, "speaker": sr.default_speaker if sr else None,
+        "description": svc.fill_text(sr.default_description, as_utc(x.scheduled_at), tz) if sr else None,
         "id": x.id, "series_id": x.series_id, "scheduled_at": as_utc(x.scheduled_at).isoformat(), "status": x.status,
         "entry_id": x.entry_id, "note": x.note, "title": c.title if c else None,
     }
@@ -69,7 +97,9 @@ def _row(auth: Auth, s: Series, with_slots: bool = True) -> dict:
     tagged = auth.scope.all(ContentItem, ContentItem.series_id == s.id, ContentItem.archived_at.is_(None))
     return {
         "id": s.id, "name": s.name, "weekday": s.weekday, "time": s.time, "destinations": s.destinations,
-        "privacy": s.privacy, "active": s.active, "tagged": [c.id for c in tagged],
+        "privacy": s.privacy, "active": s.active, "kind": s.kind, "one_date": s.one_date,
+        "default_title": s.default_title, "default_speaker": s.default_speaker, "default_description": s.default_description,
+        "tagged": [c.id for c in tagged],
         "slots": [_slot_row(auth, x) for x in slots],
     }
 
@@ -94,8 +124,12 @@ def list_series(auth: Auth = Depends(current)):
 def create(body: SeriesIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     _check_time(body.time)
     _check_privacy(body.privacy)
-    s = auth.scope.add(Series(name=body.name.strip(), weekday=body.weekday, time=body.time,
+    _check_kind(body.kind)
+    weekday = _one_date_weekday(body.one_date) if body.one_date else body.weekday
+    s = auth.scope.add(Series(name=body.name.strip(), weekday=weekday, time=body.time,
                               destinations=_channels(request, auth, body.destinations), privacy=body.privacy,
+                              kind=body.kind, one_date=body.one_date, default_title=body.default_title or None,
+                              default_speaker=body.default_speaker or None, default_description=body.default_description or None,
                               created_by=auth.user.id))
     auth.scope.audit("series.create", str(s.id), name=s.name)
     _work(request, auth)
@@ -112,7 +146,7 @@ def change(series_id: int, body: SeriesPatch, request: Request, auth: Auth = Dep
         _check_time(body.time)
         moved |= body.time != s.time
         s.time = body.time
-    if body.weekday is not None:
+    if body.weekday is not None and not s.one_date:
         moved |= body.weekday != s.weekday
         s.weekday = body.weekday
     if body.destinations is not None:
@@ -120,6 +154,12 @@ def change(series_id: int, body: SeriesPatch, request: Request, auth: Auth = Dep
     if body.privacy is not None:
         _check_privacy(body.privacy)
         s.privacy = body.privacy
+    if body.kind is not None:
+        _check_kind(body.kind)
+        s.kind = body.kind
+    for field in ("default_title", "default_speaker", "default_description"):
+        if field in body.model_fields_set:
+            setattr(s, field, (getattr(body, field) or None))
     if body.active is not None and body.active != s.active:
         s.active = body.active
         if not s.active:  # paused: its empty coming weeks are skipped; filled ones are changed in the calendar

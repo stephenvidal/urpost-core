@@ -9,7 +9,7 @@ from sqlalchemy import Engine
 
 from .alerts import Alerter
 from .backup import Backups
-from .api import activity, addons, alerts, auth, brand, broadcasts, calendar, channels, connect, content, designs, library, people, player, public, series, thumbnail_settings
+from .api import activity, addons, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, designs, library, people, player, public, series, thumbnail_settings
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
@@ -57,7 +57,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
     app.state.alerter = alerter
-    for module in (activity, auth, people, library, content, calendar, channels, broadcasts, connect, public, addons, brand, alerts, designs, player, series, thumbnail_settings):
+    for module in (bin_api, activity, auth, people, library, content, calendar, channels, broadcasts, connect, public, addons, brand, alerts, designs, player, series, thumbnail_settings):
         app.include_router(module.router)
 
     @app.get("/api/health")
