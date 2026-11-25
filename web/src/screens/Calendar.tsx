@@ -1,36 +1,36 @@
 import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
-import { ServicesCard, ServicesSheet } from './Services'
+import { OpenSlots, SchedulesPanel } from './Services'
 import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
 
-type View = 'upcoming' | 'past' | 'all'
+type View = 'upcoming' | 'past' | 'month' | 'schedules'
+const VIEWS: { id: View; label: string }[] = [{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }, { id: 'month', label: 'Calendar' }, { id: 'schedules', label: 'Schedules' }]
 const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'gold', published: 'ok', partial: 'warn', failed: 'bad', held: 'warn', cancelled: '' }
 const LABEL: Record<Entry['status'], string> = { scheduled: 'Scheduled', publishing: 'Sending', published: 'Sent', partial: 'Partly sent', failed: 'Failed', held: 'Held', cancelled: 'Cancelled' }
 
 /** Older broadcasts stored times as "…+00:00Z", which Date can't read; drop the stray Z. */
 const stamp = (s: string) => +new Date(s.replace(/([+-]\d\d:\d\d)Z$/, '$1'))
 
-export function CalendarScreen() {
+export function ServicesScreen() {
   const { me, content, entries, channels, ready, open, clearOpen } = useStore()
   const [view, setView] = useState<View>('upcoming')
   const [entryId, setEntryId] = useState<number | null>(null)
   const [scheduling, setScheduling] = useState(false)
-  const [servicesOpen, setServicesOpen] = useState(false)
-  const [servicesKey, setServicesKey] = useState(0)  // bumped when the sheet closes, so the card below reloads
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const tag = (id: number) => <ChannelTag key={id} provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={18} />
 
   useEffect(() => {
-    if (open?.entry) { setEntryId(open.entry); clearOpen() }
+    if (open?.view) { setView(open.view); clearOpen() }
+    else if (open?.entry) { setEntryId(open.entry); clearOpen() }
     else if (open?.schedule) { setScheduling(true); clearOpen() }
   }, [open, clearOpen])
 
   // Finished either way: a partly sent or failed entry is in the past and waits on Today, not in Upcoming.
   const done = (e: Entry) => ['published', 'partial', 'failed', 'cancelled'].includes(e.status)
-  const shown = entries.filter((e) => (view === 'all' ? true : view === 'upcoming' ? !done(e) : done(e)))
+  const shown = entries.filter((e) => (view === 'upcoming' ? !done(e) : view === 'past' ? done(e) : false))
     .sort((a, b) => (+new Date(a.scheduled_at) - +new Date(b.scheduled_at)) * (view === 'past' ? -1 : 1))
   const days = shown.reduce<{ key: string; at: string; items: Entry[] }[]>((acc, e) => {
     const k = dayKey(e.scheduled_at, tz)
@@ -43,18 +43,19 @@ export function CalendarScreen() {
 
   return (
     <>
-      <PageHead eyebrow="Calendar" title="What goes out">
-        {can(me, 'schedule.edit') && <button className="btn" onClick={() => setServicesOpen(true)}><Icon name="calendar" size={18} />Weekly services</button>}
-        {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule</button>}
+      <PageHead eyebrow={me.org.name} title="Services">
+        {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule a service</button>}
       </PageHead>
-      <ServicesCard key={servicesKey} onOpen={() => setServicesOpen(true)} />
       <div><div className="seg" role="group" aria-label="View">
-        {(['upcoming', 'past', 'all'] as View[]).map((v) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v[0].toUpperCase() + v.slice(1)}</button>)}
+        {VIEWS.map((v) => <button key={v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)}>{v.label}</button>)}
       </div></div>
+      {view === 'upcoming' && <OpenSlots />}
+      {view === 'schedules' && <SchedulesPanel />}
+      {view === 'month' && <MonthView onOpen={setEntryId} />}
 
-      {!ready ? <Skeleton rows={3} /> : days.length === 0 ? (
+      {view !== 'schedules' && view !== 'month' && (!ready ? <Skeleton rows={3} /> : days.length === 0 ? (
         <Empty icon="calendar" title="Nothing here" action={can(me, 'schedule.edit') && view === 'upcoming' ? <button className="btn primary" onClick={() => setScheduling(true)}>Schedule something</button> : undefined}>
-          Approved content you schedule appears on its day.
+          Services you schedule appear on their day.
         </Empty>
       ) : days.map((d) => {
         const [, m, dd] = d.key.split('-')
@@ -76,11 +77,10 @@ export function CalendarScreen() {
             </div>
           </section>
         )
-      })}
+      }))}
 
       {current && <EntrySheet e={current} onClose={() => setEntryId(null)} />}
       {scheduling && <ScheduleSheet onClose={() => setScheduling(false)} />}
-      {servicesOpen && <ServicesSheet onClose={() => { setServicesOpen(false); setServicesKey((k) => k + 1) }} />}
     </>
   )
 }
@@ -270,5 +270,42 @@ function LivePanel({ e }: { e: Entry }) {
         {edit && b.status === 'recovery_required' && <button className="btn primary" disabled={busy} onClick={() => void run(async () => { await api.closeBroadcast(e.id); await bc.reload(); await refresh() }, 'Closed')}>I checked each channel. Close it</button>}
       </div>
     </div>
+  )
+}
+
+/** A month at a glance: services on their day, and open dates from the schedules. */
+function MonthView({ onOpen }: { onOpen: (id: number) => void }) {
+  const { me, entries, content } = useStore()
+  const tz = me.org.timezone
+  const [offset, setOffset] = useState(0)
+  const series = useLoad(() => api.series())
+  const base = new Date(); base.setDate(1); base.setMonth(base.getMonth() + offset)
+  const y = base.getFullYear(), m = base.getMonth()
+  const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate()
+  const key = (d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  const byDay = new Map<string, { id?: number; label: string; tone: Tone }[]>()
+  const push = (k: string, v: { id?: number; label: string; tone: Tone }) => byDay.set(k, [...(byDay.get(k) ?? []), v])
+  for (const e of entries.filter((x) => x.status !== 'cancelled')) push(dayKey(e.scheduled_at, tz), { id: e.id, label: content.find((c) => c.id === e.content_id)?.title || 'Service', tone: e.live ? 'live' : 'ok' })
+  for (const s of series.data ?? []) for (const x of s.slots.filter((q) => q.status === 'open')) push(dayKey(x.scheduled_at, tz), { label: `${x.default_title || s.name} (open)`, tone: 'warn' })
+  const today = dayKey(new Date().toISOString(), tz)
+  const cells = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)]
+  return (
+    <section className="stack">
+      <div className="spread">
+        <button className="btn sm" aria-label="Previous month" onClick={() => setOffset(offset - 1)}><span style={{ display: "inline-flex", transform: "rotate(180deg)" }}><Icon name="chevron" size={16} /></span></button>
+        <strong className="h-card">{base.toLocaleString('en-US', { month: 'long', year: 'numeric' })}</strong>
+        <button className="btn sm" aria-label="Next month" onClick={() => setOffset(offset + 1)}><Icon name="chevron" size={16} /></button>
+      </div>
+      <div className="month" role="grid" aria-label="Month">
+        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span className="mh" key={i}>{d}</span>)}
+        {cells.map((d, i) => d === null ? <span key={`b${i}`} /> : (
+          <div key={d} className={`mc ${key(d) === today ? 'today' : ''}`}>
+            <b className="num">{d}</b>
+            {(byDay.get(key(d)) ?? []).map((v, j) => <button key={j} className={`mv ${v.tone}`} disabled={!v.id} title={v.label} onClick={() => v.id && onOpen(v.id)}>{v.label}</button>)}
+          </div>
+        ))}
+      </div>
+      <p className="faint">Green is scheduled, red is live, amber is a date still waiting for a recording.</p>
+    </section>
   )
 }

@@ -46,6 +46,10 @@ def occurrences(series: Series, tz: ZoneInfo, now: datetime, days: int = HORIZON
     """UTC start times of the series in the next `days` days, at its wall-clock time in the organization's zone."""
     hour, minute = parse_time(series.time)
     local_now = now.astimezone(tz)
+    if series.one_date:  # a one-date schedule makes its single slot, however far ahead it is
+        d = datetime.strptime(series.one_date, "%Y-%m-%d")
+        at = datetime(d.year, d.month, d.day, hour, minute, tzinfo=tz).astimezone(timezone.utc)
+        return [at] if at > now else []
     out = []
     for i in range(days + 1):
         day = (local_now + timedelta(days=i)).date()
@@ -199,3 +203,11 @@ class SeriesRunner:
 
     def stop(self) -> None:
         self._stop.set()
+
+
+def fill_text(text: str | None, at: datetime, tz: ZoneInfo) -> str | None:
+    """A schedule's default description with {date} turned into that slot's date."""
+    if not text:
+        return text
+    local = at.astimezone(tz)
+    return text.replace("{date}", f"{local:%B} {local.day}, {local.year}")

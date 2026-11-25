@@ -191,6 +191,12 @@ class Series(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Restart (M1): a schedule has a type, may be for one date only, and carries details its slots start with.
+    kind: Mapped[str] = mapped_column(String(20), default="service")  # service | study | special
+    one_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD: a single slot, no repeat
+    default_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    default_speaker: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    default_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # {date} becomes the slot's date
     # Removed series are put away, not deleted: the entries they filled keep their receipts.
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

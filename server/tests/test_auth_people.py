@@ -30,7 +30,7 @@ def test_roles_limit_what_people_can_do(owner, app):
     assert viewer.get("/api/people").status_code == 403
     assert viewer.post("/api/content", json={"title": "x", "body": "y"}).status_code == 403
     reviewer = signed_in(app, "rev@example.org")
-    assert "content.approve" in reviewer.get("/api/auth/me").json()["permissions"]
+    assert "content.approve" not in reviewer.get("/api/auth/me").json()["permissions"]  # an Admin approves (Nov 25 2026)
     assert reviewer.post("/api/library", files={"file": ("a.txt", b"x")}).status_code == 403
 
 

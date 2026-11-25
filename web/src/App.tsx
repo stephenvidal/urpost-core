@@ -4,38 +4,41 @@ import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
 import { AlertsScreen } from './screens/Alerts'
 import { BrandScreen } from './screens/BrandVoice'
-import { CalendarScreen } from './screens/Calendar'
+import { ServicesScreen } from './screens/Calendar'
+import { AppearanceScreen, BinScreen, SettingsScreen } from './screens/Settings'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
 import { LibraryScreen } from './screens/Library'
 import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { StoreCtx, type Store, type Tab } from './store'
+import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
 import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
 
-const TABS: { id: Tab; label: string; icon: IconName; perm?: string }[] = [
-  { id: 'today', label: 'Today', icon: 'today' },
-  { id: 'content', label: 'Content', icon: 'content' },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar' },
-  { id: 'library', label: 'Library', icon: 'library' },
-  { id: 'channels', label: 'Channels', icon: 'channels', perm: 'channels.manage' },
-  { id: 'addons', label: 'Add-ons', icon: 'plug', perm: 'addons.manage' },
-  { id: 'people', label: 'People', icon: 'people', perm: 'people.manage' },
+/** The five spaces. Pages that belong to a space (the calendar, Channels, Team…) light their space in the bar. */
+const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
+  { id: 'today', label: 'Home', icon: 'home', pages: ['today'] },
+  { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar'] },
+  { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
+  { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'alerts', 'appearance', 'bin'] },
 ]
+const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage' }
 
 function useTheme() {
-  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>(() => {
-    try { return (localStorage.getItem('theme') as 'light' | 'dark') || 'system' } catch { return 'system' }
-  })
+  const [choice, setChoice] = useState<Choice>(loadChoice)
   useEffect(() => {
-    const root = document.documentElement
-    if (theme === 'system') root.removeAttribute('data-theme')
-    else root.setAttribute('data-theme', theme)
-    try { localStorage.setItem('theme', theme) } catch { /* storage may be unavailable */ }
-  }, [theme])
-  const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  return { dark, toggle: () => setTheme(dark ? 'light' : 'dark') }
+    applyTheme(choice)
+    if (choice.mode !== 'auto') return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const on = () => applyTheme(choice)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [choice])
+  const dark = resolveMode(choice.mode) === 'dark'
+  return { choice, set: setChoice, dark, toggle: () => setChoice({ ...choice, mode: dark ? 'light' : 'dark' }) }
 }
+export type ThemeCtl = ReturnType<typeof useTheme>
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined)
@@ -63,7 +66,7 @@ export function App() {
   )
 }
 
-function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggle: () => void }; onSignOut: () => void }) {
+function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: () => void }) {
   const [tab, setTab] = useState<Tab>(() => {
     try { return (localStorage.getItem('tab') as Tab) || 'today' } catch { return 'today' }
   })
@@ -91,7 +94,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
     const connected = q.get('connected'), error = q.get('error'), fbpick = q.get('fbpick'), entry = Number(q.get('entry'))
     if (!connected && !error && !fbpick && !entry) return
     window.history.replaceState(null, '', window.location.pathname)
-    if (entry) { setTab('calendar'); setOpen({ entry }); return }  // an alert's link opens what it is about
+    if (entry) { setTab('services'); setOpen({ entry }); return }  // an alert's link opens what it is about
     setTab('channels')
     if (connected) toast(`${connected} connected`)
     if (error) toast(error, 'bad')
@@ -99,10 +102,9 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
     void refresh()
   }, [toast, refresh])
 
-  const tabs = TABS.filter((t) => !t.perm || can(me, t.perm))
-  // Brand voice and Alerts are pages of their own, reached from Add-ons and Content, and from the bell.
-  const active = tabs.some((t) => t.id === tab) || tab === 'brand' || tab === 'alerts' ? tab : 'today'
-  const lit = active === 'brand' ? (can(me, 'addons.manage') ? 'addons' : 'content') : active
+  const known = SPACES.some((sp) => sp.pages.includes(tab)) && (!PAGE_PERM[tab] || can(me, PAGE_PERM[tab]!))
+  const active: Tab = known ? tab : 'today'
+  const lit = SPACES.find((sp) => sp.pages.includes(active))!.id
   useEffect(() => { try { localStorage.setItem('tab', active) } catch { /* optional */ } }, [active])
 
   const needsYou = useMemo(() => {
@@ -128,12 +130,17 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
           <span className="org"><strong className="clip">{me.org.name}</strong><span>{me.role}</span></span>
           <button className="icon-btn" aria-label="Alerts" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" /></button>
           <button className="icon-btn" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
-          <button className="icon-btn" aria-label="Sign out" onClick={onSignOut}><Icon name="out" /></button>
         </header>
         <main className="main" id="main"><div className="page" key={active}>
+          {SPACES.find((sp) => sp.id === 'settings')!.pages.includes(active) && active !== 'settings' && (
+            <button className="back" onClick={() => store.go('settings')}><Icon name="chevron" size={16} />Settings</button>
+          )}
           {active === 'today' && <TodayScreen />}
           {active === 'content' && <ContentScreen />}
-          {active === 'calendar' && <CalendarScreen />}
+          {(active === 'services' || active === 'calendar') && <ServicesScreen />}
+          {active === 'settings' && <SettingsScreen />}
+          {active === 'appearance' && <AppearanceScreen theme={theme} />}
+          {active === 'bin' && <BinScreen />}
           {active === 'library' && <LibraryScreen />}
           {active === 'channels' && <ChannelsScreen />}
           {active === 'addons' && <AddOnsScreen />}
@@ -147,7 +154,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: { dark: boolean; toggl
             <Logo />
             <span className="org"><strong className="clip">{me.org.name}</strong><span>urPost</span></span>
           </div>
-          {tabs.map((t) => (
+          {SPACES.map((t) => (
             <button key={t.id} aria-current={lit === t.id ? 'page' : undefined} onClick={() => store.go(t.id)}>
               <Icon name={t.icon} size={22} />
               <span>{t.label}</span>

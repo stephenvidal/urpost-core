@@ -1,0 +1,115 @@
+import { api, can, type BinItem } from '../api'
+import type { ThemeCtl } from '../App'
+import { useStore, type Tab } from '../store'
+import { THEMES, themeVars, type Mode } from '../theme'
+import { Empty, Glyph, Icon, PageHead, Pill, Skeleton, dateShort, useDo, useLoad, type IconName } from '../ui'
+
+type Item = { tab: Tab; icon: IconName; title: string; blurb: string; perm?: string }
+const GROUPS: { title: string; items: Item[] }[] = [
+  { title: 'Church', items: [
+    { tab: 'brand', icon: 'brush', title: 'Brand voice', blurb: 'How posts should sound, and the words to avoid' },
+    { tab: 'people', icon: 'people', title: 'Team', blurb: 'Who can sign in and what they can do', perm: 'people.manage' },
+    { tab: 'channels', icon: 'channels', title: 'Channels', blurb: 'YouTube, Facebook and Instagram logins and the website player', perm: 'channels.manage' },
+  ] },
+  { title: 'Going live', items: [
+    { tab: 'alerts', icon: 'bell', title: 'Alerts', blurb: 'What urPost tells you, and where' },
+  ] },
+  { title: 'AI and storage', items: [
+    { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips and the NAS', perm: 'addons.manage' },
+  ] },
+  { title: 'Housekeeping', items: [
+    { tab: 'appearance', icon: 'sun', title: 'Appearance', blurb: 'Theme, light or dark' },
+    { tab: 'bin', icon: 'bin', title: 'Recently removed', blurb: 'Bring back what was removed in the last 30 days' },
+  ] },
+]
+
+export function SettingsScreen() {
+  const { me, go } = useStore()
+  return (
+    <>
+      <PageHead eyebrow={me.org.name} title="Settings" />
+      {GROUPS.map((g) => {
+        const items = g.items.filter((i) => !i.perm || can(me, i.perm))
+        if (!items.length) return null
+        return (
+          <section key={g.title}>
+            <div className="h-sec"><h2>{g.title}</h2></div>
+            <div className="list">
+              {items.map((i) => (
+                <button key={i.tab} className="row" onClick={() => go(i.tab)}>
+                  <Glyph name={i.icon} />
+                  <span className="row-main"><span className="row-title">{i.title}</span><span className="faint">{i.blurb}</span></span>
+                  <span className="chev"><Icon name="chevron" size={20} /></span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )
+      })}
+    </>
+  )
+}
+
+const MODES: { id: Mode; label: string }[] = [{ id: 'auto', label: 'Match device' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
+
+export function AppearanceScreen({ theme }: { theme: ThemeCtl }) {
+  const { choice, set } = theme
+  return (
+    <>
+      <PageHead eyebrow="Settings" title="Appearance" />
+      <p className="lede">Pick the look you like. It is saved on this device only, so everyone on the team can choose their own. Thumbnails and posts keep the church's colors.</p>
+      <div><div className="seg" role="group" aria-label="Light or dark">
+        {MODES.map((m) => <button key={m.id} aria-pressed={choice.mode === m.id} onClick={() => set({ ...choice, mode: m.id })}>{m.label}</button>)}
+      </div></div>
+      <div className="theme-grid">
+        {THEMES.map((t) => {
+          const dark = theme.dark
+          const v = themeVars(t, dark ? 'dark' : 'light')
+          const on = choice.id === t.id
+          return (
+            <button key={t.id} className="theme-card" aria-pressed={on} onClick={() => set({ ...choice, id: t.id })}>
+              <span className="theme-swatch" style={{ background: v['--bg'], borderColor: v['--line'] }} aria-hidden="true">
+                <span style={{ background: v['--chrome'], borderColor: v['--chrome-line'] }} />
+                <span><i style={{ background: v['--brand'] }} /><i style={{ background: v['--gold'] }} /><i style={{ background: v['--surface'], borderColor: v['--line'] }} /></span>
+              </span>
+              <span className="row-main"><span className="row-title">{t.name}{t.id === 'hub' && ' (main)'}</span><span className="faint">{t.note}</span></span>
+              {on && <Pill tone="ok">In use</Pill>}
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+const daysLeft = (iso: string) => Math.max(0, Math.ceil((+new Date(iso) - Date.now()) / 86_400_000))
+
+export function BinScreen() {
+  const { me, refresh } = useStore()
+  const list = useLoad(() => api.bin())
+  const { busy, run } = useDo()
+  const edit = can(me, 'schedule.edit')
+  const bring = (b: BinItem) => run(async () => { await api.restoreFromBin(b.kind, b.id); await refresh(); await list.reload() }, `${b.name} is back`)
+  return (
+    <>
+      <PageHead eyebrow="Settings" title="Recently removed" />
+      <p className="lede">Removed items wait here for 30 days. Removing never erases a receipt or an approved version, so the history of what went out stays true.</p>
+      {!list.data ? <Skeleton rows={2} /> : list.data.length === 0 ? (
+        <Empty icon="bin" title="Nothing was removed lately">Schedules and posts you remove show up here, with a Restore button.</Empty>
+      ) : (
+        <div className="list">
+          {list.data.map((b) => (
+            <div className="row" key={`${b.kind}${b.id}`}>
+              <Glyph name={b.kind === 'schedule' ? 'calendar' : 'content'} />
+              <span className="row-main">
+                <span className="row-title">{b.name}</span>
+                <span className="faint">{b.detail} · removed {dateShort(b.removed_at, me.org.timezone)} · {daysLeft(b.expires_at)} days left</span>
+              </span>
+              {edit && <button className="btn sm" disabled={busy} onClick={() => void bring(b)}><Icon name="undo" size={16} />Restore</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}

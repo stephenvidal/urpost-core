@@ -18,7 +18,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "library.delete": {"owner", "admin"},
     "library.settings": {"owner", "admin"},
     "content.write": {"owner", "admin", "producer", "contributor"},
-    "content.approve": {"owner", "admin", "producer", "reviewer"},
+    "content.approve": {"owner", "admin"},  # Stephen, Nov 25 2026: an Admin approves
     "schedule.edit": {"owner", "admin", "producer"},
     "channels.manage": {"owner", "admin"},
     "addons.manage": {"owner", "admin"},
