@@ -271,6 +271,8 @@ def finalize(settings, factory: sessionmaker[Session], feed_id: int, ffmpeg: str
             scope.audit("streambox.recorded", str(feed.id), title=title, media_id=m.id)
             place(scope, feed, tz)
             db.commit()
+            log.info("streambox feed %s filed as media %s (%.0f s, %s/%s)", feed.id, m.id, info.get("duration_s") or 0,
+                     info.get("video"), info.get("audio"))
             for part in parts:  # joined and filed: the loose segments go, and their folder (its name holds the key)
                 part.unlink(missing_ok=True)
                 try:
