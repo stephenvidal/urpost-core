@@ -34,18 +34,43 @@ services:
       URPOST_WEB_DIR: /app/web/dist
       URPOST_DISK_RESERVE_MB: "4096"
       URPOST_ADDON_KEYS_DIR: /addon-keys
+      # Streambox ingest: core files what MediaMTX recorded. URPOST_STREAMBOX_TOKEN is optional hardening (private.env).
+      URPOST_STREAMBOX_DIR: /recordings
+      URPOST_STREAMBOX_API: http://mediamtx:9997
+      URPOST_STREAMBOX_TOKEN: ${URPOST_STREAMBOX_TOKEN:-}
     volumes:
       - urpost-data:/data
       # Core writes each included add-on's key into that add-on's own volume when a person turns it on.
       - transcripts-key:/addon-keys/transcripts
       - drafts-key:/addon-keys/ai-drafts
       - clips-key:/addon-keys/clips
+      - streambox-rec:/recordings
     healthcheck:
       test: ["CMD", "python", "-m", "urpostcore.healthcheck", "serve"]
       interval: 15s
       timeout: 5s
       start_period: 30s
       retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # The church streambox's RTMP receiver. It records the push as it arrives (no re-encoding, so the 1 vCPU barely
+  # notices) and asks core whether each push may start. Port 1935 is the only thing published to the internet here.
+  mediamtx:
+    image: bluenviron/mediamtx:1.9.3
+    restart: unless-stopped
+    ports:
+      - "1935:1935"
+    environment:
+      MTX_AUTHHTTPADDRESS: http://core:8200/api/streambox/mtx/auth?t=${URPOST_STREAMBOX_TOKEN:-}
+    volumes:
+      - ./deploy/mediamtx/mediamtx.yml:/mediamtx.yml:ro
+      - streambox-rec:/recordings
+    mem_limit: 256m
+    cpu_shares: 512
     logging:
       driver: json-file
       options:
@@ -125,3 +150,4 @@ volumes:
   drafts-key: {}
   clips-key: {}
   whisper-models: {}
+  streambox-rec: {}

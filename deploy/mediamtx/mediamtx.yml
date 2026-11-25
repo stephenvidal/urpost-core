@@ -1,0 +1,32 @@
+# The church streambox pushes RTMP here (port 1935). Core decides who may push (authHTTPAddress is set in compose.yaml,
+# because it carries a secret) and files what is recorded. Nothing is re-encoded: the push is saved as it arrives.
+logLevel: info
+api: yes
+apiAddress: :9997        # reached by core on the compose network only; never published
+rtmp: yes
+rtmpAddress: :1935
+rtsp: no
+hls: no
+webrtc: no
+srt: no
+metrics: no
+pprof: no
+playback: no
+
+authMethod: http
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+pathDefaults:
+  record: no
+
+# Only in/k<id>-<secret> exists. Any other path is refused, and so is a push whose key core does not know.
+paths:
+  "~^in/k[0-9]+-[0-9a-f]+$":
+    record: yes
+    recordFormat: mpegts          # a push cut off by power or network still plays up to that moment
+    recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+    recordSegmentDuration: 24h    # one file per service; core joins several anyway
+    recordDeleteAfter: 0s         # core removes a recording once it is filed in the library

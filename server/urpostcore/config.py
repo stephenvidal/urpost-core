@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     # Add-ons that ship with this server get their keys through files here, one folder per add-on (compose.yaml
     # mounts each add-on's own key volume at <dir>/<name>). Unset: they are connected by hand like any other.
     addon_keys_dir: Path | None = None
+    # Streambox ingest (M2): MediaMTX records the church box's RTMP push; core polls its API and files the recording.
+    # On when the recordings folder is set (compose.yaml sets it). The token is optional extra hardening.
+    streambox_dir: Path | None = None  # where MediaMTX writes (the same volume, mounted read-write here)
+    streambox_api: str = "http://mediamtx:9997"
+    streambox_token: str | None = None  # optional: if set, MediaMTX must present it when it asks core whether a push may start
+    streambox_host: str | None = None  # the public name of the RTMP address (a name saved in Settings › Streambox wins); else the host of URPOST_PUBLIC_URL
+    streambox_grace_s: int = 60  # a push that has been gone this long has ended (a box reconnecting keeps its feed)
+    streambox_tick_s: float = 5
+    streambox_match_h: float = 2  # a feed belongs to the schedule whose time is within this of its start
     # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
     web_dir: Path | None = None
 

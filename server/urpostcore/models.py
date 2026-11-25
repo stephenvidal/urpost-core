@@ -120,6 +120,8 @@ class ContentItem(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The recurring service this broadcast is meant for. A series only ever fills its slots from content tagged for it.
     series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A recording from the streambox airs no sooner than this (its recording cadence): the series skips it for earlier slots.
+    not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Revision(Base):
@@ -199,6 +201,9 @@ class Series(Base):
     default_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # {date} becomes the slot's date
     # Removed series are put away, not deleted: the entries they filled keep their receipts.
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Streambox (M2): off | week1 | week2 | week3 | hold. Not "off": the church records this schedule, and a feed
+    # arriving during it airs that many weeks later (hold: a person says where it goes).
+    recording_cadence: Mapped[str] = mapped_column(String(10), default="off")
 
 
 class Slot(Base):
@@ -215,6 +220,7 @@ class Slot(Base):
     entry_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     warned: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    feed_alerted: Mapped[bool] = mapped_column(Boolean, default=False)  # no streambox feed arrived for it, and the team was told
 
 
 class Channel(Base):
@@ -468,6 +474,46 @@ class Design(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class StreamboxKey(Base):
+    """What the streambox is given to push to. The secret is shown once and only its hash is kept. A standing key
+    (slot_id null) is matched to a schedule by the time the feed arrives; a per-slot key always means that slot."""
+
+    __tablename__ = "streambox_keys"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    slot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    label: Mapped[str] = mapped_column(String(200), default="")
+    secret_hash: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class StreamboxFeed(Base):
+    """One push from the streambox: recorded without re-encoding, then made into a library recording."""
+
+    __tablename__ = "streambox_feeds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    key_id: Mapped[int] = mapped_column(Integer, index=True)
+    # receiving | finishing | done | failed
+    status: Mapped[str] = mapped_column(String(20), default="receiving", index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bytes: Mapped[int] = mapped_column(Integer, default=0)
+    series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the schedule that was running
+    matched_slot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the occurrence it was recorded during
+    override_slot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # a person chose where it airs
+    override_library: Mapped[bool] = mapped_column(Boolean, default=False)  # a person chose to keep it in the library
+    media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    asked: Mapped[bool] = mapped_column(Boolean, default=False)  # the team was asked where it goes
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)  # codecs, duration, segment count
+
+
 class ServerState(Base):
     """Small values the server keeps for itself, such as how far the alerts have read. Not organization data."""
 
@@ -480,5 +526,5 @@ class ServerState(Base):
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
-    AlertSetting, Alert, Upload, Design, Series, Slot,
+    AlertSetting, Alert, Upload, Design, Series, Slot, StreamboxKey, StreamboxFeed,
 )

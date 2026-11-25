@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import series as svc
+from ..streambox import CADENCES
 from ..deps import Auth, current, require
 from ..models import CalendarEntry, Channel, ContentItem, Series, Slot, as_utc, now
 
@@ -25,6 +26,7 @@ class SeriesIn(BaseModel):
     default_title: str | None = Field(default=None, max_length=200)
     default_speaker: str | None = Field(default=None, max_length=200)
     default_description: str | None = Field(default=None, max_length=4000)
+    recording_cadence: str = "off"  # off | week1 | week2 | week3 | hold (see streambox.py)
 
 
 class SeriesPatch(BaseModel):
@@ -38,9 +40,15 @@ class SeriesPatch(BaseModel):
     default_title: str | None = Field(default=None, max_length=200)
     default_speaker: str | None = Field(default=None, max_length=200)
     default_description: str | None = Field(default=None, max_length=4000)
+    recording_cadence: str | None = None
 
 
 KINDS = ("service", "study", "special")
+
+
+def _check_cadence(value: str) -> None:
+    if value not in CADENCES:
+        raise HTTPException(422, "Recording cadence must be off, week1, week2, week3 or hold")
 
 
 def _check_kind(value: str) -> None:
@@ -99,6 +107,7 @@ def _row(auth: Auth, s: Series, with_slots: bool = True) -> dict:
         "id": s.id, "name": s.name, "weekday": s.weekday, "time": s.time, "destinations": s.destinations,
         "privacy": s.privacy, "active": s.active, "kind": s.kind, "one_date": s.one_date,
         "default_title": s.default_title, "default_speaker": s.default_speaker, "default_description": s.default_description,
+        "recording_cadence": s.recording_cadence or "off",
         "tagged": [c.id for c in tagged],
         "slots": [_slot_row(auth, x) for x in slots],
     }
@@ -125,12 +134,13 @@ def create(body: SeriesIn, request: Request, auth: Auth = Depends(require("sched
     _check_time(body.time)
     _check_privacy(body.privacy)
     _check_kind(body.kind)
+    _check_cadence(body.recording_cadence)
     weekday = _one_date_weekday(body.one_date) if body.one_date else body.weekday
     s = auth.scope.add(Series(name=body.name.strip(), weekday=weekday, time=body.time,
                               destinations=_channels(request, auth, body.destinations), privacy=body.privacy,
                               kind=body.kind, one_date=body.one_date, default_title=body.default_title or None,
                               default_speaker=body.default_speaker or None, default_description=body.default_description or None,
-                              created_by=auth.user.id))
+                              recording_cadence=body.recording_cadence, created_by=auth.user.id))
     auth.scope.audit("series.create", str(s.id), name=s.name)
     _work(request, auth)
     return _row(auth, s)
@@ -157,6 +167,9 @@ def change(series_id: int, body: SeriesPatch, request: Request, auth: Auth = Dep
     if body.kind is not None:
         _check_kind(body.kind)
         s.kind = body.kind
+    if body.recording_cadence is not None:
+        _check_cadence(body.recording_cadence)
+        s.recording_cadence = body.recording_cadence
     for field in ("default_title", "default_speaker", "default_description"):
         if field in body.model_fields_set:
             setattr(s, field, (getattr(body, field) or None))

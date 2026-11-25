@@ -75,6 +75,21 @@ Add-ons › Included, and give AI drafts its AI key there. The first transcript 
 at low priority and gets no new work while a broadcast is near. Clips render with ffmpeg the same way (low priority, no
 new work near a broadcast); a one-minute vertical clip takes about a minute on one CPU (estimate, not yet measured there).
 
+## Streambox ingest (MediaMTX)
+Service `mediamtx` in `compose.yaml` receives the church box's RTMP push on port 1935 and records it without
+re-encoding into the `streambox-rec` volume; core (which mounts the same volume at `/recordings`) files each finished
+push in the library. One-time steps on the VPS:
+1. Nothing is required in `private.env`. (Optional hardening: `URPOST_STREAMBOX_TOKEN=<random>` makes MediaMTX show core
+   a shared secret; without it core refuses any gate request that came through a proxy.)
+2. Open TCP 1935 in the VPS firewall. It cannot go through the Cloudflare tunnel (no RTMP there), so the box pushes to the
+   VPS directly, using a DNS name that points at the VPS and is not the proxied tunnel name. Enter that name in the app
+   (Settings › Streambox › Server name); `URPOST_STREAMBOX_HOST` is only a fallback.
+3. In the app: Settings › Streambox › Make a new key (shown once), then turn on "Recorded by the streambox" per schedule.
+   In the OSEE GoStream (or any box) use its custom RTMP destination: the app's "Server address" goes in the URL field and
+   "Stream key" in the key field, exactly like a YouTube key. It is a plain key, `k<id>-<secret>`.
+Rehearse before the box is turned on: `deploy/mediamtx/test-push.sh <server address> <stream key> [seconds]` pushes a test pattern with a tone (H.264/AAC, like the box) from any computer with ffmpeg.
+Not run on the VPS yet.
+
 ## Things to know
 - Fresh data: core starts empty (`/api/setup` creates the organization). Nothing is copied from the hub.
 - Never connect the church's real YouTube or Facebook Page here until a clean rehearsal, and never let both the hub

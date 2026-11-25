@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { can, type Content, type Entry } from '../api'
 import { ReviewSheet } from './Review'
+import { StreamboxCard } from './Streambox'
 import { useStore } from '../store'
 import { ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useNow, type IconName, type Tone } from '../ui'
 
@@ -75,6 +76,8 @@ export function TodayScreen() {
           {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('services', { schedule: true })}><Icon name="plus" size={18} />Schedule something</button></div>}
         </section>
       )}
+
+      {ready && <StreamboxCard />}
 
       {ready && next && <Readiness entry={next} content={content.find((c) => c.id === next.content_id)} channelCount={next.destinations.length} />}
 
