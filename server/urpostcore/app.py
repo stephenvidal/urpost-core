@@ -16,6 +16,7 @@ from .db import init_db, make_engine, make_session_factory
 from .broadcast.engine import Broadcaster
 from .publisher import Publisher
 from .offload import OffloadRunner
+from . import r2
 from .series import SeriesRunner
 from .streambox import StreamboxWatcher
 from .videolink import VideoLinker
@@ -34,7 +35,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     series_runner = SeriesRunner(factory, broadcaster)
     offloader = OffloadRunner(settings, factory)
     video_linker = VideoLinker(factory)
-    streambox_watcher = StreamboxWatcher(settings, factory)
+    streambox_watcher = StreamboxWatcher(settings, factory, r2_for=lambda db, org_id: r2.client(settings, db, box, org_id))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):

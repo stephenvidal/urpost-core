@@ -151,6 +151,8 @@ def describe_streambox(action: str, d: dict[str, Any]) -> Found | None:
             "The streambox did not start recording. Check the box, then use an earlier recording for the empty week or skip it."
     if action == "streambox.failed":
         return "problem", "A streambox recording was not filed", d.get("why") or "Check Streambox."
+    if action == "streambox.r2_failed":
+        return "problem", "The R2 copy did not finish", (d.get("why") or "") + " The recording itself is safe in the library. Retry from Streambox."
     if action == "streambox.codec":
         return "problem", f"Check the video format: {title}", \
             f"It arrived as {d.get('video') or '?'}/{d.get('audio') or '?'}, not H.264/AAC. Facebook live needs H.264, so re-encode it before it goes live."

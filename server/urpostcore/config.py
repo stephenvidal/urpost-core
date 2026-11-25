@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     streambox_grace_s: int = 60  # a push that has been gone this long has ended (a box reconnecting keeps its feed)
     streambox_tick_s: float = 5
     streambox_match_h: float = 2  # a feed belongs to the schedule whose time is within this of its start
+    # Cloudflare R2 (a second copy of streambox recordings). Fallback values: a login saved in the app wins.
+    r2_account_id: str | None = None
+    r2_bucket: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: str | None = None
+    r2_prefix: str = ""
     # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
     web_dir: Path | None = None
 

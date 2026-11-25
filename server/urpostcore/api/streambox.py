@@ -73,6 +73,8 @@ def _feed_row(auth: Auth, f: StreamboxFeed, tz) -> dict:  # noqa: ANN001
         "goes_to": {"where": p["where"], "why": p["why"], "slot": _slot_info(auth, p.get("slot"), tz)},
         "chosen": bool(f.override_library or f.override_slot_id), "media_id": f.media_id, "content_id": f.content_id,
         "note": f.note, "duration_s": (f.detail or {}).get("duration_s"),
+        "r2": "copying" if (f.detail or {}).get("r2_working") else "copied" if (f.detail or {}).get("r2") else ("failed" if (f.detail or {}).get("r2_error") else None),
+        "r2_error": (f.detail or {}).get("r2_error"),
     }
 
 
@@ -219,3 +221,91 @@ def set_host(body: HostIn, request: Request, auth: Auth = Depends(require("strea
     auth.scope.audit("streambox.host", "", host=host or None)
     db.flush()
     return {"address": address(request, db, auth.org_id), "host": host or None}
+
+
+# ---- the R2 copy -----------------------------------------------------------------------------------------
+
+def _r2_view(request: Request, db: Session, org_id: int) -> dict:
+    from .. import r2
+
+    v = r2.load(request.app.state.settings, db, request.app.state.box, org_id)
+    return {"account_id": v["account_id"], "bucket": v["bucket"], "prefix": v["prefix"],
+            "key_id_tail": v["key_id"][-4:] if v["key_id"] else "", "secret_set": bool(v["secret"]),
+            "configured": bool(v["account_id"] and v["bucket"] and v["key_id"] and v["secret"])}
+
+
+@router.get("/r2")
+def r2_status(request: Request, auth: Auth = Depends(current)):
+    return _r2_view(request, auth.scope.db, auth.org_id)
+
+
+class R2In(BaseModel):
+    account_id: str = ""
+    bucket: str = ""
+    prefix: str = ""
+    key_id: str | None = None  # left out or empty: keep the saved one
+    secret: str | None = None  # same: never shown, so blank keeps it
+
+
+@router.put("/r2")
+def r2_save(body: R2In, request: Request, auth: Auth = Depends(require("streambox.manage"))):
+    from .. import r2
+
+    db = auth.scope.db
+    old = r2.load(request.app.state.settings, db, request.app.state.box, auth.org_id)
+    new = {"account_id": body.account_id.strip(), "bucket": body.bucket.strip(), "prefix": body.prefix.strip().strip("/"),
+           "key_id": (body.key_id or "").strip() or old["key_id"], "secret": (body.secret or "").strip() or old["secret"]}
+    if not re.fullmatch(r"[a-zA-Z0-9]{8,64}", new["account_id"]):
+        raise HTTPException(422, "The Cloudflare account id is the 32-character id from the R2 page")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,62}", new["bucket"]):
+        raise HTTPException(422, "A bucket name uses lower-case letters, numbers and dashes")
+    r2.save(db, request.app.state.box, auth.org_id, new)
+    auth.scope.audit("streambox.r2.save", "", bucket=new["bucket"])
+    db.flush()
+    return _r2_view(request, db, auth.org_id)
+
+
+@router.delete("/r2")
+def r2_forget(request: Request, auth: Auth = Depends(require("streambox.manage"))):
+    from .. import r2
+
+    r2.forget(auth.scope.db, auth.org_id)
+    auth.scope.audit("streambox.r2.remove", "")
+    auth.scope.db.flush()
+    return _r2_view(request, auth.scope.db, auth.org_id)
+
+
+@router.post("/r2/test")
+def r2_test(request: Request, auth: Auth = Depends(require("streambox.manage"))):
+    from .. import r2
+
+    c = r2.client(request.app.state.settings, auth.scope.db, request.app.state.box, auth.org_id,
+                  transport=getattr(request.app.state, "r2_transport", None))
+    if c is None:
+        raise HTTPException(409, "Save the account id, bucket and access key first")
+    try:
+        c.check()
+    except r2.R2Error as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True}
+
+
+@router.post("/feeds/{feed_id}/r2")
+def r2_retry(feed_id: int, request: Request, auth: Auth = Depends(require("streambox.manage"))):
+    from .. import r2
+    from ..models import MediaItem
+
+    f = auth.scope.get(StreamboxFeed, feed_id)
+    m = auth.scope.get(MediaItem, f.media_id) if f and f.media_id else None
+    if f is None or m is None or f.status != "done":
+        raise HTTPException(409, "That recording is not filed yet")
+    if m.offloaded_at:
+        raise HTTPException(409, "That file is on the NAS; bring it back first")
+    if r2.client(request.app.state.settings, auth.scope.db, request.app.state.box, auth.org_id) is None:
+        raise HTTPException(409, "Save the R2 login first")
+    if (f.detail or {}).get("r2_working"):
+        raise HTTPException(409, "A copy is already running")
+    f.detail = {**f.detail, "r2_working": True, "r2_error": None}
+    auth.scope.db.commit()  # the worker reads it from its own session
+    request.app.state.streambox.copy_later(f.id)
+    return _feed_row(auth, f, org_tz(auth.scope.db, auth.org_id))
