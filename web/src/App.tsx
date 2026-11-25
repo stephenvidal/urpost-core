@@ -63,9 +63,13 @@ export function App() {
       {me === null
         ? <Auth onDone={load} needsSetup={needsSetup} setNeedsSetup={setNeedsSetup} />
         : <Shell me={me} theme={theme} onSignOut={async () => { await api.logout(); setMe(null) }} />}
+      <span className="build-badge" aria-label="App version">{BUILD}</span>
     </Toasts>
   )
 }
+
+// The commit this build was made from (set by the image build; "dev" when built by hand). Shown on every page.
+const BUILD = (import.meta.env.VITE_BUILD as string | undefined)?.slice(0, 7) || 'dev'
 
 function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: () => void }) {
   const [tab, setTab] = useState<Tab>(() => {

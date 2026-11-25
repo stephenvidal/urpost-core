@@ -6,6 +6,9 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+# The commit, shown in the corner of every page. Passed by CI; after the dependency layers so they stay cached.
+ARG GIT_SHA=dev
+ENV VITE_BUILD=$GIT_SHA
 RUN npm run build
 
 FROM python:3.12-slim AS base

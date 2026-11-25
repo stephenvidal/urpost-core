@@ -15,7 +15,7 @@ file=()
 if [ "${1:-}" ] && [ -f "$1" ]; then file=(-f "$1"); shift; fi
 repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/urpost-core"
 cache="$repo:buildcache-$name"
-common=(--provenance=false --sbom=false --cache-from "type=registry,ref=$cache" "${file[@]}")
+common=(--build-arg "GIT_SHA=${GITHUB_SHA:-dev}" --provenance=false --sbom=false --cache-from "type=registry,ref=$cache" "${file[@]}")
 case "$mode" in
   load)
     local_tag=urpost-core:ci; [ "$name" = core ] || local_tag=urpost-core:ci-$name
