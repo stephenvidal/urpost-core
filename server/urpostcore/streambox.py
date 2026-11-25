@@ -238,7 +238,21 @@ def place(scope: Scope, feed: StreamboxFeed, tz) -> None:  # noqa: ANN001
                     when=as_utc(feed.started_at).isoformat())
 
 
-def finalize(settings, factory: sessionmaker[Session], feed_id: int, ffmpeg: str | None, ffprobe: str | None) -> None:  # noqa: ANN001
+def copy_to_r2(settings, db: Session, feed: StreamboxFeed, m: MediaItem, r2_for) -> None:  # noqa: ANN001
+    """The second copy. Best effort: a failure is written on the feed (and can be retried), never raised."""
+    from .r2 import R2Error, copy_media
+
+    r2 = r2_for(db, feed.org_id) if r2_for else None
+    if r2 is None:
+        return
+    try:
+        feed.detail = {**feed.detail, "r2": copy_media(r2, settings, m), "r2_error": None}
+    except (R2Error, OSError) as e:
+        feed.detail = {**feed.detail, "r2": None, "r2_error": str(e)[:300]}
+        Scope(db, feed.org_id).audit("streambox.r2_failed", str(feed.id), why=str(e)[:300])
+
+
+def finalize(settings, factory: sessionmaker[Session], feed_id: int, ffmpeg: str | None, ffprobe: str | None, r2_for=None) -> None:  # noqa: ANN001
     """Joins, checks and files one finished push. The caller has already claimed it (status `finishing`)."""
     with factory() as db:
         feed = db.get(StreamboxFeed, feed_id)
@@ -273,6 +287,8 @@ def finalize(settings, factory: sessionmaker[Session], feed_id: int, ffmpeg: str
             db.commit()
             log.info("streambox feed %s filed as media %s (%.0f s, %s/%s)", feed.id, m.id, info.get("duration_s") or 0,
                      info.get("video"), info.get("audio"))
+            copy_to_r2(settings, db, feed, m, r2_for)
+            db.commit()
             for part in parts:  # joined and filed: the loose segments go, and their folder (its name holds the key)
                 part.unlink(missing_ok=True)
                 try:
@@ -299,8 +315,8 @@ class StreamboxWatcher:
     """Every few seconds: note pushes that are on air, close the ones that have ended, and say when a schedule's
     feed never came. `paths` is how MediaMTX is asked (a fake in tests)."""
 
-    def __init__(self, settings, factory: sessionmaker[Session], paths: Callable[[], list[dict]] | None = None) -> None:  # noqa: ANN001
-        self.settings, self.factory = settings, factory
+    def __init__(self, settings, factory: sessionmaker[Session], paths: Callable[[], list[dict]] | None = None, r2_for=None) -> None:  # noqa: ANN001
+        self.settings, self.factory, self.r2_for = settings, factory, r2_for
         self.paths = paths or (lambda: fetch_paths(settings.streambox_api))
         self.ffmpeg = find_tool("ffmpeg", settings.ffmpeg)
         self.ffprobe = find_tool("ffprobe", settings.ffprobe)
@@ -350,10 +366,26 @@ class StreamboxWatcher:
             db.commit()
 
     def _finish_later(self, feed_id: int) -> None:
-        t = threading.Thread(target=finalize, args=(self.settings, self.factory, feed_id, self.ffmpeg, self.ffprobe), daemon=True,
+        t = threading.Thread(target=finalize, args=(self.settings, self.factory, feed_id, self.ffmpeg, self.ffprobe, self.r2_for), daemon=True,
                              name=f"urpost-streambox-{feed_id}")
         self._workers = [w for w in self._workers if w.is_alive()] + [t]
         t.start()
+
+    def copy_later(self, feed_id: int) -> None:
+        """A retry of the R2 copy, off the request (a big file takes longer than a request may)."""
+        t = threading.Thread(target=self._copy, args=(feed_id,), daemon=True, name=f"urpost-r2-{feed_id}")
+        self._workers = [w for w in self._workers if w.is_alive()] + [t]
+        t.start()
+
+    def _copy(self, feed_id: int) -> None:
+        with self.factory() as db:
+            feed = db.get(StreamboxFeed, feed_id)
+            m = db.get(MediaItem, feed.media_id) if feed and feed.media_id else None
+            if m is None:
+                return
+            copy_to_r2(self.settings, db, feed, m, self.r2_for)
+            feed.detail = {**feed.detail, "r2_working": False}
+            db.commit()
 
     def wait(self, seconds: float = 30) -> None:
         for w in list(self._workers):

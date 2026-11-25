@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, can, type Cadence, type SbFeed, type SbNewKey, type SbSlot } from '../api'
+import { api, can, type Cadence, type R2View, type SbFeed, type SbNewKey, type SbSlot } from '../api'
 import { useStore } from '../store'
 import { bytes, dateLong, dateShort, Empty, Field, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
 import { CADENCE_OPTIONS } from './Services'
@@ -97,8 +97,10 @@ export function StreamboxScreen() {
                   <span className="row-title">{f.series ?? 'Unmatched recording'} · {dateShort(f.started_at, tz)} {timeOf(f.started_at, tz)}</span>
                   <span className="muted">{f.status === 'done' ? <Where goes={f.goes_to} tz={tz} /> : f.status === 'receiving' ? `${bytes(f.bytes)} so far` : f.note ?? 'Working on it'}</span>
                   {f.note && f.status === 'done' && <span className="faint">{f.note}</span>}
+                  {f.r2 && <span className="faint">{f.r2 === 'copied' ? 'Backed up to R2' : f.r2 === 'copying' ? 'Copying to R2…' : `R2 copy failed: ${f.r2_error ?? ''}`}</span>}
                 </span>
                 <Pill tone={FEED[f.status].tone}>{FEED[f.status].label}</Pill>
+                {manage && f.r2 === 'failed' && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.retryR2(f.id); await sb.reload() }, 'Copying again')}>Retry R2 copy</button>}
                 {edit && f.status !== 'failed' && <button className="btn sm" onClick={() => setMoving(f)}>{f.chosen ? 'Change again' : 'Change where it goes'}</button>}
               </div>
             ))}
@@ -137,6 +139,8 @@ export function StreamboxScreen() {
           <div><button className="btn" disabled={busy} onClick={() => void run(async () => { setFresh(await api.newStreamboxKey('Church box')); await sb.reload() })}><Icon name="key" size={18} />Make a new key</button></div>
         </Section>
       )}
+
+      {manage && <R2Card />}
 
       {fresh && (
         <Sheet title="Your streambox key" eyebrow="Shown once" onClose={() => setFresh(null)}>
@@ -209,5 +213,38 @@ function HostField({ current, fromEnv, address, onSaved }: { current: string | n
       </Field>
       <div className="cluster"><button className="btn sm" disabled={busy}>Save name</button><span className="faint">{address ? `Address: ${address}` : 'No address yet'}</span></div>
     </form>
+  )
+}
+
+/** Where the second copy of each recording goes. Saved here, sealed; the secret is never shown again. */
+function R2Card() {
+  const r = useLoad(() => api.r2())
+  const { busy, run } = useDo()
+  const toast = useToast()
+  const d = r.data
+  if (!d) return null
+  return <R2Form key={d.configured ? d.key_id_tail + d.bucket : 'new'} d={d} busy={busy} onSave={(b) => run(async () => { await api.saveR2(b); await r.reload() }, 'Saved')}
+    onTest={() => void run(async () => { await api.testR2(); toast('R2 answered: the login works') })}
+    onRemove={() => { if (window.confirm('Remove the R2 login? Recordings already copied stay in the bucket; new ones are not copied.')) void run(async () => { await api.removeR2(); await r.reload() }, 'R2 login removed') }} />
+}
+
+function R2Form({ d, busy, onSave, onTest, onRemove }: { d: R2View; busy: boolean; onSave: (b: { account_id: string; bucket: string; prefix: string; key_id?: string; secret?: string }) => Promise<unknown>; onTest: () => void; onRemove: () => void }) {
+  const [f, setF] = useState({ account: d.account_id, bucket: d.bucket, prefix: d.prefix, keyId: '', secret: '' })
+  return (
+    <Section title="Back up to Cloudflare R2">
+      <p className="muted">Each recording is also copied to your R2 bucket. In Cloudflare: R2 › create a bucket, then Manage API tokens › create a token that can edit that bucket. Paste its access key id and secret here. {d.configured ? `Saved: key ending ${d.key_id_tail}, secret set.` : 'Nothing saved yet.'}</p>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void onSave({ account_id: f.account, bucket: f.bucket, prefix: f.prefix, key_id: f.keyId, secret: f.secret }) }}>
+        <Field label="Cloudflare account id"><input className="input" value={f.account} onChange={(e) => setF({ ...f, account: e.target.value })} autoComplete="off" required /></Field>
+        <Field label="Bucket name"><input className="input" value={f.bucket} onChange={(e) => setF({ ...f, bucket: e.target.value })} autoComplete="off" required /></Field>
+        <Field label="Folder inside the bucket (optional)"><input className="input" value={f.prefix} onChange={(e) => setF({ ...f, prefix: e.target.value })} autoComplete="off" /></Field>
+        <Field label={d.configured ? 'Access key id (leave empty to keep)' : 'Access key id'}><input className="input" value={f.keyId} onChange={(e) => setF({ ...f, keyId: e.target.value })} autoComplete="off" required={!d.configured} /></Field>
+        <Field label={d.configured ? 'Secret access key (leave empty to keep)' : 'Secret access key'}><input className="input" type="password" value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} autoComplete="new-password" required={!d.configured} /></Field>
+        <div className="cluster">
+          <button className="btn primary" disabled={busy}>Save</button>
+          {d.configured && <button type="button" className="btn" disabled={busy} onClick={onTest}>Test the login</button>}
+          {d.configured && <button type="button" className="btn quiet danger" disabled={busy} onClick={onRemove}>Remove</button>}
+        </div>
+      </form>
+    </Section>
   )
 }

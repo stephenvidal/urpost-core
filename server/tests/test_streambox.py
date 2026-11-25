@@ -308,3 +308,100 @@ def test_off_by_default_and_checked(owner):
     s = owner.post("/api/series", json={"name": "x", "weekday": 1, "time": "10:00"}).json()
     assert s["recording_cadence"] == "off"
     assert owner.get("/api/streambox").json()["enabled"] is False
+
+
+# ---- the R2 copy ---------------------------------------------------------------------------------------
+
+def test_the_signer_matches_the_published_aws_example():
+    from urpostcore.r2 import sign
+
+    h = {"host": "example.amazonaws.com", "x-amz-date": "20150830T123600Z"}
+    got = sign("GET", "/", "", h, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "20150830T123600Z",
+               "AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "us-east-1", "service")
+    assert got.endswith("Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31")
+
+
+class FakeR2:
+    """A bucket in memory: records requests, accepts only the right key, answers HEAD with the stored size."""
+
+    def __init__(self):
+        import httpx
+
+        self.objects, self.seen = {}, []
+        self.transport = httpx.MockTransport(self.handle)
+
+    def handle(self, request):
+        import httpx
+
+        self.seen.append((request.method, request.url.path, request.headers.get("authorization", "")))
+        if "Credential=GOODKEY/" not in request.headers.get("authorization", ""):
+            return httpx.Response(403)
+        parts = request.url.path.split("/", 2)
+        if parts[1] != "church-bucket":
+            return httpx.Response(404)
+        name = parts[2] if len(parts) > 2 else ""
+        if request.method == "PUT":
+            self.objects[name] = request.read()
+            return httpx.Response(200)
+        if request.method == "HEAD" and name:
+            return httpx.Response(200, headers={"content-length": str(len(self.objects[name]))}) if name in self.objects else httpx.Response(404)
+        return httpx.Response(200)
+
+
+def save_r2(c, **over):
+    body = {"account_id": "a" * 32, "bucket": "church-bucket", "key_id": "GOODKEY", "secret": "s3cret-value"} | over
+    return c.put("/api/streambox/r2", json=body)
+
+
+def test_the_r2_login_is_saved_sealed_and_never_shown(box):
+    r = save_r2(box).json()
+    assert r["configured"] and r["secret_set"] and r["key_id_tail"] == "DKEY" and "s3cret-value" not in str(r)
+    assert "s3cret-value" not in str(box.get("/api/streambox/r2").json())
+    again = box.put("/api/streambox/r2", json={"account_id": "a" * 32, "bucket": "church-bucket"}).json()
+    assert again["secret_set"] and again["key_id_tail"] == "DKEY"  # blank keeps what is saved
+    assert box.put("/api/streambox/r2", json={"account_id": "x", "bucket": "church-bucket"}).status_code == 422
+    assert box.delete("/api/streambox/r2").json()["configured"] is False
+
+
+def test_the_r2_test_says_why_it_failed(box):
+    assert box.post("/api/streambox/r2/test").status_code == 409
+    fake = FakeR2()
+    box.app.state.r2_transport = fake.transport
+    save_r2(box, key_id="WRONG")
+    r = box.post("/api/streambox/r2/test")
+    assert r.status_code == 502 and "refused the access key" in r.json()["detail"]
+    save_r2(box, key_id="GOODKEY")
+    assert box.post("/api/streambox/r2/test").json() == {"ok": True}
+    save_r2(box, bucket="other-bucket")
+    assert "not found" in box.post("/api/streambox/r2/test").json()["detail"]
+
+
+@needs_ffmpeg
+def test_a_filed_recording_is_copied_to_r2_and_a_failure_can_be_retried(box, tmp_path, short_video):
+    import httpx
+
+    fake = FakeR2()
+    save_r2(box)
+    box.app.state.streambox.r2_for = lambda db, org: __import__("urpostcore.r2", fromlist=["x"]).client(
+        box.app.state.settings, db, box.app.state.box, org, transport=fake.transport)
+    make_study(box)
+    k = standing_key(box)
+    push(box, k["id"], T0 + timedelta(minutes=5), tmp_path, short_video)
+    feed = box.get("/api/streambox").json()["feeds"][0]
+    assert feed["r2"] == "copied", feed
+    with box.app.state.session_factory() as db:
+        f = db.scalars(select(StreamboxFeed)).one()
+        m = db.get(MediaItem, f.media_id)
+        assert fake.objects[f.detail["r2"]["key"]] == (tmp_path / "data" / "media" / "1" / f"{m.id}-streambox-{f.id}.mp4").read_bytes()
+    # a refused login: the recording is still filed, the copy says failed, and a retry works once it is fixed
+    fake.objects.clear()
+    save_r2(box, key_id="BADKEY")
+    box.app.state.streambox.r2_for = lambda db, org: __import__("urpostcore.r2", fromlist=["x"]).client(
+        box.app.state.settings, db, box.app.state.box, org, transport=fake.transport)
+    assert box.post(f"/api/streambox/feeds/{feed['id']}/r2").status_code == 200
+    box.app.state.streambox.wait()
+    assert box.get("/api/streambox").json()["feeds"][0]["r2"] == "failed"
+    save_r2(box, key_id="GOODKEY")
+    box.post(f"/api/streambox/feeds/{feed['id']}/r2")
+    box.app.state.streambox.wait()
+    assert box.get("/api/streambox").json()["feeds"][0]["r2"] == "copied" and fake.objects

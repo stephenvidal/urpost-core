@@ -76,6 +76,7 @@ export type SbSlot = { id: number; series_id: number; series: string; status: st
 export type SbFeed = {
   id: number; status: 'receiving' | 'finishing' | 'done' | 'failed'; started_at: string; ended_at: string | null; bytes: number
   series: string | null; matched: SbSlot | null; goes_to: { where: 'slot' | 'library' | 'ask'; why: string; slot: SbSlot | null }
+  r2: 'copying' | 'copied' | 'failed' | null; r2_error: string | null
   chosen: boolean; media_id: number | null; content_id: number | null; note: string | null; duration_s: number | null
 }
 export type Streambox = {
@@ -86,6 +87,7 @@ export type Streambox = {
   missed: { slot: SbSlot; empty: SbSlot }[]
   schedules: { id: number; name: string; kind: ScheduleKind; recording_cadence: Cadence }[]
 }
+export type R2View = { account_id: string; bucket: string; prefix: string; key_id_tail: string; secret_set: boolean; configured: boolean }
 export type SbNewKey = { id: number; secret: string; stream_key: string; address: string | null; url: string | null; label: string }
 export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
 export type Media = {
@@ -299,6 +301,11 @@ export const api = {
   streambox: () => call<Streambox>('GET', '/api/streambox'),
   newStreamboxKey: (label: string) => call<SbNewKey>('POST', '/api/streambox/keys', { label }),
   setStreamboxHost: (host: string) => call<{ address: string | null; host: string | null }>('PUT', '/api/streambox/host', { host }),
+  r2: () => call<R2View>('GET', '/api/streambox/r2'),
+  saveR2: (b: { account_id: string; bucket: string; prefix: string; key_id?: string; secret?: string }) => call<R2View>('PUT', '/api/streambox/r2', b),
+  removeR2: () => call<R2View>('DELETE', '/api/streambox/r2'),
+  testR2: () => call<{ ok: boolean }>('POST', '/api/streambox/r2/test'),
+  retryR2: (feedId: number) => call<SbFeed>('POST', `/api/streambox/feeds/${feedId}/r2`),
   revokeStreamboxKey: (id: number) => call('DELETE', `/api/streambox/keys/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
