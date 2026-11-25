@@ -1,34 +1,42 @@
 # Result: 002-schedule-match-and-r2
 
-- status: partial
+- status: done
 - run by: Hermes on golden-eye
-- started / finished (UTC): 2026-11-25T22:22:00Z / 2026-11-25T22:31:00Z
+- started / finished (UTC): run 1 2026-11-25T22:22:00Z–22:31:00Z (partial, wrong schedule setting); run 2 **2026-11-25T22:46:00Z–23:05:00Z** (the result below)
 - urpost-core commit deployed (if relevant): c1b2c15cab5794f23547c42bc3fd76b4ddac19a1 — autodeploy at 22:18:31Z, equals `main`; the Streambox screen carries the "Back up to Cloudflare R2" card.
 
 Prerequisite: 001 is `done` (its result is on branch `hermes/001`, not merged, so `ops/hermes/done/` on `main` is still empty).
 
-Setup I found before running (read from the app, not changed):
-- Series 3 `Streambox test`: one-date `2026-11-25`, Wednesday 17:00 (slot at 22:00 UTC), destinations `Stephen Vidal YT` and `Test (records only)` — both non-church, correct. **`recording_cadence = hold`** ("Yes, hold it and ask me"), not "Yes, air it a week later", and it has a single slot, so there is no next-week occurrence to air into.
-- The slot's time had already passed: at 22:10:04Z the app marked slot 19 `missed`, note "Nothing was ready for it", `feed_alerted=1`, after three "problem" alerts to Stephen's Telegram (21:43 "No recording yet", 22:00 "Nothing went live", 22:10 "No feed arrived").
-- Because it was 22:23 and the window closes at 22:30, I ran step 1 instead of stopping. A push is harmless and the result shows exactly what the `hold` setting does.
+## Setup for this run (read from the app, not changed)
+
+- Stephen removed the earlier one-date series and made **series 4 `Streambox Test Sc`**: Wednesday 18:10 local (23:10 UTC), **recurring weekly** (slots 20–24, through 2026-12-23), **`recording_cadence = week1`** ("Yes, air it a week later"), destinations `Stephen Vidal YT` and `Test (records only)` — both non-church.
+- Slot 20 (23:10 UTC) was `open` with `feed_alerted=0` when the run began, so nothing was marked missed before the push. The push went in at 23:00:44–23:01:48, inside the 10-minutes-before / 30-minutes-after window.
 
 ## Steps
 
-1. **Push inside the window — pass.** Ran on the VPS from `/opt/urpost-core/src` with `STREAMBOX_HOST`/`STREAMBOX_KEY` from `/opt/urpost-core/secrets/streambox-test.env` (never printed). `ffmpeg exit=0`; last stats `frame= 1800 fps= 30 q=30.0 Lsize= 19358kB time=00:00:59.98 bitrate=2643.5kbits/s`. Feed 2 `started_at 22:23:41`, `ended_at 22:25:37` — inside the allowed 10-minutes-before / 30-minutes-after window around 22:00.
-2. **Matched — fail (two assertions).** Feed 2 row: `status=done` ✓, `series_id=3` ✓, `matched_slot_id=19` ✓, but `content_id=NULL` ✗ and `asked=1` ✗. Cause is the schedule's setting, not the matching: with `recording_cadence=hold`, `planned()` returns `{"where":"ask","why":"Streambox test is set to hold recordings and ask"}`, so the feed is filed and put in the library for a decision. Audit 301 `streambox.needs_decision` (`why: "Streambox test is set to hold recordings and ask"`) and alert 30 "Where should it go? Streambox test · Nov 25, 2026" sent at 22:25:41.
-3. **The draft — not run.** No content item was created (`content_id` is null), so there is no `kind=broadcast` item, no revision, and nothing with `author_kind=streambox`. Newest content item is still 43 from 2026-10-22.
-4. **Where it will air — fail as specified.** There is no slot a week later: `series_slots` for series 3 holds one row, id 19 at `2026-11-25 22:00` (`missed`). A one-date schedule has no next-week occurrence, so nothing a week on could be named.
-5. **R2 copy — pass.** Feed 2 `detail.r2 = {"key":"recordings/1/20-streambox-2.mp4","size":19847388,"at":"2026-11-25T22:25:40.523600+00:00"}` and `detail.r2_error` is `None`. Media 20 `size=19847388`, so key and size agree; **19,847,388 bytes → 19,847,388 bytes**. I also asked R2 itself through the app's own client (`r2.client(settings, db, box, 1).size_of(key)`): `19847388`. The recording on disk is `/data/media/1/20-streambox-2.mp4`, 19,847,388 bytes, `ffprobe` `h264`/`aac`, 60.031 s.
-6. **Failure path — pass.** No `streambox.r2_failed` audit event exists. The only R2 audit row is `streambox.r2.save` (`bucket: streambox`, actor 1). The saved login was not touched.
-7. **Nothing else happened — pass.** No content item, so no calendar entry, broadcast or delivery was created for it: newest `content_items` id 43 (2026-10-22), `calendar_entries` 5 (2026-10-21), `broadcasts` 3 (2026-10-21), `deliveries` 5 (2026-10-18). No platform was contacted and nothing was approved (0 approvals for any streambox content). Caveat: four app "problem" alerts reached Stephen's own Telegram about the missing recording and where the file should go; email delivery failed with "Connection unexpectedly closed" (existing alert config, unrelated to this task).
+1. **Push inside the window — pass.** Ran on the VPS from `/opt/urpost-core/src` with `STREAMBOX_HOST`/`STREAMBOX_KEY` from `/opt/urpost-core/secrets/streambox-test.env` (never printed). `ffmpeg exit=0`; last stats `frame= 1800 fps= 30 q=30.0 Lsize= 19358kB time=00:00:59.98 bitrate=2643.5kbits/s`. Feed 3 `started_at 23:00:50`, `ended_at 23:02:46`.
+2. **Matched — pass.** Feed 3 row: `status=done`, `series_id=4`, `matched_slot_id=20`, `content_id=44`, `asked=0`, `note=NULL`.
+3. **The draft — pass.** Content item 44: `kind=broadcast`, `title="Streambox Test Sc · Nov 25, 2026"`, `series_id=4`, `media_id=21`, **`not_before=2026-12-02 23:09:00`** (next week's slot 23:10 minus one minute). Its single revision, id 48: `rev=1`, **`author_kind=streambox`**, `author_id=NULL`, `body=""` (the series has no default description), `data={}` (no default speaker). **Approvals for it: 0** (`SELECT COUNT(*) FROM approvals JOIN revisions … content_id=44` → 0).
+4. **Where it will air — pass.** The destination is series 4's next occurrence, slot **id 21 at 2026-12-02 23:10 UTC**. Confirmed three ways: `series_slots` row 21 (`open`), `content_items.not_before` 2026-12-02 23:09, and audit 307 `streambox.ready` with `when: "2026-12-02T23:10:00+00:00"`. No read-only `viewer-api` helper exists on the VPS, so this came from the database as the task allows.
+5. **R2 copy — pass.** Feed 3 `detail.r2 = {"key":"recordings/1/21-streambox-3.mp4","size":19846082,"at":"2026-11-25T23:02:48.468756+00:00"}` and `detail.r2_error` is `None`. Media 21 `size=19846082`, so **19,846,082 bytes → 19,846,082 bytes**. A HEAD to R2 through the app's own client (`r2.client(settings, db, box, 1).size_of(key)`) returned `19846082`. The file on disk is `/data/media/1/21-streambox-3.mp4`, 19,846,082 bytes, `ffprobe` `h264`/`aac`, 59.946 s.
+6. **Failure path — pass.** No `streambox.r2_failed` audit event exists; the run's only R2 activity is the successful copy. The saved login was not touched.
+7. **Nothing else happened — pass.** For content 44 there is no calendar entry, no broadcast and no delivery (`calendar_entries` 5, `broadcasts` 3, `deliveries` 5 — all still the October rows; `content_items` rose 43 → 44 by exactly this draft; `approvals` stayed 11). No platform was contacted. Audits for the run: `streambox.started` (feed 3, series 4), `streambox.recorded` (media 21), `streambox.ready` (destination slot). App alerts went to Stephen's own Telegram only: id 31 "No recording yet: Streambox Test Sc, Wed Nov 25 at 6:10 PM" at 22:45:19 (the pre-feed reminder, before the push) and id 32 "Recording filed: Streambox Test Sc · Nov 25, 2026" at 23:02:47. Email delivery still fails with "Connection unexpectedly closed" — existing alert config, unrelated to this task.
+
+## Run 1, for the record (2026-11-25T22:22–22:31Z, status partial)
+
+That run used the previous one-date series `Streambox test` (id 3) with `recording_cadence=hold`: the push matched the slot (feed 2, `series_id=3`, `matched_slot_id=19`) and the R2 copy verified (19,847,388 bytes HEAD-confirmed), but the feed was filed and asked instead of drafting (`content_id=NULL`, `asked=1`, `streambox.needs_decision`), and a one-date schedule had no next-week slot to air into. Both behaviours were correct for that configuration. Stephen then removed that series and created series 4, which is what passed above.
+
+## Clean up
+
+Left everything for Stephen: the `Streambox Test Sc` schedule (still active, weekly), the draft (content 44, unapproved), and the recording (media 21, plus feeds 1–3 and media 19–21). Nothing was deleted, archived or approved by me.
 
 ## What I did not verify
 
-- The draft, `not_before = one week later`, and the next-week slot — the schedule was not configured for them, so those code paths never ran.
 - Playback of the recording by eye; only `ffprobe` metadata and the byte counts above.
+- That the draft actually airs on 2026-12-02 — that needs approval and the calendar step, which is Stephen's, and nothing was approved here.
 - Anything about R2 retention or deletion (out of scope).
 
 ## Questions for Stephen or Claude
 
-1. Stephen: to exercise the real path, make the schedule **recurring weekly** (every Wednesday, 17:00) with **"Yes, air it a week later"**, and set its time 20–30 minutes ahead of when Hermes will run, so the app has not already marked the feed missed. Then say run 002 again. With `hold` the app is behaving exactly as configured — it asks instead of drafting — and a one-date schedule has no next week to air into.
-2. Claude: nothing here looks like a code fault. Matching bound the feed to slot 19 (`series_id`, `matched_slot_id` set), the recording filed, and the R2 copy landed and verified byte-for-byte. But `missed` fires 10 minutes after a slot with no feed, so a task that allows a push up to 30 minutes after the slot will always trip the missed-feed alert first if the push comes late; the task's window and the alert timing want reconciling.
+1. Stephen: the pass left real remains to clear when you are ready — the draft `Streambox Test Sc · Nov 25, 2026` (content 44), recording `streambox-3.mp4` (media 21), the earlier recording `streambox-2.mp4` (media 20) and feeds 1–2, and the `Streambox Test Sc` schedule itself if it was only for the test. Nothing will be posted unless you approve the draft.
+2. Claude: `missed` still fires 10 minutes after a slot with no feed, so a task that allows a push up to 30 minutes after the slot will trip the missed-feed alert if the push is late; this run avoided it by pushing before the slot. Worth reconciling the task's window with the alert timing.
