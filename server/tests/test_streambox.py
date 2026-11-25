@@ -60,7 +60,7 @@ def standing_key(c):
 
 def segment(box, key_id, video, tmp_path, at):
     """What MediaMTX leaves behind: an MPEG-TS copy of the push, in the folder named after the path."""
-    d = tmp_path / "rec" / "in" / f"k{key_id}"
+    d = tmp_path / "rec" / "in" / f"k{key_id}-abc"
     d.mkdir(parents=True, exist_ok=True)
     out = d / "2026-12-02_23-30-00-000000.ts"
     subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(video), "-c", "copy", "-f", "mpegts", str(out)], check=True)
@@ -71,7 +71,7 @@ def segment(box, key_id, video, tmp_path, at):
 def push(c, key_id, at, tmp_path, video):
     """The box starts pushing, stops, and the grace period passes."""
     w = c.app.state.streambox
-    c.app.state.live = [f"in/k{key_id}"]
+    c.app.state.live = [f"in/k{key_id}-abc"]
     w.tick(at)
     segment(c, key_id, video, tmp_path, at)
     c.app.state.live = []
@@ -82,29 +82,27 @@ def push(c, key_id, at, tmp_path, video):
 
 # ---- the MediaMTX gate ----------------------------------------------------------------------------------
 
-def gate(c, path, password, token=TOKEN, action="publish"):
-    return c.post(f"/api/streambox/mtx/auth?t={token}", json={"action": action, "path": path, "password": password, "query": ""})
+def gate(c, path, token=TOKEN, action="publish"):
+    return c.post(f"/api/streambox/mtx/auth?t={token}", json={"action": action, "path": path})
 
 
 def test_only_a_live_key_may_publish(box):
     k = standing_key(box)
-    path = f"in/k{k['id']}"
-    assert gate(box, path, k["secret"]).status_code == 200
-    assert gate(box, path, "wrong").status_code == 401
-    assert gate(box, path, k["secret"], token="nope").status_code == 401
-    assert gate(box, path, k["secret"], action="read").status_code == 401
-    assert gate(box, "in/k999", k["secret"]).status_code == 401
-    q = box.post(f"/api/streambox/mtx/auth?t={TOKEN}", json={"action": "publish", "path": path, "query": f"pass={k['secret']}"})
-    assert q.status_code == 200  # the secret may come as the pass query
+    path = f"in/{k['stream_key']}"
+    assert gate(box, path).status_code == 200
+    assert gate(box, f"in/k{k['id']}-{'0' * 24}").status_code == 401
+    assert gate(box, path, token="nope").status_code == 401
+    assert gate(box, path, action="read").status_code == 401
+    assert gate(box, f"in/k999-{k['secret']}").status_code == 401
     assert box.delete(f"/api/streambox/keys/{k['id']}").status_code == 200
-    assert gate(box, path, k["secret"]).status_code == 401
+    assert gate(box, path).status_code == 401
 
 
 def test_the_gate_needs_no_token_but_refuses_anything_that_came_through_a_proxy(tmp_path):
     settings = Settings(_env_file=None, data_dir=tmp_path / "d", publisher=False, streambox_dir=tmp_path / "rec")
     c = setup_org(TestClient(create_app(settings, engine=make_engine(settings))))
     k = standing_key(c)
-    body = {"action": "publish", "path": f"in/k{k['id']}", "password": k["secret"]}
+    body = {"action": "publish", "path": f"in/{k['stream_key']}"}
     assert c.post("/api/streambox/mtx/auth", json=body).status_code == 200
     assert c.post("/api/streambox/mtx/auth", json=body, headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 401
 
@@ -158,7 +156,7 @@ def test_a_push_during_the_study_is_filed_to_air_a_week_later(box, tmp_path, sho
         assert {e.action for e in db.scalars(select(AuditEvent))} >= {"streambox.started", "streambox.recorded", "streambox.ready"}
     card = box.get("/api/streambox").json()
     assert card["feeds"][0]["goes_to"]["slot"]["scheduled_at"].startswith("2026-12-09")
-    assert not (tmp_path / "rec" / "in" / f"k{k['id']}" / "2026-12-02_23-30-00-000000.ts").exists()
+    assert not (tmp_path / "rec" / "in" / f"k{k['id']}-abc" / "2026-12-02_23-30-00-000000.ts").exists()
 
 
 @needs_ffmpeg
@@ -220,7 +218,7 @@ def test_a_key_for_one_date_never_guesses(box):
     s = make_study(box)
     k = box.post("/api/streambox/keys", json={"slot_id": 3}).json()
     w = box.app.state.streambox
-    box.app.state.live = [f"in/k{k['id']}"]
+    box.app.state.live = [f"in/k{k['id']}-abc"]
     w.tick(T0 + timedelta(days=30))  # nowhere near any time: the key alone says which date
     with box.app.state.session_factory() as db:
         f = db.scalars(select(StreamboxFeed)).one()
@@ -231,11 +229,11 @@ def test_a_push_that_reconnects_stays_one_feed(box):
     make_study(box)
     k = standing_key(box)
     w = box.app.state.streambox
-    box.app.state.live = [f"in/k{k['id']}"]
+    box.app.state.live = [f"in/k{k['id']}-abc"]
     w.tick(T0)
     box.app.state.live = []
     w.tick(T0 + timedelta(seconds=20))  # a blip, inside the grace period
-    box.app.state.live = [f"in/k{k['id']}"]
+    box.app.state.live = [f"in/k{k['id']}-abc"]
     w.tick(T0 + timedelta(seconds=30))
     with box.app.state.session_factory() as db:
         assert len(db.scalars(select(StreamboxFeed)).all()) == 1
@@ -246,7 +244,7 @@ def test_a_feed_with_nothing_recorded_fails_honestly(box):
     make_study(box)
     k = standing_key(box)
     w = box.app.state.streambox
-    box.app.state.live = [f"in/k{k['id']}"]
+    box.app.state.live = [f"in/k{k['id']}-abc"]
     w.tick(T0)
     box.app.state.live = []
     w.tick(T0 + timedelta(seconds=120))

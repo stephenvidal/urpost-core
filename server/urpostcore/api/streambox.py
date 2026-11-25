@@ -37,7 +37,7 @@ def mtx_auth(body: dict, request: Request, t: str | None = None, db: Session = D
     """MediaMTX asks this before it lets a push start. Reads and playback are never allowed; only a live key may publish."""
     if not request.app.state.streambox.enabled or not _mtx_ok(request, t):
         raise HTTPException(401, "No")
-    if body.get("action") != "publish" or sb.check_push(db, body.get("path") or "", sb.password_of(body)) is None:
+    if body.get("action") != "publish" or sb.check_push(db, body.get("path") or "") is None:
         raise HTTPException(401, "No")
     return {}
 

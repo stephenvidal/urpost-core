@@ -85,8 +85,9 @@ push in the library. One-time steps on the VPS:
    VPS directly, using a DNS name that points at the VPS and is not the proxied tunnel name. Enter that name in the app
    (Settings › Streambox › Server name); `URPOST_STREAMBOX_HOST` is only a fallback.
 3. In the app: Settings › Streambox › Make a new key (shown once), then turn on "Recorded by the streambox" per schedule.
-   The box's stream key is `k<id>?pass=<secret>`; if it cannot take a `?` key, test with the full address first.
-Rehearse with a test push from any computer before relying on it: `ffmpeg -re -f lavfi -i testsrc -f lavfi -i sine -c:v libx264 -c:a aac -t 60 -f flv "<full address>"`.
+   In the OSEE GoStream (or any box) use its custom RTMP destination: the app's "Server address" goes in the URL field and
+   "Stream key" in the key field, exactly like a YouTube key. It is a plain key, `k<id>-<secret>`.
+Rehearse before the box is turned on: `deploy/mediamtx/test-push.sh <server address> <stream key> [seconds]` pushes a test pattern with a tone (H.264/AAC, like the box) from any computer with ffmpeg.
 Not run on the VPS yet.
 
 ## Things to know

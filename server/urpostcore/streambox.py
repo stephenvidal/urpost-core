@@ -22,7 +22,6 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs
 from urllib.request import Request, urlopen
 
 from sqlalchemy import select, update
@@ -40,7 +39,7 @@ log = logging.getLogger("urpost.streambox")
 
 CADENCES = ("off", "week1", "week2", "week3", "hold")
 WEEKS = {"week1": 1, "week2": 2, "week3": 3}
-PATH_PREFIX = "in/k"  # the stream path is in/k<key id>; the secret goes as the `pass` query (never in a path or a file name)
+PATH_RE = re.compile(r"in/k(\d+)-([0-9a-f]+)")  # the stream key is k<id>-<secret>, a plain key like YouTube's; the box adds it after .../in/
 MISSED_AFTER_MIN = 10  # a schedule with nothing arriving this long after its start is a missed feed
 MISSED_WINDOW_H = 6  # ...and is only worth saying for this long
 SLACK = timedelta(hours=12)  # "a week later" means the occurrence about a week on, never a different weekday
@@ -54,29 +53,24 @@ def _hash(secret: str) -> str:
 
 def make_key(scope: Scope, label: str, slot_id: int | None = None) -> tuple[StreamboxKey, str]:
     """A new key and its secret, which the caller shows once."""
-    secret = secrets.token_urlsafe(18)
+    secret = secrets.token_hex(12)
     k = scope.add(StreamboxKey(label=label[:200], slot_id=slot_id, secret_hash=_hash(secret), created_by=scope.actor_id))
     return k, secret
 
 
 def stream_key_text(key_id: int, secret: str) -> str:
-    return f"k{key_id}?pass={secret}"
+    return f"k{key_id}-{secret}"
 
 
-def check_push(db: Session, path: str, password: str) -> StreamboxKey | None:
+def check_push(db: Session, path: str) -> StreamboxKey | None:
     """The key a push is allowed with, else None. Revoked and unknown keys are refused alike."""
-    m = re.fullmatch(re.escape(PATH_PREFIX) + r"(\d+)", path or "")
+    m = PATH_RE.fullmatch(path or "")
     if not m:
         return None
     k = db.get(StreamboxKey, int(m.group(1)))
-    if k is None or k.revoked_at is not None or not password:
+    if k is None or k.revoked_at is not None:
         return None
-    return k if hmac.compare_digest(k.secret_hash, _hash(password)) else None
-
-
-def password_of(body: dict) -> str:
-    q = parse_qs(body.get("query") or "")
-    return body.get("password") or (q.get("pass") or [""])[0]
+    return k if hmac.compare_digest(k.secret_hash, _hash(m.group(2))) else None
 
 
 # ---- where a feed goes --------------------------------------------------------------------------------------
@@ -251,7 +245,7 @@ def finalize(settings, factory: sessionmaker[Session], feed_id: int, ffmpeg: str
         scope = Scope(db, feed.org_id)
         rec_dir = (settings.streambox_dir or Path("."))
         try:
-            parts = segments(rec_dir / "in" / f"k{feed.key_id}", as_utc(feed.started_at))
+            parts = [x for d in sorted((rec_dir / "in").glob(f"k{feed.key_id}-*")) for x in segments(d, as_utc(feed.started_at))]
             if not parts:
                 raise RuntimeError("MediaMTX recorded nothing for this push")
             if not ffmpeg:
@@ -277,8 +271,12 @@ def finalize(settings, factory: sessionmaker[Session], feed_id: int, ffmpeg: str
             scope.audit("streambox.recorded", str(feed.id), title=title, media_id=m.id)
             place(scope, feed, tz)
             db.commit()
-            for part in parts:  # joined and filed: the loose segments go
+            for part in parts:  # joined and filed: the loose segments go, and their folder (its name holds the key)
                 part.unlink(missing_ok=True)
+                try:
+                    part.parent.rmdir()
+                except OSError:
+                    pass
         except Exception as e:  # noqa: BLE001 - recorded segments stay on disk for a person to look at
             db.rollback()
             feed = db.get(StreamboxFeed, feed_id)
@@ -317,8 +315,9 @@ class StreamboxWatcher:
         try:
             for p in self.paths():
                 name = p.get("name") or ""
-                if name.startswith(PATH_PREFIX) and name[len(PATH_PREFIX):].isdigit() and p.get("ready"):
-                    live[int(name[len(PATH_PREFIX):])] = p
+                m = re.match(r"in/k(\d+)-", name)
+                if m and p.get("ready"):
+                    live[int(m.group(1))] = p
         except Exception as e:  # noqa: BLE001 - MediaMTX being down must not stop the clock; try again next tick
             log.warning("streambox: MediaMTX did not answer (%s)", e)
             return

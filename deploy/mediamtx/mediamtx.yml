@@ -22,9 +22,9 @@ authHTTPExclude:
 pathDefaults:
   record: no
 
-# Only in/k<key id> exists. Any other path is refused, and so is a push whose key core does not know.
+# Only in/k<id>-<secret> exists. Any other path is refused, and so is a push whose key core does not know.
 paths:
-  "~^in/k[0-9]+$":
+  "~^in/k[0-9]+-[0-9a-f]+$":
     record: yes
     recordFormat: mpegts          # a push cut off by power or network still plays up to that moment
     recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
