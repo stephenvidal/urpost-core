@@ -1,6 +1,6 @@
 # Hermes task queue
 
-Claude (in the urPost project) can't reach the VPS (golden-eye). Hermes can. This folder is how work gets across.
+Claude (in the urPost project) can't reach the servers. Hermes can. Note: urpost-core runs on the VPS `srv1388017` (31.187.72.46) under `/opt/urpost-core`; Hermes runs on golden-eye and reaches it over SSH. Core has no `viewer-api` helper; check its state with the database or `docker compose -p urpost-core logs core` (a filed recording logs `streambox feed N filed`). This folder is how work gets across.
 
 ## The protocol
 1. Claude writes a task as `ops/hermes/inbox/NNN-short-name.md` and merges it to `main`.
