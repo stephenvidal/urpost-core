@@ -551,3 +551,9 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .review-thumb img { width: 100%; }
 .review-thumb .faint { padding: 16px; text-align: center; }
 .review-body { margin: 0; white-space: pre-wrap; padding: 12px 14px; background: var(--surface2); border-radius: var(--r-m); max-height: 220px; overflow: auto; }
+
+/* Development: the running build, bottom right on every page (above the phone nav). */
+.build-badge { position: fixed; right: .5rem; bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); z-index: 60; pointer-events: none;
+  font: 600 .68rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; padding: .3rem .5rem; border-radius: 999px;
+  color: var(--ink3); background: color-mix(in srgb, var(--surface, #fff) 85%, transparent); border: 1px solid var(--line, rgba(128,128,128,.3)); }
+@media (min-width: 960px) { .build-badge { bottom: .5rem; } }
