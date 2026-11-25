@@ -40,3 +40,13 @@ Left everything for Stephen: the `Streambox Test Sc` schedule (still active, wee
 
 1. Stephen: the pass left real remains to clear when you are ready — the draft `Streambox Test Sc · Nov 25, 2026` (content 44), recording `streambox-3.mp4` (media 21), the earlier recording `streambox-2.mp4` (media 20) and feeds 1–2, and the `Streambox Test Sc` schedule itself if it was only for the test. Nothing will be posted unless you approve the draft.
 2. Claude: `missed` still fires 10 minutes after a slot with no feed, so a task that allows a push up to 30 minutes after the slot will trip the missed-feed alert if the push is late; this run avoided it by pushing before the slot. Worth reconciling the task's window with the alert timing.
+
+## After the run — approval (Stephen's instruction, 2026-11-25T23:19:21Z)
+
+Stephen asked Hermes to approve the draft as an admin. Signed in as `codex@nsystems.live` (`role: admin`; Hermes' own account is `monitor` and cannot approve) and called `POST /api/content/44/revisions/1/approve`:
+
+- Approval **12** on revision 48, `approved_by=3`, at 23:19:21Z; audit `content.approve` (`rev: 1`).
+- The approval filled the next week: calendar entry **6**, **2026-12-02 23:10 UTC**, destinations `[2, 6]` (Stephen Vidal YT + Test (records only)), privacy **public**, status `scheduled`; slot 21 `open → filled` (audit `series.filled`); broadcast **4** `scheduled`, 59.95 s.
+- Alert "Scheduled: Streambox Test Sc, Wed Dec 2 at 6:10 PM" sent to Stephen's Telegram. No YouTube/Facebook event is created until priming near publish, so the entry can still be cancelled cleanly.
+- Slot 20 (23:10 on Nov 25) ended `missed`: the push filed at 23:02 but no approved draft existed by 23:10, so the app took the following week.
+- Stephen chose to **keep** the Dec 2 entry. Nothing else was changed; the schedule was not modified.
