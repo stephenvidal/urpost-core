@@ -97,7 +97,134 @@ export function withKit(d: Doc, kit: Kit | null): Doc {
 }
 
 /** Starting points. Everything is placed relative to the size, so each one works on any shape. */
-export const TEMPLATES: { key: string; label: string; make: (w: number, h: number) => Doc }[] = [
+export const DEFAULT_KIT: Kit = { colors: { primary: '#0e6b73', accent: '#e2b45c', light: '#f6f1e7', dark: '#0d1630' }, heading_font: 'bricolage', body_font: 'instrument', logo_media_id: null }
+const hexMix = (a: string, b: string, t: number) => {
+  const n = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16))
+  const [x, y] = [n(a), n(b)]
+  return '#' + x.map((v, k) => Math.round(v + (y[k] - v) * t).toString(16).padStart(2, '0')).join('')
+}
+
+/** The brand-aware set. Every one is placed relative to the size (wide, square or tall), draws the church's colours,
+ *  fonts and logo from the kit, and marks its text and picture as slots so a service can fill them in. Where a photo
+ *  goes, the background takes it; with no photo the colour shows with a soft pattern. */
+type Maker = (w: number, h: number, kit: Kit) => Doc
+function kitDoc(w: number, h: number, kit: Kit, bg: string, dim = 0) {
+  const d: Doc = { w, h, bg: { color: bg, dim }, layers: [] }
+  const u = Math.min(w, h), tall = h > w * 1.1, wide = w > h * 1.3
+  const C = kit.colors
+  const head = kit.heading_font as FontKey, body = kit.body_font as FontKey
+  const hw = Math.max(...fontOf(head).weights)
+  const T = (over: Partial<TextLayer>) => textLayer(d, { font: head, weight: hw, color: C.light, line: 1.05, ...over })
+  const B = (over: Partial<TextLayer>) => textLayer(d, { font: body, weight: 400, color: C.light, line: 1.25, ...over })
+  const logo = (x: number, y: number, size: number): Layer[] => (kit.logo_media_id
+    ? [imageLayer(d, kit.logo_media_id, { w: 1, h: 1 }, { name: 'Logo', slot: 'logo', x, y, w: size, h: size, fit: 'contain' })] : [])
+  const rings = (): Layer[] => [
+    shapeLayer(d, 'ellipse', { x: w * 0.62, y: -h * 0.3, w: h * 1.3, h: h * 1.3, fill: hexMix(bg, C.light, 0.07), opacity: 1 }),
+    shapeLayer(d, 'ellipse', { x: w * 0.78, y: h * 0.45, w: h * 0.9, h: h * 0.9, fill: hexMix(bg, C.light, 0.05), opacity: 1 }),
+  ]
+  return Object.assign(d, { _k: { u, tall, wide, C, head, body, hw, T, B, logo, rings } })
+}
+type Kd = ReturnType<typeof kitDoc> & { _k: { u: number; tall: boolean; wide: boolean; C: Kit['colors']; head: FontKey; body: FontKey; hw: number; T: (o: Partial<TextLayer>) => TextLayer; B: (o: Partial<TextLayer>) => TextLayer; logo: (x: number, y: number, s: number) => Layer[]; rings: () => Layer[] } }
+const done = (d: Kd, layers: Layer[]): Doc => { const { _k: _drop, ...rest } = d as Kd & { _k?: unknown }; return { ...(rest as Doc), layers } }
+
+const MAKERS: Record<string, Maker> = {
+  title: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, kit.colors.primary, 0) as Kd
+    const { u, tall, C, T, B, logo, rings } = d._k
+    return done(d, [...rings(),
+      B({ slot: 'subtitle', text: 'Sunday service', x: w * 0.1, y: h * (tall ? 0.34 : 0.27), w: w * 0.8, align: 'center', size: Math.round(u * 0.042), weight: 700, color: C.accent, upper: true, spacing: 0.25 }),
+      T({ slot: 'title', text: 'Walking in the Spirit', x: w * 0.1, y: h * (tall ? 0.4 : 0.36), w: w * 0.8, align: 'center', size: Math.round(u * (tall ? 0.115 : 0.125)), weight: d._k.hw, shadow: false }),
+      shapeLayer(d, 'rect', { x: w / 2 - u * 0.06, y: h * (tall ? 0.66 : 0.72), w: u * 0.12, h: Math.max(4, u * 0.008), radius: u * 0.004, fill: C.accent }),
+      B({ slot: 'speaker', text: 'Bishop Curtis', x: w * 0.1, y: h * (tall ? 0.69 : 0.76), w: w * 0.8, align: 'center', size: Math.round(u * 0.042), color: C.light }),
+      ...logo(w / 2 - u * 0.05, h * 0.07, u * 0.1)])
+  },
+  speaker: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, hexMix(kit.colors.dark, kit.colors.primary, 0.35), 0.05) as Kd
+    const { u, tall, C, T, B, logo } = d._k
+    return done(d, tall ? [
+      shapeLayer(d, 'fade', { x: 0, y: h * 0.38, w, h: h * 0.62, dir: 'down', fill: C.dark, opacity: 0.97 }),
+      B({ slot: 'subtitle', text: 'This Sunday', x: w * 0.08, y: h * 0.62, w: w * 0.84, align: 'left', size: Math.round(u * 0.045), weight: 700, color: C.accent, upper: true, spacing: 0.2 }),
+      T({ slot: 'title', text: 'Walking in the Spirit', x: w * 0.08, y: h * 0.67, w: w * 0.84, align: 'left', size: Math.round(u * 0.105), weight: d._k.hw }),
+      B({ slot: 'speaker', text: 'Bishop Curtis', x: w * 0.08, y: h * 0.88, w: w * 0.84, align: 'left', size: Math.round(u * 0.04) }),
+      ...logo(w * 0.8, h * 0.04, u * 0.12)] : [
+      shapeLayer(d, 'fade', { w: w * 0.7, h, dir: 'left', fill: C.dark, opacity: 0.97 }),
+      B({ slot: 'subtitle', text: 'This Sunday', x: w * 0.06, y: h * 0.27, w: w * 0.5, align: 'left', size: Math.round(u * 0.045), weight: 700, color: C.accent, upper: true, spacing: 0.2 }),
+      T({ slot: 'title', text: 'Walking in the Spirit', x: w * 0.06, y: h * 0.35, w: w * 0.5, align: 'left', size: Math.round(u * 0.105), weight: d._k.hw }),
+      shapeLayer(d, 'rect', { x: w * 0.06, y: h * 0.76, w: u * 0.1, h: Math.max(4, u * 0.008), radius: u * 0.004, fill: C.accent }),
+      B({ slot: 'speaker', text: 'Bishop Curtis', x: w * 0.06, y: h * 0.8, w: w * 0.5, align: 'left', size: Math.round(u * 0.04) }),
+      ...logo(w * 0.9 - u * 0.1, h * 0.06, u * 0.12)])
+  },
+  bold: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, kit.colors.dark, 0.25) as Kd
+    const { u, tall, C, T, B, logo, rings } = d._k
+    const label = B({ slot: 'subtitle', text: 'Live 11 AM', x: 0, y: h * 0.2, w, align: 'center', size: Math.round(u * 0.045), weight: 700, upper: true, spacing: 0.14, color: '#ffffff' })
+    const lw = u * 0.4, lh = label.size * 1.8
+    label.x = (w - w) / 2
+    return done(d, [...rings(),
+      shapeLayer(d, 'rect', { x: (w - lw) / 2, y: label.y - (lh - label.size * 1.25) / 2, w: lw, h: lh, fill: '#e0281c', radius: u * 0.012 }), label,
+      T({ slot: 'title', text: 'Faith that moves', x: w * 0.06, y: h * (tall ? 0.34 : 0.34), w: w * 0.88, align: 'center', size: Math.round(u * 0.16), upper: true, shadow: true, line: 1.0, weight: d._k.hw }),
+      B({ slot: 'speaker', text: 'Bishop Curtis', x: w * 0.1, y: h * 0.8, w: w * 0.8, align: 'center', size: Math.round(u * 0.045), color: C.accent, weight: 700 }),
+      ...logo(w - u * 0.14, u * 0.04, u * 0.1)])
+  },
+  series: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, kit.colors.dark, 0.1) as Kd
+    const { u, tall, C, T, B, logo } = d._k
+    const bar = h * (tall ? 0.16 : 0.2)
+    return done(d, [
+      shapeLayer(d, 'rect', { x: 0, y: 0, w: u * 0.03, h, fill: C.accent, radius: 0 }),
+      B({ slot: 'subtitle', text: 'Series name', x: w * 0.08, y: h * (tall ? 0.2 : 0.14), w: w * 0.84, align: 'left', size: Math.round(u * (tall ? 0.1 : 0.115)), weight: d._k.hw, font: d._k.head, color: C.accent, upper: true, spacing: 0.04, line: 1.0 }),
+      T({ slot: 'title', text: 'Part 4: Walking in the Spirit', x: w * 0.08, y: h * (tall ? 0.42 : 0.4), w: w * 0.84, align: 'left', size: Math.round(u * (tall ? 0.075 : 0.078)), weight: 700 }),
+      shapeLayer(d, 'rect', { x: 0, y: h - bar, w, h: bar, fill: C.primary, radius: 0 }),
+      B({ slot: 'speaker', text: 'Bishop Curtis', x: w * 0.08, y: h - bar + bar * 0.2, w: w * 0.5, align: 'left', size: Math.round(u * 0.04), weight: 700 }),
+      B({ slot: 'date', text: 'Sunday, Nov 30', x: w * 0.08, y: h - bar + bar * 0.52, w: w * 0.5, align: 'left', size: Math.round(u * 0.034), color: C.accent }),
+      ...logo(w * 0.92 - bar * 0.7, h - bar + bar * 0.15, bar * 0.7)])
+  },
+  quote: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, kit.colors.primary, 0) as Kd
+    const { u, tall, C, T, B, logo } = d._k
+    return done(d, [
+      T({ name: 'Quote mark', text: '\u201C', x: w * 0.08, y: h * (tall ? 0.12 : 0.04), w: w * 0.3, align: 'left', size: Math.round(u * 0.4), color: C.accent, weight: d._k.hw, line: 1 }),
+      T({ slot: 'title', text: 'Grace is not the end of effort. It is the start of strength.', x: w * 0.1, y: h * (tall ? 0.32 : 0.3), w: w * 0.8, align: 'left', size: Math.round(u * (tall ? 0.072 : 0.075)), weight: 700, line: 1.15 }),
+      shapeLayer(d, 'rect', { x: w * 0.1, y: h * (tall ? 0.74 : 0.76), w: u * 0.1, h: Math.max(4, u * 0.008), radius: u * 0.004, fill: C.accent }),
+      B({ slot: 'speaker', text: 'Bishop Curtis', x: w * 0.1, y: h * (tall ? 0.77 : 0.79), w: w * 0.8, align: 'left', size: Math.round(u * 0.042), weight: 700 }),
+      ...logo(w * 0.9 - u * 0.1, h * 0.07, u * 0.1)])
+  },
+  scripture: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, kit.colors.dark, 0.2) as Kd
+    const { u, tall, C, T, B, logo } = d._k
+    return done(d, [
+      shapeLayer(d, 'fade', { x: 0, y: 0, w, h, dir: 'up', fill: C.dark, opacity: 0.6 }),
+      B({ slot: 'subtitle', text: 'Acts 2:38', x: w * 0.1, y: h * (tall ? 0.3 : 0.2), w: w * 0.8, align: 'center', size: Math.round(u * 0.05), weight: 700, color: C.accent, upper: true, spacing: 0.22 }),
+      T({ slot: 'title', text: 'Repent, and be baptized every one of you in the name of Jesus Christ.', x: w * 0.1, y: h * (tall ? 0.36 : 0.3), w: w * 0.8, align: 'center', size: Math.round(u * (tall ? 0.062 : 0.066)), weight: 700, line: 1.2, font: d._k.head }),
+      B({ slot: 'date', text: 'Sunday, Nov 30', x: w * 0.1, y: h * 0.84, w: w * 0.8, align: 'center', size: Math.round(u * 0.036), color: C.light }),
+      ...logo(w / 2 - u * 0.045, h * 0.06, u * 0.09)])
+  },
+  event: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, kit.colors.primary, 0) as Kd
+    const { u, tall, C, T, B, logo, rings } = d._k
+    const r = u * (tall ? 0.34 : 0.4)
+    return done(d, [...rings(),
+      shapeLayer(d, 'ellipse', { x: w * 0.08, y: h * (tall ? 0.1 : 0.15), w: r, h: r, fill: C.accent, opacity: 1 }),
+      T({ slot: 'date', text: 'DEC 24', x: w * 0.08, y: h * (tall ? 0.1 : 0.15) + r * 0.34, w: r, align: 'center', size: Math.round(r * 0.26), weight: d._k.hw, color: C.dark, line: 1 }),
+      B({ slot: 'subtitle', text: 'Candlelight service', x: w * 0.08, y: h * (tall ? 0.52 : 0.62), w: w * 0.84, align: 'left', size: Math.round(u * 0.042), weight: 700, color: C.accent, upper: true, spacing: 0.18 }),
+      T({ slot: 'title', text: 'Christmas Eve', x: w * 0.08, y: h * (tall ? 0.57 : 0.67), w: w * 0.84, align: 'left', size: Math.round(u * (tall ? 0.1 : 0.11)), weight: d._k.hw }),
+      B({ slot: 'speaker', text: '7:00 PM  \u00B7  All are welcome', x: w * 0.08, y: h * (tall ? 0.8 : 0.86), w: w * 0.84, align: 'left', size: Math.round(u * 0.04) }),
+      ...logo(w * 0.92 - u * 0.1, h * 0.06, u * 0.1)])
+  },
+  minimal: (w, h, kit) => {
+    const d = kitDoc(w, h, kit, kit.colors.dark, 0.1) as Kd
+    const { u, tall, C, T, B, logo } = d._k
+    return done(d, [
+      shapeLayer(d, 'fade', { x: 0, y: h * (tall ? 0.45 : 0.4), w, h: h * (tall ? 0.55 : 0.6), dir: 'down', fill: C.dark, opacity: 0.98 }),
+      T({ slot: 'title', text: 'Walking in the Spirit', x: w * 0.07, y: h * (tall ? 0.74 : 0.7), w: w * 0.86, align: 'left', size: Math.round(u * (tall ? 0.085 : 0.095)), weight: d._k.hw }),
+      B({ slot: 'speaker', text: 'Bishop Curtis', x: w * 0.07, y: h * (tall ? 0.89 : 0.87), w: w * 0.6, align: 'left', size: Math.round(u * 0.04), color: C.accent, weight: 700 }),
+      ...logo(w * 0.93 - u * 0.1, h * (tall ? 0.04 : 0.06), u * 0.1)])
+  },
+}
+
+const BRAND_SET: [string, string][] = [['title', 'Title card'], ['speaker', 'Speaker'], ['bold', 'Bold'], ['series', 'Series banner'], ['quote', 'Quote'], ['scripture', 'Scripture'], ['event', 'Event'], ['minimal', 'Photo and title']]
+
+export const TEMPLATES: { key: string; label: string; make: (w: number, h: number, kit?: Kit | null) => Doc }[] = [
   { key: 'blank', label: 'Blank', make: (w, h) => ({ w, h, bg: { color: '#15264d' }, layers: [] }) },
   { key: 'core', label: 'Core Build', make: (w, h) => {
     const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.15 }, layers: [] }
@@ -108,50 +235,7 @@ export const TEMPLATES: { key: string; label: string; make: (w: number, h: numbe
     ]
     return d
   } },
-  {
-    key: 'title', label: 'Title card', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.35 }, layers: [] }
-      const u = Math.min(w, h), tall = h > w
-      d.layers = [
-        textLayer(d, { y: h * (tall ? 0.36 : 0.26), size: Math.round(u * 0.045), weight: 700, color: '#e2b45c', spacing: 0.25, upper: true, text: 'Sunday service', line: 1.2 }),
-        textLayer(d, { y: h * (tall ? 0.41 : 0.36), size: Math.round(u * 0.12), weight: 800, font: 'bricolage', text: 'Walking in the Spirit', shadow: true, line: 1.02 }),
-        shapeLayer(d, 'rect', { x: w / 2 - u * 0.06, y: h * (tall ? 0.6 : 0.72), w: u * 0.12, h: Math.max(4, u * 0.008), radius: u * 0.004, fill: '#e2b45c' }),
-        textLayer(d, { y: h * (tall ? 0.63 : 0.76), size: Math.round(u * 0.04), weight: 400, font: 'instrument', color: '#dfe5f5', text: 'Bishop Curtis', line: 1.2 }),
-      ]
-      return d
-    },
-  },
-  {
-    key: 'speaker', label: 'Speaker', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#2b3550', fx: 0.75 }, layers: [] }
-      const u = Math.min(w, h), tall = h > w
-      d.layers = tall ? [
-        shapeLayer(d, 'fade', { x: 0, y: h * 0.4, w, h: h * 0.6, dir: 'down', fill: '#0d1630', opacity: 0.95 }),
-        textLayer(d, { x: w * 0.08, y: h * 0.62, w: w * 0.84, align: 'left', size: Math.round(u * 0.045), color: '#e2b45c', upper: true, spacing: 0.2, text: 'This Sunday', line: 1.2 }),
-        textLayer(d, { x: w * 0.08, y: h * 0.67, w: w * 0.84, align: 'left', size: Math.round(u * 0.11), weight: 900, text: 'Walking in the Spirit', line: 1.02 }),
-      ] : [
-        shapeLayer(d, 'fade', { w: w * 0.68, dir: 'left', fill: '#0d1630', opacity: 0.95 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.3, w: w * 0.5, align: 'left', size: Math.round(u * 0.045), color: '#e2b45c', upper: true, spacing: 0.2, text: 'This Sunday', line: 1.2 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.39, w: w * 0.5, align: 'left', size: Math.round(u * 0.105), weight: 900, text: 'Walking in the Spirit', line: 1.02 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.74, w: w * 0.5, align: 'left', size: Math.round(u * 0.038), weight: 400, font: 'instrument', color: '#c9d1e6', text: 'Bishop Curtis', line: 1.2 }),
-      ]
-      return d
-    },
-  },
-  {
-    key: 'bold', label: 'Bold', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#0d1630', dim: 0.45 }, layers: [] }
-      const u = Math.min(w, h)
-      const label = textLayer(d, { y: h * 0.22, size: Math.round(u * 0.045), font: 'oswald', weight: 600, upper: true, spacing: 0.12, text: 'Live 11 AM', line: 1.25 })
-      const lw = u * 0.36, lh = label.size * 1.7
-      d.layers = [
-        shapeLayer(d, 'rect', { x: (w - lw) / 2, y: label.y - (lh - label.size * 1.25) / 2, w: lw, h: lh, fill: '#e0281c', radius: u * 0.01 }),
-        label,
-        textLayer(d, { y: h * 0.36, size: Math.round(u * 0.17), font: 'anton', weight: 400, upper: true, text: 'Faith that moves', shadow: true, line: 1.0 }),
-      ]
-      return d
-    },
-  },
+  ...BRAND_SET.map(([key, label]) => ({ key, label, make: (w: number, h: number, kit?: Kit | null) => MAKERS[key](w, h, kit ?? DEFAULT_KIT) })),
 ]
 
 // ---- Drawing --------------------------------------------------------------------------------------------
