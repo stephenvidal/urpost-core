@@ -97,6 +97,11 @@ export type Streambox = {
 export type R2View = { account_id: string; bucket: string; prefix: string; key_id_tail: string; secret_set: boolean; configured: boolean }
 export type SbNewKey = { id: number; secret: string; stream_key: string; address: string | null; url: string | null; label: string }
 export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
+export type PictureView = {
+  configured: boolean; key_tail: string; base_url: string; model: string
+  no_faces: boolean; monthly_cap: number; used: number; max_count: number
+}
+
 export type Media = {
   id: number
   kind: string
@@ -108,6 +113,8 @@ export type Media = {
   parent_id: number | null
   created_at: string
   design_id: number | null
+  generated: boolean // made by the picture service, not uploaded
+  alt: string | null // what the picture shows, for people who can't see it
   keep: boolean // never moved to the NAS
   offloaded: boolean // the file lives only on the NAS
   restoring: boolean // being brought back
@@ -305,6 +312,11 @@ export const api = {
   moveMedia: (id: number) => call<Media>('POST', `/api/library/${id}/offload`),
   restoreMedia: (id: number) => call<Media>('POST', `/api/library/${id}/restore`),
   renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
+  setAlt: (id: number, alt: string) => call<Media>('PATCH', `/api/library/${id}`, { alt }),
+  pictures: () => call<PictureView>('GET', '/api/studio/images'),
+  savePictures: (b: { api_key?: string; base_url?: string; model?: string; no_faces?: boolean; monthly_cap?: number }) => call<PictureView>('PUT', '/api/studio/images', b),
+  removePictureKey: () => call<PictureView>('DELETE', '/api/studio/images/key'),
+  makePictures: (b: { prompt: string; shape: string; count: number }) => call<PictureView & { items: Media[] }>('POST', '/api/studio/images/generate', b),
   archive: (id: number) => call<Content>('POST', `/api/content/${id}/archive`),
   restore: (id: number) => call<Content>('POST', `/api/content/${id}/restore`),
   deleteContent: (id: number) => call<{ ok: boolean; files_removed: number; files_kept: number }>('DELETE', `/api/content/${id}`),
