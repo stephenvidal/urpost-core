@@ -1,0 +1,27 @@
+.onair { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: var(--r-l); border: 1px solid var(--live); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.onair.done { border-color: var(--line); }
+.onair .clip { flex: 1; min-width: 0; }
+.onair .go { display: inline-flex; align-items: center; gap: 2px; font-weight: 650; font-size: 13px; color: var(--live); }
+.onair.done .go { color: var(--ink-2, var(--ink)); }
+.lr-clock { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.lr-time { font-family: var(--display); font-size: 40px; font-weight: 650; letter-spacing: -.02em; }
+.lr-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.lr-bar i { display: block; height: 100%; background: var(--live); border-radius: 99px; transition: width 1s linear; }
+.lr-dests { display: grid; gap: 12px; grid-template-columns: 1fr; }
+@media (min-width: 720px) { .lr-dests { grid-template-columns: repeat(2, 1fr); } }
+.lr-dest { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.lr-dest.bad { border-color: var(--bad); }
+.lr-dest .row-flex { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lr-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lr-stats div { display: flex; flex-direction: column; }
+.lr-stats b { font-size: 20px; font-weight: 650; }
+.lr-stats span { font-size: 12px; color: var(--ink-3, var(--ink)); opacity: .75; }
+.lr-log { padding: 4px 14px; }
+.lr-log > div { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.lr-log > div:last-child { border-bottom: 0; }
+.lr-log time { color: var(--ink-3, var(--ink)); opacity: .7; }
+.lr-log .problem span { color: var(--bad-ink); }
+.lr-log .ok span { color: var(--ok-ink); }
+.lr-done, .lr-confirm { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.lr-confirm { border-color: var(--live); }
+.btn.danger.solid { background: var(--live); border-color: var(--live); color: #fff; }

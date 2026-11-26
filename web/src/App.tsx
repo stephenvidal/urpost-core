@@ -12,6 +12,7 @@ import { ContentScreen } from './screens/Content'
 import { StudioScreen } from './screens/Studio'
 import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
+import { LiveRoomScreen } from './screens/LiveRoom'
 import { StreamboxScreen } from './screens/Streambox'
 import { PicturesScreen } from './screens/Pictures'
 import { AskAiScreen } from './screens/AskAi'
@@ -23,7 +24,7 @@ import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
 /** The five spaces. Pages that belong to a space (the calendar, Channels, Team…) light their space in the bar. */
 const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'today', label: 'Home', icon: 'home', pages: ['today'] },
-  { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar'] },
+  { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
   { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'appearance', 'bin'] },
@@ -162,6 +163,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'people' && <PeopleScreen />}
           {active === 'brand' && <BrandScreen />}
           {active === 'alerts' && <AlertsScreen />}
+          {active === 'live' && <LiveRoomScreen />}
           {active === 'streambox' && <StreamboxScreen />}
           {active === 'pictures' && <PicturesScreen />}
           {active === 'askai' && <AskAiScreen />}

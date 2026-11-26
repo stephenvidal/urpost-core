@@ -1,0 +1,140 @@
+"""The Sunday control room: what the broadcast engine already saves every 10 seconds, in one read, plus the two
+things a person may do from it (stop or rejoin one destination, end early). Nothing here talks to a platform."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from ..deps import Auth, current, require
+from ..models import AuditEvent, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, User, as_utc, now as utcnow
+
+router = APIRouter(prefix="/api/live", tags=["live"])
+SHOW_ENDED_FOR = timedelta(hours=3)  # a finished service stays in the control room this long
+ON_AIR = ("starting", "live", "finalizing", "recovery_required")
+
+
+def _clock(seconds: float) -> str:
+    s = max(0, int(seconds))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def pick(auth: Auth) -> Broadcast | None:
+    """The broadcast on air now, else the one that ended in the last 3 hours."""
+    on = auth.scope.all(Broadcast, Broadcast.status.in_(ON_AIR), order_by=Broadcast.id.desc())
+    if on:
+        return on[0]
+    recent = auth.scope.all(Broadcast, Broadcast.status == "completed", Broadcast.ended_at >= utcnow() - SHOW_ENDED_FOR,
+                            order_by=Broadcast.id.desc())
+    return recent[0] if recent else None
+
+
+def _words(e: AuditEvent, who: dict[int, str], started) -> tuple[str, str] | None:
+    """One plain line of the running log, or None for an event that isn't worth a line."""
+    d = e.detail or {}
+    if e.action == "broadcast.destination":
+        if d.get("status") in {"stopped", "rejoined"}:
+            return None  # worded from the person's own action below
+        return d.get("status", ""), d.get("detail") or ""
+    if e.action == "broadcast.status":
+        s = d.get("status")
+        if s == "live":
+            return "info", "Resumed at the service clock after a restart." if d.get("resumed") else "On air."
+        if s == "completed":
+            return "info", {"finished": "Ended on time. Events closed. Receipt written.",
+                            "stopped by a person": "Ended early by a person. Events closed. Receipt written."}.get(
+                d.get("reason"), f"Ended: {d.get('reason') or 'done'}. Receipt written.")
+        if s == "recovery_required":
+            return "problem", "Needs a person: check each destination, then close the broadcast."
+        return None
+    if e.action in {"live.stop_destination", "live.rejoin_destination"}:
+        name = who.get(e.actor_id or 0, "A person")
+        ch = d.get("channel", "a destination")
+        return "info", (f"{ch} stopped by {name}. The others keep going." if e.action == "live.stop_destination"
+                        else f"{ch} rejoined at the service clock by {name}.")
+    if e.action == "broadcast.stop":
+        return "info", f"Ended early by {who.get(e.actor_id or 0, 'a person')}."
+    return None
+
+
+@router.get("")
+def room(request: Request, auth: Auth = Depends(current)):
+    b = pick(auth)
+    if b is None:
+        return {"broadcast": None}
+    entry = auth.scope.get(CalendarEntry, b.entry_id)
+    content = auth.scope.get(ContentItem, entry.content_id) if entry else None
+    now = utcnow()
+    running = request.app.state.broadcaster.running(b.id)
+    dur = b.duration_s or 0
+    pos = None
+    if b.started_at:
+        end = as_utc(b.ended_at) if b.ended_at else now
+        pos = max(0.0, (end - as_utc(b.started_at)).total_seconds())
+        if dur:
+            pos = min(pos, dur)
+    dests = []
+    for d in auth.scope.all(BroadcastDestination, BroadcastDestination.broadcast_id == b.id, order_by=BroadcastDestination.id):
+        ch = auth.scope.get(Channel, d.channel_id)
+        detail = d.detail or {}
+        live = detail.get("live") or {}
+        stale = bool(live.get("at")) and (now - as_utc(datetime.fromisoformat(live["at"]))).total_seconds() > 60
+        phase = live.get("phase") or ("ended" if b.status == "completed" else d.status)
+        dests.append({
+            "channel_id": d.channel_id, "channel": ch.name if ch else "A channel", "provider": ch.provider if ch else "",
+            "status": d.status, "phase": phase, "drops": live.get("drops", detail.get("drops", 0)) or 0,
+            "off_air_s": live.get("off_air_s", detail.get("off_air_s", 0)) or 0, "behind_s": live.get("behind_s"),
+            "watch_url": d.watch_url, "error": d.error, "outcome": detail.get("outcome"), "summary": detail.get("summary"),
+            "stale": stale and b.status == "live",
+            "can_stop": running and phase in {"up", "down", "pending"},
+            "can_rejoin": running and phase == "stopped",
+        })
+    rows = auth.scope.all(AuditEvent, AuditEvent.subject == str(b.id),
+                          AuditEvent.action.in_(["broadcast.destination", "broadcast.status", "broadcast.stop",
+                                                 "live.stop_destination", "live.rejoin_destination"]),
+                          order_by=AuditEvent.id.desc())
+    ids = {e.actor_id for e in rows if e.actor_id}
+    people = {u.id: (u.name or u.email.split("@")[0]) for u in auth.scope.db.query(User).filter(User.id.in_(ids))} if ids else {}
+    started = as_utc(b.started_at) if b.started_at else None
+    log = []
+    for e in rows[:60]:
+        w = _words(e, people, started)
+        if w is None:
+            continue
+        log.append({"id": e.id, "at": e.at.isoformat(), "t": max(0, round((as_utc(e.at) - started).total_seconds())) if started else None,
+                    "tone": "problem" if w[0] in {"dropped", "retrying", "failed", "problem"} else "ok" if w[0] == "back" else "info",
+                    "text": w[1]})
+    return {"broadcast": {
+        "id": b.id, "entry_id": b.entry_id, "status": b.status, "title": content.title if content else "Live service",
+        "privacy": b.privacy, "duration_s": dur, "position_s": pos, "ended": b.status == "completed", "running": running,
+        "started_at": as_utc(b.started_at).isoformat() if b.started_at else None,
+        "ends_at": (as_utc(b.started_at) + timedelta(seconds=dur)).isoformat() if b.started_at and dur else None,
+        "reason": (b.receipt or {}).get("reason"), "content_id": entry.content_id if entry else None,
+        "destinations": dests, "log": log,
+        "can_control": running and b.status in ("starting", "live"),
+    }}
+
+
+def _push(request: Request, auth: Auth, entry_id: int, channel_id: int, action: str) -> dict:
+    b = auth.scope.one(Broadcast, Broadcast.entry_id == entry_id)
+    d = auth.scope.one(BroadcastDestination, BroadcastDestination.broadcast_id == b.id, BroadcastDestination.channel_id == channel_id) if b else None
+    if b is None or d is None:
+        raise HTTPException(404, "That destination isn't part of this broadcast")
+    ch = auth.scope.get(Channel, channel_id)
+    auth.scope.db.commit()
+    if not request.app.state.broadcaster.control(b.id, channel_id, action):
+        raise HTTPException(409, "This broadcast isn't running")
+    auth.scope.audit(f"live.{action}_destination", str(b.id), broadcast_id=b.id, channel=ch.name if ch else "", channel_id=channel_id)
+    return {"ok": True}
+
+
+@router.post("/{entry_id}/destinations/{channel_id}/stop")
+def stop_one(entry_id: int, channel_id: int, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    """Stop one destination. The rest keep going, and its event stays open so it can rejoin."""
+    return _push(request, auth, entry_id, channel_id, "stop")
+
+
+@router.post("/{entry_id}/destinations/{channel_id}/rejoin")
+def rejoin_one(entry_id: int, channel_id: int, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    """Put a stopped destination back on air at the service clock."""
+    return _push(request, auth, entry_id, channel_id, "rejoin")

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { can, type Content, type Entry } from '../api'
+import { OnAirBar } from './LiveRoom'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
 import { useStore } from '../store'
@@ -53,6 +54,8 @@ export function TodayScreen() {
           <h1 className="h-page">{greeting}, {first}</h1>
         </div>
       </header>
+
+      <OnAirBar />
 
       {!ready ? <Skeleton rows={1} height={190} /> : next && cd ? (
         <section className="hero" aria-label="Next up">
