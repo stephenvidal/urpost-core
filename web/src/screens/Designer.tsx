@@ -4,10 +4,10 @@ import '@fontsource-variable/playfair-display'
 import '@fontsource/anton'
 import '@fontsource/great-vibes'
 import { type PointerEvent as RPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError, type DesignFull, type Media } from '../api'
+import { api, ApiError, type BrandKit, type DesignFull, type Media } from '../api'
 import {
   box, describe, type Doc, exportJpeg, fontOf, FONTS, hit, type ImageLayer, imageLayer, type Images, type Layer, loadFonts, newId, render,
-  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, type TextLayer, textLayer,
+  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, type TextLayer, textLayer, withKit,
 } from '../design/doc'
 import { Icon, Skeleton, useDo, useToast } from '../ui'
 
@@ -52,6 +52,8 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
   const [size, setSize] = useState<string>(preset ?? 'youtube')
   const [name, setName] = useState(`Thumbnail ${today()}`)
   const s = SIZES.find((x) => x.key === size) ?? SIZES[0]
+  const [kit, setKit] = useState<BrandKit | null>(null)
+  useEffect(() => { api.brandKit().then((k) => setKit(k.saved ? k : null)).catch(() => undefined) }, [])
   return (
     <div className="studio" role="dialog" aria-modal="true" aria-label="New design">
       <div className="studio-top">
@@ -73,7 +75,7 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
         <div className="field"><span>Start from</span>
           <div className="tpl-grid">
             {TEMPLATES.map((t) => {
-              const doc = t.make(s.w, s.h)
+              const doc = withKit(t.make(s.w, s.h), kit)
               return (
                 <button key={t.key + s.key} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(doc, name.trim())}>
                   <Preview doc={doc} />

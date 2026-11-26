@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import addons, offload, uploads
 from ..deps import Auth, current, get_db, require
-from ..models import ContentItem, Design, Job, MediaItem, Organization, Revision, Upload
+from ..models import BrandKit, ContentItem, Design, Job, MediaItem, Organization, Revision, Upload
 from ..scope import Scope
 from ..storage import media_path
 
@@ -42,6 +42,8 @@ def in_use(scope: Scope, media_id: int) -> str | None:
         return "Content uses this picture as its thumbnail"
     if scope.one(Revision, Revision.replay_thumbnail_id == media_id):
         return "Content uses this picture for replay"
+    if scope.one(BrandKit, BrandKit.logo_media_id == media_id):
+        return "The brand kit uses this logo"
     from .designs import media_refs  # designs import this module
 
     if any(media_id in media_refs(d.doc or {}) for d in scope.all(Design)):

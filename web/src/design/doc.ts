@@ -54,6 +54,27 @@ export function imageLayer(d: Doc, media_id: number, natural?: { w: number; h: n
   return { id: newId(), type: 'image', media_id, x: (d.w - w) / 2, y: (d.h - h) / 2, w, h, fit: 'cover', radius: 0, circle: false, opacity: 1, ...over }
 }
 
+/** Puts the church's brand kit on a template: its dark, accent and light colours, its two fonts and its logo.
+ *  Only the template's own palette is swapped, so a design a person already made is never touched. */
+export type Kit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null }
+const SWAP: Record<string, keyof Kit['colors']> = { '#15264d': 'primary', '#0d1630': 'dark', '#2b3550': 'dark', '#e2b45c': 'accent', '#f6ecd6': 'light', '#dfe5f5': 'light', '#c9d1e6': 'light' }
+const FONT_KEYS = FONTS.map((f) => f.key as string)
+export function withKit(d: Doc, kit: Kit | null): Doc {
+  if (!kit) return d
+  const col = (c: string) => { const k = SWAP[c.toLowerCase()]; return k ? kit.colors[k] : c }
+  const font = (f: FontKey): FontKey => {
+    const pick = f === 'bricolage' ? kit.heading_font : f === 'instrument' ? kit.body_font : f
+    return (FONT_KEYS.includes(pick) ? pick : f) as FontKey
+  }
+  const out: Doc = { ...d, bg: { ...d.bg, color: col(d.bg.color) }, layers: d.layers.map((l) =>
+    l.type === 'text' ? { ...l, color: col(l.color), font: font(l.font), outlineColor: col(l.outlineColor) } : l.type === 'shape' ? { ...l, fill: col(l.fill) } : l) }
+  if (kit.logo_media_id) {
+    const u = Math.min(d.w, d.h), size = u * 0.14
+    out.layers = [...out.layers, imageLayer(out, kit.logo_media_id, { w: 1, h: 1 }, { name: 'Logo', x: d.w - size - u * 0.04, y: u * 0.04, w: size, h: size, fit: 'contain' })]
+  }
+  return out
+}
+
 /** Starting points. Everything is placed relative to the size, so each one works on any shape. */
 export const TEMPLATES: { key: string; label: string; make: (w: number, h: number) => Doc }[] = [
   { key: 'blank', label: 'Blank', make: (w, h) => ({ w, h, bg: { color: '#15264d' }, layers: [] }) },

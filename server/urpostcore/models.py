@@ -474,6 +474,21 @@ class Design(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class BrandKit(Base):
+    """The look every template, auto-design and generated image starts from: colours, two fonts and a logo.
+    One row per organization. Changing it never touches a saved design or an approved thumbnail."""
+
+    __tablename__ = "brand_kits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), unique=True, index=True)
+    colors: Mapped[dict] = mapped_column(JSON, default=dict)  # primary, accent, light, dark: "#rrggbb"
+    heading_font: Mapped[str] = mapped_column(String(20), default="bricolage")
+    body_font: Mapped[str] = mapped_column(String(20), default="instrument")
+    logo_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class StreamboxKey(Base):
     """What the streambox is given to push to. The secret is shown once and only its hash is kept. A standing key
     (slot_id null) is matched to a schedule by the time the feed arrives; a per-slot key always means that slot."""
@@ -526,5 +541,5 @@ class ServerState(Base):
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
-    AlertSetting, Alert, Upload, Design, Series, Slot, StreamboxKey, StreamboxFeed,
+    AlertSetting, Alert, Upload, Design, BrandKit, Series, Slot, StreamboxKey, StreamboxFeed,
 )

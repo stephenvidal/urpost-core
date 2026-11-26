@@ -107,6 +107,7 @@ export type Media = {
   moving: boolean // a move to the NAS is queued or running
 }
 export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string }
+export type BrandKit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null; saved: boolean; updated_at: string | null }
 export type DesignFull = DesignRow & { doc: Doc }
 export type Delivery = {
   channel_id: number
@@ -273,6 +274,8 @@ export const api = {
   uploadLimits: () => call<import('./upload').UploadLimits>('GET', '/api/library/limits'),
   setUploadLimit: (mb: number | null) => call<import('./upload').UploadLimits>('PUT', '/api/library/limits', { upload_limit_mb: mb }),
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
+  brandKit: () => call<BrandKit>('GET', '/api/studio/brand'),
+  saveBrandKit: (b: Partial<Pick<BrandKit, 'colors' | 'heading_font' | 'body_font'>> & { logo_media_id?: number; clear_logo?: boolean }) => call<BrandKit>('PUT', '/api/studio/brand', b),
   designs: () => call<DesignRow[]>('GET', '/api/designs'),
   design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
   saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string }) => {
