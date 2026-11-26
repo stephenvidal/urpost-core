@@ -24,6 +24,7 @@ def media_row(m: MediaItem, design_id: int | None = None, restoring: bool = Fals
         "id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename,
         "content_type": m.content_type, "size": m.size, "sha256": m.sha256,
         "parent_id": m.parent_id, "created_at": m.created_at.isoformat(),
+        "generated": bool(m.generated), "alt": m.alt,
         "design_id": design_id,  # set when this is the picture a design last saved: it can be opened and changed
     }
 
@@ -232,7 +233,8 @@ def get_file(media_id: int, request: Request, inline: bool = False, auth: Auth =
 
 
 class MediaPatch(BaseModel):
-    title: str = Field(min_length=1, max_length=300)
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    alt: str | None = Field(default=None, max_length=500)  # what the picture shows, for people who can't see it
 
 
 @router.patch("/{media_id}")
@@ -241,7 +243,10 @@ def rename_media(media_id: int, body: MediaPatch, auth: Auth = Depends(require("
     m = auth.scope.get(MediaItem, media_id)
     if not m:
         raise HTTPException(404, "Not found")
-    m.title = body.title.strip() or m.title
+    if body.title is not None:
+        m.title = body.title.strip() or m.title
+    if body.alt is not None:
+        m.alt = body.alt.strip() or None
     auth.scope.audit("media.rename", str(media_id))
     return _row(m)
 

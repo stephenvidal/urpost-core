@@ -13,6 +13,7 @@ import { StudioScreen } from './screens/Studio'
 import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { StreamboxScreen } from './screens/Streambox'
+import { PicturesScreen } from './screens/Pictures'
 import { StoreCtx, type Store, type Tab } from './store'
 import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
 import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
@@ -23,9 +24,9 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'alerts', 'appearance', 'bin'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'alerts', 'appearance', 'bin'] },
 ]
-const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage' }
+const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings' }
 
 function useTheme() {
   const [choice, setChoice] = useState<Choice>(loadChoice)
@@ -153,6 +154,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'brand' && <BrandScreen />}
           {active === 'alerts' && <AlertsScreen />}
           {active === 'streambox' && <StreamboxScreen />}
+          {active === 'pictures' && <PicturesScreen />}
         </div></main>
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">

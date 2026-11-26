@@ -83,6 +83,9 @@ class MediaItem(Base):
     # add-on's own name for the place, handed back to it when the file is wanted again.
     offloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     offload_where: Mapped[str] = mapped_column(String(500), default="")
+    # A picture an AI service made (always shown as such), and what it shows for people who can't see it.
+    generated: Mapped[bool] = mapped_column(Boolean, default=False)
+    alt: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Upload(Base):
