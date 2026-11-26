@@ -57,6 +57,7 @@ export function AlertsScreen() {
           </div>
         )}
       </Section>
+      {edit && <OutsideCheck />}
       <Section title="What to send">
         {s === null ? <Skeleton rows={2} /> : (
           <div className="stack-s">
@@ -293,5 +294,29 @@ function RemoveOutlet({ name, what, onRemove }: { name: string; what: string; on
         </>
       ) : <div><button className="btn quiet danger" onClick={() => setConfirm(true)}>Remove {name}</button></div>}
     </div>
+  )
+}
+
+/** The key for the free outside check (a Cloudflare Worker): it asks core every minute and tells the team if core goes quiet. */
+function OutsideCheck() {
+  const st = useLoad(() => api.heartbeatSettings())
+  const { busy, run } = useDo()
+  const toast = useToast()
+  const [key, setKey] = useState<string | null>(null)
+  const s = st.data
+  return (
+    <Section title="Outside check">
+      <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <p className="muted">If the server goes quiet, nothing on it can say so. A free check that runs on Cloudflare asks urPost every minute and messages the team after 3 misses. It needs a key to ask with. Setup steps are in <code>deploy/cloudflare/heartbeat/README.md</code>.</p>
+        <p className="faint">{!s ? '' : s.token_set ? 'A key is set.' : s.env_token ? 'A key is set in the server\'s settings file.' : 'No key yet.'}</p>
+        {key && <><code className="outside-key">{key}</code><p className="faint">Shown once. Put it in the Worker as HEARTBEAT_TOKEN.</p>
+          <div><button className="btn sm" onClick={() => { void navigator.clipboard?.writeText(key).then(() => toast('Copied'), () => toast('Select it and copy', 'bad')) }}>Copy</button></div></>}
+        <div className="cluster">
+          <button className="btn" disabled={busy} onClick={() => void run(async () => { setKey((await api.heartbeatMake()).token); await st.reload() })}>{s?.token_set ? 'Make a new key' : 'Make a key'}</button>
+          {s?.token_set && <button className="btn danger" disabled={busy} onClick={() => void run(async () => { await api.heartbeatForget(); setKey(null); await st.reload() }, 'Key removed')}>Remove</button>}
+        </div>
+        {s?.token_set && <p className="faint">A new key replaces the old one; update the Worker too.</p>}
+      </div>
+    </Section>
   )
 }

@@ -144,6 +144,8 @@ class _Push:
     backup_of: "_Push | None" = None  # set on a backup feed: the main feed it shadows
     backup: "_Push | None" = None  # set on a main feed that has a backup
     outages: list[tuple[float, float]] = field(default_factory=list)  # (video stopped, push relaunched)
+    person_stopped: bool = False  # a person stopped this destination from the control room (time stopped is not "off air")
+    stopped_at_s: float | None = None  # service clock position when it was stopped
 
     @property
     def is_off(self) -> bool:
@@ -180,6 +182,7 @@ class Broadcaster:
         self.providers = providers if providers is not None else registry()
         self._threads: dict[int, threading.Thread] = {}
         self._stops: dict[int, threading.Event] = {}
+        self._commands: dict[int, list[tuple[str, int, str]]] = {}  # control-room asks, taken up by the running loop
         self._lock = threading.Lock()
         self._checking: set[int] = set()
         self._stop = threading.Event()
@@ -351,6 +354,42 @@ class Broadcaster:
             return False
         ev.set()
         return True
+
+    def control(self, bid: int, channel_id: int, action: str) -> bool:
+        """The control room's stop and rejoin for one destination. Queued for the running loop, which owns the pushes."""
+        if action not in {"stop", "rejoin"} or not self.running(bid) or bid not in self._stops:
+            return False
+        with self._lock:
+            self._commands.setdefault(bid, []).append((action, channel_id, utcnow().isoformat()))
+        return True
+
+    def _apply_commands(self, db, bid: int, pushes: list[_Push], now: float, pos: float, ctx: BroadcastCtx) -> None:
+        with self._lock:
+            todo = self._commands.pop(bid, [])
+        for action, channel_id, _ in todo:
+            p = next((x for x in pushes if x.backup_of is None and x.channel.id == channel_id), None)
+            if p is None:
+                continue
+            if action == "stop" and p.phase in {"up", "down", "pending"}:
+                if p.off_since is not None:  # whatever outage there was ends here; the time stopped is the person's choice
+                    p.off_air_s += now - p.off_since
+                    p.outages.append((p.off_since, now))
+                    p.off_since = None
+                self._kill(p)
+                if p.backup is not None:
+                    self._kill(p.backup)
+                    p.backup.phase = "done"
+                p.phase, p.person_stopped, p.stopped_at_s = "stopped", True, round(pos)
+                p.note("stopped_by_person", at_s=round(pos))
+                self._dest_event(db, p, "stopped", f"Stopped by a person at {_clock(pos)}. The other destinations keep going.")
+            elif action == "rejoin" and p.phase == "stopped":
+                p.phase, p.next_try, p.quick_fails, p.person_stopped = ("down" if p.run_no else "pending"), 0.0, 0, False
+                if p.backup is not None:
+                    p.backup.phase, p.backup.next_try = "down", 0.0
+                p.note("rejoined_by_person", at_s=round(pos))
+                self._dest_event(db, p, "rejoined", f"Rejoining at the service clock ({_clock(pos)}).")
+        if todo:
+            self._write_live(db, pushes, now, pos)
 
     def recover_after_restart(self) -> int:
         """A broadcast that was running when the server stopped picks up at the point the service has reached
@@ -571,6 +610,7 @@ class Broadcaster:
                 if now > deadline:
                     reason = f"timed out after {timeout}s"
                     break
+                self._apply_commands(db, bid, pushes, now, now - t0, ctx)
                 for p in list(pushes):
                     self._supervise(db, p, ctx, ffmpeg, media, now, now - t0)
                 if self.settings.youtube_backup_feed:
@@ -593,6 +633,7 @@ class Broadcaster:
                 self._kill(p)
             db.close()
             self._stops.pop(bid, None)
+            self._commands.pop(bid, None)
 
     def _start_backups(self, pushes: list[_Push], ffmpeg: str, media: Path, pos: float, logs: Path) -> None:
         """A parallel second feed to the platform's backup ingest (same clock, own reconnects).
@@ -702,6 +743,8 @@ class Broadcaster:
             return
 
         main = p.backup_of is None
+        if p.phase == "down" and p.backup_of is not None and p.backup_of.phase == "stopped":
+            return  # a backup feed waits while its main feed is stopped
         if p.phase == "down":
             if over:
                 p.phase = "done"  # off air at the end; the outage counts in the receipt
@@ -715,6 +758,10 @@ class Broadcaster:
                 self._set_status(db, p, "live")
             return
 
+        if p.phase == "stopped":
+            if over:
+                p.phase = "done"  # the service reached its end while this one was stopped
+            return
         if p.phase != "up":
             return
         rc = p.proc.poll()  # before reading progress, so an exit's final position is in the file
@@ -928,8 +975,13 @@ class Broadcaster:
                     closed, close_error = False, f"Couldn't close the event: {e}"
             length = ctx.duration_s or service_s or 0
             ok_s = max(2.0, min(OFF_AIR_OK_S, length * 0.1))  # short recordings get a proportionally small allowance
-            if p.run_no == 0:
+            if p.person_stopped and p.run_no == 0:
+                status, summary = "ended", "Stopped by a person before it started."
+            elif p.run_no == 0:
                 status, summary = "failed", f"Never got on air: {p.last_error}"
+            elif p.person_stopped:
+                status = "ended"
+                summary = f"Stopped by a person at {_clock(p.stopped_at_s or 0)}." if p.phase != "up" else ""
             elif reason == "stopped by a person":
                 status, summary = "ended", ""
             elif length and off > max(ok_s, length * 0.5):

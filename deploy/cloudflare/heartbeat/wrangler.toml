@@ -1,0 +1,15 @@
+name = "urpost-heartbeat"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["* * * * *"]   # every minute; the free plan allows 5 cron triggers per account, this uses one
+
+[vars]
+CORE_URL = "https://urpost-core.nsystems.live"
+FAIL_AFTER = "3"
+TELEGRAM_CHAT_ID = ""
+
+[[kv_namespaces]]
+binding = "STATE"
+id = ""   # wrangler kv namespace create urpost-heartbeat
