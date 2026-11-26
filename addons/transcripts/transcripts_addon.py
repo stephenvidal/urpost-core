@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -27,8 +28,27 @@ KIND = "transcribe"
 
 
 class Transcriber(Protocol):
-    def transcribe(self, path: Path, on_segment: Callable[[float], None]) -> tuple[str, list[dict]]:
-        """Returns (language, segments) with segments like {start, end, text}. Calls on_segment(end_s) as it goes."""
+    def transcribe(self, path: Path, on_segment: Callable[[float, float | None], None]) -> tuple[str, list[dict]]:
+        """Returns (language, segments) with segments like {start, end, text}. Calls on_segment(end_s, total_s) as it goes
+        (total_s is the recording's length when known)."""
+
+
+def explain(e: Exception) -> tuple[str, bool]:
+    """A plain-words reason a person can act on, and whether trying again could help. Retrying a broken install three
+    times only wastes the church PC's night, so those fail at once."""
+    text = str(e) or e.__class__.__name__
+    low = text.lower()
+    if "metadata_errors" in low or isinstance(e, (ImportError, TypeError)) and "unexpected keyword" in low:
+        return "The speech tool and its audio library are out of step (reinstall the Transcripts add-on image to fix this). " + text, False
+    if isinstance(e, ImportError) or "isn't installed" in low:
+        return "The speech tool isn't installed on this add-on. " + text, False
+    if "invalid data found" in low or "could not find" in low and "stream" in low or "no audio" in low:
+        return "The recording's audio couldn't be read (is it a damaged or video-only file?). " + text, False
+    if "out of memory" in low or isinstance(e, MemoryError):
+        return "The add-on ran out of memory. Try a smaller model (URPOST_WHISPER_MODEL=base) or a computer with more memory. " + text, False
+    if isinstance(e, (httpx.TransportError, httpx.HTTPStatusError)) or "timed out" in low:
+        return "Lost contact with urPost while working; it will try again. " + text, True
+    return text, True
 
 
 class WhisperTranscriber:
@@ -36,7 +56,7 @@ class WhisperTranscriber:
         self.model_name = model or os.environ.get("URPOST_WHISPER_MODEL", "small")
         self._model = None
 
-    def transcribe(self, path: Path, on_segment: Callable[[float], None]) -> tuple[str, list[dict]]:
+    def transcribe(self, path: Path, on_segment: Callable[[float, float | None], None]) -> tuple[str, list[dict]]:
         if self._model is None:
             try:
                 from faster_whisper import WhisperModel  # type: ignore[import-not-found]
@@ -48,7 +68,7 @@ class WhisperTranscriber:
         out = []
         for seg in parts:
             out.append({"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text.strip()})
-            on_segment(seg.end)
+            on_segment(seg.end, getattr(info, 'duration', None))
         return info.language, out
 
 
@@ -85,13 +105,28 @@ def _attach(client: httpx.Client, media_id: int, filename: str, content_type: st
 def handle(client: httpx.Client, job: dict, engine: Transcriber) -> dict:
     media_id = job["subject"]["media_id"]
     info = client.get(f"/api/addon/media/{media_id}").raise_for_status().json()
-    last = [0.0]
+    state = {"progress": 0.0}
+    stop = threading.Event()
 
-    def beat(end_s: float) -> None:  # keep the lease alive; once every 15 s is plenty
-        if time.monotonic() - last[0] > 15:
-            last[0] = time.monotonic()
-            client.post(f"/api/addon/jobs/{job['id']}/heartbeat", json={}).raise_for_status()
+    def beat(end_s: float, total_s: float | None = None) -> None:
+        if total_s:
+            state["progress"] = max(state["progress"], min(0.99, end_s / total_s))
 
+    def keep_alive() -> None:  # its own thread: model loading and decoding make no segments for minutes, and a blip must not end the job
+        while not stop.wait(15):
+            try:
+                client.post(f"/api/addon/jobs/{job['id']}/heartbeat", json={"progress": state["progress"]})
+            except httpx.HTTPError:
+                pass
+
+    threading.Thread(target=keep_alive, daemon=True).start()
+    try:
+        return _run(client, job, media_id, info, engine, beat)
+    finally:
+        stop.set()
+
+
+def _run(client: httpx.Client, job: dict, media_id: int, info: dict, engine: Transcriber, beat) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "recording"
         _download(client, media_id, src)
@@ -113,7 +148,8 @@ def work_once(client: httpx.Client, engine: Transcriber) -> bool:
     try:
         result = handle(client, job, engine)
     except Exception as e:  # noqa: BLE001  report it; core decides whether to retry
-        client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": str(e)})
+        reason, retry = explain(e)
+        client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": reason, "retry": retry})
     else:
         client.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": result}).raise_for_status()
     return True

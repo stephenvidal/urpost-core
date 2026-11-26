@@ -20,7 +20,7 @@ class Fake:
         if self.fail:
             raise RuntimeError(self.fail)
         for s in self.segments:
-            on_segment(s["end"])
+            on_segment(s["end"], 100.0)
         return "en", list(self.segments)
 
 
@@ -91,12 +91,43 @@ def test_silence_makes_a_transcript_but_no_empty_caption_files(app, owner):
 def test_a_recognizer_failure_is_reported_and_retried(app, owner):
     t = token(owner)
     ask(owner, upload(owner))
-    ta.work_once(addon_client(app, t["token"]), Fake(fail="out of memory"))
+    ta.work_once(addon_client(app, t["token"]), Fake(fail="the connection dropped"))
     job = owner.get("/api/jobs").json()[0]
-    assert job["status"] == "queued" and "out of memory" in job["error"] and job["attempts"] == 1
+    assert job["status"] == "queued" and "the connection dropped" in job["error"] and job["attempts"] == 1
 
 
 def test_this_key_can_neither_approve_nor_write_drafts(app, owner):
     c = addon_client(app, token(owner)["token"])
     assert c.post("/api/addon/drafts", json={"body": "x"}).status_code == 403
     assert c.post("/api/content/1/revisions/1/approve").status_code == 401
+
+
+def test_failures_are_explained_and_a_broken_install_is_not_retried():
+    msg, retry = ta.explain(TypeError("open() got an unexpected keyword argument 'metadata_errors'"))
+    assert "out of step" in msg and retry is False
+    assert ta.explain(RuntimeError("faster-whisper isn't installed on this add-on"))[1] is False
+    assert ta.explain(ta.httpx.ConnectError("boom"))[1] is True
+    assert ta.explain(RuntimeError("odd"))  == ("odd", True)
+
+
+def test_a_broken_install_fails_at_once_with_the_reason(app, owner):
+    t = token(owner)
+    ask(owner, upload(owner))
+    assert ta.work_once(addon_client(app, t["token"]), Fake(fail="open() got an unexpected keyword argument 'metadata_errors'"))
+    j = owner.get("/api/jobs").json()[0]
+    assert j["status"] == "failed" and j["attempts"] == 1 and "out of step" in j["error"]
+
+
+def test_real_audio_decodes_through_the_installed_speech_tool(tmp_path):
+    """Catches the October version clash (faster-whisper calling av.open(metadata_errors=...) on a PyAV that dropped it)."""
+    import shutil
+    import subprocess
+
+    import pytest
+
+    audio = pytest.importorskip("faster_whisper.audio")
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    f = tmp_path / "tone.m4a"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", str(f)], check=True)
+    assert len(audio.decode_audio(str(f))) > 16000
