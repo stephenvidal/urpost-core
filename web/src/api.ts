@@ -54,6 +54,7 @@ export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
 export type PlanLine = { purpose: 'video' | 'clip' | 'notes'; weekday: number; time: string; channels: number[] }
 export type PostPlan = { enabled: boolean; lines: PlanLine[] }
+export type PlanService = { broadcast_id: number; title: string; series: string | null; ended_at: string; plan_lines: number; state: 'none' | 'working' | 'done' | 'failed' }
 export type Series = {
   id: number
   name: string
@@ -311,6 +312,8 @@ export const api = {
   changeSeries: (id: number, b: Partial<SeriesBody> & { active?: boolean }) => call<Series>('PATCH', `/api/series/${id}`, b),
   bin: () => call<BinItem[]>('GET', '/api/bin'),
   restoreFromBin: (kind: BinItem['kind'], id: number) => call('POST', `/api/bin/${kind}/${id}/restore`),
+  planServices: () => call<PlanService[]>('GET', '/api/postplan/services'),
+  makePosts: (broadcast_id: number, parts: string[]) => call<{ state: string }>('POST', '/api/postplan/run', { broadcast_id, parts }),
   setPostPlan: (id: number, plan: PostPlan) => call<Series>('PUT', `/api/series/${id}/post-plan`, plan),
   removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
   streambox: () => call<Streambox>('GET', '/api/streambox'),

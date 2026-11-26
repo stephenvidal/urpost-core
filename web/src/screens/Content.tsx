@@ -4,15 +4,20 @@ import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer } from './Library'
+import { Board, MakePostsSheet } from './Board'
 import { SeriesTag } from './Services'
 
 type Filter = 'all' | 'needs' | 'approved' | 'archived'
+type View = 'board' | 'list'
 
 export function ContentScreen() {
   const { me, content, entries, ready, refresh, go, open, clearOpen } = useStore()
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
+  const [making, setMaking] = useState(false)
+  const [view, setView] = useState<View>(() => { try { return localStorage.getItem('urpost.postsView') === 'list' ? 'list' : 'board' } catch { return 'board' } })
+  const pick = (v: View) => { setView(v); try { localStorage.setItem('urpost.postsView', v) } catch { /* a remembered view is a convenience only */ } }
   const tz = me.org.timezone
 
   useEffect(() => {
@@ -31,15 +36,21 @@ export function ContentScreen() {
     <>
       <PageHead eyebrow="Content" title="What we say">
         {can(me, 'brand.write') && <button className="btn sm quiet" onClick={() => go('brand')}><Icon name="spark" size={18} />Brand voice</button>}
+        {can(me, 'jobs.create') && <button className="btn sm" onClick={() => setMaking(true)}><Icon name="spark" size={18} />Make posts from a service</button>}
         {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New</button>}
       </PageHead>
-      <div><div className="seg" role="group" aria-label="Filter">
+      <div className="cluster"><div className="seg" role="group" aria-label="View">
+        <button aria-pressed={view === 'board'} onClick={() => pick('board')}>Board</button>
+        <button aria-pressed={view === 'list'} onClick={() => pick('list')}>List</button>
+      </div></div>
+      {view === 'board' && (ready ? <Board onOpen={setSelected} onMake={() => setMaking(true)} /> : <Skeleton rows={4} />)}
+      {view === 'list' && <div><div className="seg" role="group" aria-label="Filter">
         {(['all', 'needs', 'approved', ...(archived.length || filter === 'archived' ? ['archived'] : [])] as Filter[]).map((f) => (
           <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'needs' ? 'Needs approval' : f === 'approved' ? 'Approved' : 'Archived'}</button>
         ))}
-      </div></div>
+      </div></div>}
 
-      {!ready ? <Skeleton rows={4} /> : shown.length === 0 ? (
+      {view === 'list' && (!ready ? <Skeleton rows={4} /> : shown.length === 0 ? (
         <Empty icon="content" title={content.length ? 'Nothing here' : 'No content yet'} action={can(me, 'content.write') && !content.length ? <button className="btn primary" onClick={() => setCreating(true)}>Write the first one</button> : undefined}>
           {filter === 'archived' ? 'Archived content shows here. Nothing is archived now.' : content.length ? 'Try another filter.' : 'Posts and broadcast descriptions you write appear here, ready for approval.'}
         </Empty>
@@ -61,8 +72,9 @@ export function ContentScreen() {
             )
           })}
         </div>
-      )}
+      ))}
 
+      {making && <MakePostsSheet onClose={() => setMaking(false)} />}
       {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { setSelected(null); go('calendar', { schedule: true }) }} />}
       {creating && <NewSheet onClose={() => setCreating(false)} onSaved={async (c) => { await refresh(); setCreating(false); setSelected(c.id) }} />}
     </>

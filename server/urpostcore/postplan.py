@@ -97,53 +97,87 @@ def _already(scope: Scope, bc_id: int) -> bool:
     return any((j.payload or {}).get("plan_broadcast_id") == bc_id for j in scope.all(Job, Job.kind.in_(("transcribe", "draft"))))
 
 
+def _open_work(scope: Scope, bc_id: int) -> bool:
+    return any((j.payload or {}).get("plan_broadcast_id") == bc_id and j.status in ("queued", "leased")
+               for j in scope.all(Job, Job.kind.in_(("transcribe", "draft"))))
+
+
 def on_broadcast_ended(scope: Scope, bc: Broadcast) -> None:
     """A service finished: start its schedule's plan, once. Only a service that really aired counts."""
     if bc.status != "completed" or bc.started_at is None or _already(scope, bc.id):
         return
     hit = _plan_for(scope, bc)
-    if hit is None:
-        return
-    s, plan = hit
+    if hit is not None:
+        start(scope, bc, hit[0], hit[1], parts_of(hit[1]))
+
+
+def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None) -> str:
+    """A person asks for posts from a service that aired. The schedule's plan is used when it has one (its day, time
+    and channels become suggestions); otherwise `parts` says what to write. Returns a short plain-words status."""
+    if bc.status != "completed" or bc.started_at is None:
+        raise PlanError("That service hasn't finished airing")
+    if _open_work(scope, bc.id):
+        raise PlanError("Posts for that service are already being written")
+    entry = scope.get(CalendarEntry, bc.entry_id)
+    content = scope.get(ContentItem, entry.content_id) if entry else None
+    s = scope.get(Series, content.series_id) if content and content.series_id else None
+    plan = s.post_plan if s is not None and s.removed_at is None and (s.post_plan or {}).get("lines") else None
+    if parts:
+        chosen = [p for p in addons.DRAFT_PARTS if p in parts]
+        if not chosen:
+            raise PlanError("Choose what to write: video, clips or post")
+    elif plan:
+        chosen = parts_of(plan)
+    else:
+        raise PlanError("Choose what to write: video, clips or post")
+    if not start(scope, bc, s, plan, chosen):
+        raise PlanError("Turn on the Transcripts and AI drafts add-ons first")
+    return "started"
+
+
+def start(scope: Scope, bc: Broadcast, s: Series | None, plan: dict | None, parts: list[str]) -> bool:
+    """Queues the transcript (when there is none) and then the drafts. False when no add-on can take the work."""
     media_id = bc.media_id
+    name = s.name if s else "Service"
     tid = _transcript_of(scope, media_id)
-    mark = {"plan_broadcast_id": bc.id, "plan_series_id": s.id}
+    mark = {"plan_broadcast_id": bc.id, "plan_series_id": s.id if s else None, "parts": parts}
     if tid is not None:
-        _queue_drafts(scope, s, plan, bc, tid)
-        return
+        return _queue_drafts(scope, s, bc, tid, parts)
     job = addons.queue_if_taken(scope, "transcribe", {"media_id": media_id}, mark)
     if job is None:
-        scope.audit("postplan.waiting", str(bc.id), series=s.name, reason="No transcript add-on is turned on")
-    else:
-        scope.audit("postplan.started", str(bc.id), series=s.name, job_id=job.id)
+        scope.audit("postplan.waiting", str(bc.id), series=name, reason="No transcript add-on is turned on")
+        return False
+    scope.audit("postplan.started", str(bc.id), series=name, job_id=job.id)
+    return True
 
 
-def _queue_drafts(scope: Scope, s: Series, plan: dict, bc: Broadcast, transcript_id: int) -> None:
+def _queue_drafts(scope: Scope, s: Series | None, bc: Broadcast, transcript_id: int, parts: list[str]) -> bool:
     tz = series_svc.org_tz(scope.db, scope.org_id)
     day = as_utc(bc.started_at or now()).astimezone(tz)
-    payload = {"parts": parts_of(plan), "transcript_media_id": transcript_id, "plan_broadcast_id": bc.id,
-               "plan_series_id": s.id, "service_date": f"{day:%B} {day.day}, {day.year}"}
+    payload = {"parts": parts, "transcript_media_id": transcript_id, "plan_broadcast_id": bc.id,
+               "plan_series_id": s.id if s else None, "service_date": f"{day:%B} {day.day}, {day.year}"}
     job = addons.queue_if_taken(scope, "draft", {"media_id": bc.media_id}, payload)
     if job is None:
-        scope.audit("postplan.waiting", str(bc.id), series=s.name, reason="No AI drafts add-on is turned on")
-    else:
-        scope.audit("postplan.drafting", str(bc.id), series=s.name, job_id=job.id, parts=payload["parts"])
+        scope.audit("postplan.waiting", str(bc.id), series=s.name if s else "Service", reason="No AI drafts add-on is turned on")
+        return False
+    scope.audit("postplan.drafting", str(bc.id), series=s.name if s else "Service", job_id=job.id, parts=parts)
+    return True
 
 
 def after_job(scope: Scope, job: Job, result: dict) -> None:
     """Called when any add-on job succeeds: moves a plan from transcript to drafts, and from drafts to suggestions."""
     p = job.payload or {}
     bc = scope.get(Broadcast, p.get("plan_broadcast_id") or 0)
-    s = scope.get(Series, p.get("plan_series_id") or 0)
-    if bc is None or s is None or not s.post_plan:
+    if bc is None:
         return
+    s = scope.get(Series, p.get("plan_series_id") or 0)
     if job.kind == "transcribe":
         tid = (result or {}).get("transcript_media_id")
         if tid and (result or {}).get("segments"):
-            _queue_drafts(scope, s, s.post_plan, bc, tid)
+            _queue_drafts(scope, s, bc, tid, p.get("parts") or (parts_of(s.post_plan) if s and s.post_plan else []))
         else:
-            scope.audit("postplan.waiting", str(bc.id), series=s.name, reason="The recording has no speech to write from")
-    elif job.kind == "draft":
+            scope.audit("postplan.waiting", str(bc.id), series=s.name if s else "Service", reason="The recording has no speech to write from")
+    elif job.kind == "draft" and s is not None and (s.post_plan or {}).get("lines"):
         suggest(scope, s, s.post_plan, bc, [int(i) for i in (result or {}).get("content_ids") or []])
 
 

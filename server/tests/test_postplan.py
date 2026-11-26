@@ -129,3 +129,32 @@ def test_without_an_addon_nothing_is_queued_and_a_person_is_told(app, owner):
         db.commit()
         assert db.query(Job).count() == 0
         assert db.query(AuditEvent).filter(AuditEvent.action == "postplan.waiting").count() == 1
+
+
+def test_a_person_can_ask_for_posts_from_an_aired_service(app, owner):
+    s, ch = a_series(owner)  # no plan on this schedule
+    t = make_token(owner, kinds=("transcribe", "draft"))
+    bid, media = aired(app, owner, s["id"])
+    listed = owner.get("/api/postplan/services").json()
+    assert listed and listed[0]["broadcast_id"] == bid and listed[0]["state"] == "none" and listed[0]["plan_lines"] == 0
+    assert owner.post("/api/postplan/run", json={"broadcast_id": bid}).status_code == 409  # no plan and no parts named
+    assert owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["poems"]}).status_code == 422
+    assert owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["clips", "post"]}).status_code == 202
+    assert owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["clips"]}).status_code == 409  # already working
+    assert owner.get("/api/postplan/services").json()[0]["state"] == "working"
+    w = addon_client(app, t["token"])
+    job = w.post("/api/addon/jobs/lease", json={"kinds": ["transcribe"]}).json()["job"]
+    w.post("/api/addon/media/%d/derived" % media, params={"filename": "transcript.json", "kind": "document"}, content=b"{}",
+           headers={"content-type": "application/json"})
+    with app.state.session_factory() as db:
+        tid = db.query(MediaItem).filter(MediaItem.filename == "transcript.json").one().id
+    w.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": {"transcript_media_id": tid, "segments": 3}})
+    with app.state.session_factory() as db:
+        assert db.query(Job).filter(Job.kind == "draft").one().payload["parts"] == ["clips", "post"]
+
+
+def test_only_those_who_can_queue_jobs_may_ask(app, owner):
+    add_person(owner, "v@example.org", "viewer")
+    v = signed_in(app, "v@example.org")
+    assert v.post("/api/postplan/run", json={"broadcast_id": 1}).status_code == 403
+    assert v.get("/api/postplan/services").status_code == 200
