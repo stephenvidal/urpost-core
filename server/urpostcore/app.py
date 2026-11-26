@@ -17,6 +17,7 @@ from .broadcast.engine import Broadcaster
 from .publisher import Publisher
 from .offload import OffloadRunner
 from . import r2
+from .comments import CommentReader
 from .series import SeriesRunner
 from .streambox import StreamboxWatcher
 from .videolink import VideoLinker
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     series_runner = SeriesRunner(factory, broadcaster)
     offloader = OffloadRunner(settings, factory)
     video_linker = VideoLinker(factory)
+    comment_reader = CommentReader(settings, factory, box)
     streambox_watcher = StreamboxWatcher(settings, factory, r2_for=lambda db, org_id: r2.client(settings, db, box, org_id))
 
     @asynccontextmanager
@@ -48,6 +50,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             threading.Thread(target=offloader.run_forever, name="urpost-offload", daemon=True).start()
             threading.Thread(target=video_linker.run_forever, name="urpost-videolink", daemon=True).start()
             threading.Thread(target=streambox_watcher.run_forever, name="urpost-streambox", daemon=True).start()
+            threading.Thread(target=comment_reader.run_forever, name="urpost-comments", daemon=True).start()
         yield
         publisher.stop()
         broadcaster.stop_clock()
@@ -57,11 +60,13 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         offloader.stop()
         video_linker.stop()
         streambox_watcher.stop()
+        comment_reader.stop()
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
     app.state.alerter, app.state.streambox = alerter, streambox_watcher
+    app.state.comments = comment_reader
     for module in (bin_api, activity, ask, auth, people, library, content, calendar, channels, broadcasts, live_api, heartbeat_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, series, streambox_api, thumbnail_settings):
         app.include_router(module.router)
 

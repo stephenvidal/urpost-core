@@ -32,3 +32,8 @@
 .planb-copy { white-space: pre-wrap; font: inherit; font-size: 14px; margin: 0; max-height: 160px; overflow: auto; }
 .outside-key { display: block; padding: 10px; border-radius: var(--r-m, 10px); background: var(--surface-2, var(--line)); word-break: break-all; font-size: 13px; }
 .planb-kit a.btn { text-decoration: none; }
+.lr-comments { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.lr-comments .row-flex { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lr-cmts { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; }
+.lr-cmt { padding: 10px 12px; border-radius: var(--r-m, 10px); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.lr-cmt.pr { border-color: var(--gold, #c9a24a); background: var(--gold-soft, transparent); }
