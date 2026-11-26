@@ -167,6 +167,7 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
         if (layout["w"], layout["h"]) != (1280, 720):
             raise HTTPException(422, "A builder design must be 1280x720")
         bg = layout.get("bg")
+        framed = [layer for layer in layout.get("layers", []) if isinstance(layer, dict) and layer.get("type") == "image" and layer.get("media_id") == -1]
         if frame is not None and (not isinstance(bg, dict) or bg.get("media_id") is not None):
             raise HTTPException(422, "A frame needs an empty background")
         written = []
@@ -175,7 +176,10 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
                                       created_by=auth.user.id, create_key=create_key))
             if frame is not None:
                 source = _save_image(request, auth, frame, f"{clean_name} frame", d.id, written)
-                d.doc = {**layout, "bg": {**layout["bg"], "media_id": source.id}}
+                if framed:  # a template's photo frame (-1 in the browser) takes the frame; the background stays a colour
+                    d.doc = {**layout, "layers": [{**layer, "media_id": source.id} if layer in framed else layer for layer in layout["layers"]]}
+                else:
+                    d.doc = {**layout, "bg": {**layout["bg"], "media_id": source.id}}
             d.media_id = _save_image(request, auth, file, d.name, d.id, written).id
             auth.scope.audit("design.create", str(d.id), name=d.name)
             result = {**_row(d, with_doc=True), "image": media_row(auth.scope.get(MediaItem, d.media_id))}
