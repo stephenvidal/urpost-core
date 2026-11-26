@@ -204,6 +204,8 @@ class Series(Base):
     # Streambox (M2): off | week1 | week2 | week3 | hold. Not "off": the church records this schedule, and a feed
     # arriving during it airs that many weeks later (hold: a person says where it goes).
     recording_cadence: Mapped[str] = mapped_column(String(10), default="off")
+    # Studio (M3): the saved design this schedule's thumbnails start from (its words are refilled each week).
+    look_design_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Slot(Base):

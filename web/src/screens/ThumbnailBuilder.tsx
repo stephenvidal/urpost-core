@@ -6,26 +6,33 @@ import '@fontsource-variable/playfair-display'
 import '@fontsource/anton'
 import '@fontsource/great-vibes'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { api, type BrandKit, type DesignRow, type Media } from '../api'
-import { threeLooks } from '../design/autodesign'
+import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
+import { useStore } from '../store'
+import { hasSlots, reuse, threeLooks } from '../design/autodesign'
 import { exportJpeg, loadFonts, render, type Doc, type Images } from '../design/doc'
 import { initialStyle, makeCoreDoc, styleFromDoc, type BuilderStyle } from '../design/coreBuilder'
 import FrameSelector, { type CapturedFrame } from '../design/FrameSelector'
 import './ThumbnailBuilder.css'
 
 const Designer = lazy(() => import('./Designer'))
-type Props = { title: string; seriesName?: string; speaker?: string; date?: string; mediaId: number | null; onClose: () => void; onAttach: (imageId: number) => Promise<void> }
+type Props = { title: string; seriesName?: string; seriesId?: number | null; seriesLook?: number | null; speaker?: string; date?: string; mediaId: number | null; onClose: () => void; onAttach: (imageId: number) => Promise<void> }
 type Source = { kind: 'frame'; frame: CapturedFrame; image: HTMLImageElement; url: string } | { kind: 'library'; id: number; image: HTMLImageElement }
 type Saved = { signature: string; id: number; designId: number }
 const imageFrom = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => reject(new Error('That image could not be loaded. Choose another.')); img.src = url })
 
-export default function ThumbnailBuilder({ title, seriesName, speaker, date, mediaId, onClose, onAttach }: Props) {
+export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLook, speaker, date, mediaId, onClose, onAttach }: Props) {
+  const { me } = useStore()
   const [copy, setCopy] = useState({ title, series: seriesName ?? '', subtitle: '', part: '' })
   const [extra, setExtra] = useState({ speaker: speaker ?? '', date: date ?? '' })
   // Auto-design: 'core' is the original builder; any other value is a template key from the three suggestions.
   const [look, setLook] = useState('core'), [page, setPage] = useState(0)
   const [kit, setKit] = useState<BrandKit | null>(null)
   const [looks, setLooks] = useState<{ key: string; label: string; doc: Doc }[]>([])
+  // Reuse: the schedule's look and the latest designs that fill in from a service, refilled with this week's words.
+  const [past, setPast] = useState<{ id: number; name: string; doc: Doc }[]>([])
+  const [pastImages, setPastImages] = useState<Map<number, HTMLImageElement>>(new Map())
+  const [scheduleLook, setScheduleLook] = useState<number | null>(seriesLook ?? null)
+  const autoPicked = useRef(false)
   const [style, setStyle] = useState<BuilderStyle>(initialStyle)
   const [source, setSource] = useState<Source | null>(null)
   const [media, setMedia] = useState<Media[] | null>(null), [designs, setDesigns] = useState<DesignRow[]>([])
@@ -61,27 +68,53 @@ export default function ThumbnailBuilder({ title, seriesName, speaker, date, med
   const photoId = source ? (source.kind === 'frame' ? -1 : source.id) : null
   useEffect(() => { api.brandKit().then((k) => setKit(k.saved ? k : null)).catch(() => undefined) }, [])
   useEffect(() => {
+    let live = true
+    const wide = designs.filter((d) => d.width === 1280 && d.height === 720).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    const ids = [...new Set([...(scheduleLook ? [scheduleLook] : []), ...wide.slice(0, 8).map((d) => d.id)])]
+    void Promise.all(ids.map((id) => api.design(id).catch(() => null))).then(async (rows) => {
+      const usable = rows.filter((r): r is NonNullable<typeof r> => !!r && hasSlots(r.doc))
+      const pick = [...usable.filter((r) => r.id === scheduleLook), ...usable.filter((r) => r.id !== scheduleLook).slice(0, 2)]
+      const refs = new Set(pick.flatMap((r) => [r.doc.bg.media_id, ...r.doc.layers.map((l) => (l.type === 'image' ? l.media_id : null))]).filter((x): x is number => !!x && x > 0))
+      const loaded = new Map<number, HTMLImageElement>()
+      await Promise.all([...refs].map((id) => imageFrom(`/api/library/${id}/file`).then((i) => { loaded.set(id, i) }).catch(() => undefined)))
+      await Promise.all(pick.map((r) => loadFonts(r.doc)))
+      if (live) { setPastImages(loaded); setPast(pick.map((r) => ({ id: r.id, name: r.name, doc: r.doc }))) }
+    })
+    return () => { live = false }
+  }, [designs, scheduleLook])
+  const pastLooks = useMemo(() => !fontsReady ? [] : past.map((p) => ({
+    key: `d${p.id}`, id: p.id, label: p.id === scheduleLook ? 'Schedule look' : p.name,
+    doc: reuse(p.doc, { title: copy.title, series: copy.series, subtitle: [copy.subtitle, copy.part].filter(Boolean).join(' · '), speaker: extra.speaker, date: extra.date }, source ? (source.kind === 'frame' ? -1 : source.id) : null),
+  })), [past, copy, extra, source, scheduleLook, fontsReady])
+  useEffect(() => { if (!autoPicked.current && scheduleLook && pastLooks.some((l) => l.id === scheduleLook)) { autoPicked.current = true; setLook(`d${scheduleLook}`) } }, [pastLooks, scheduleLook])
+  const setScheduleLookTo = async (designId: number) => {
+    if (!seriesId) return
+    try { await api.changeSeries(seriesId, { look_design_id: designId }); setScheduleLook(designId); setMessage(`This is now the look for ${seriesName ?? 'this schedule'}. Next week's thumbnail starts from it.`) }
+    catch (e) { setMessage(e instanceof Error ? e.message : 'Could not set the schedule look.') }
+  }
+  useEffect(() => {
     if (!fontsReady || !copy.title.trim()) { setLooks([]); return }
     let live = true
     void threeLooks({ title: copy.title, series: copy.series, subtitle: [copy.subtitle, copy.part].filter(Boolean).join(' · '), speaker: extra.speaker, date: extra.date }, kit, photoId, page)
       .then((x) => { if (live) setLooks(x) })
     return () => { live = false }
   }, [copy, extra, kit, photoId, page, fontsReady])
-  useEffect(() => { if (look !== 'core' && looks.length && !looks.some((l) => l.key === look)) setLook('core') }, [looks, look])
+  useEffect(() => { if (look !== 'core' && !look.startsWith('d') && looks.length && !looks.some((l) => l.key === look)) setLook('core') }, [looks, look])
   const layout = useMemo(() => {
     if (!fontsReady) return { doc: null, error: '' }
-    const picked = look === 'core' ? null : looks.find((l) => l.key === look)
+    const picked = look === 'core' ? null : [...pastLooks, ...looks].find((l) => l.key === look)
     if (picked) return { doc: picked.doc.bg.media_id ? { ...picked.doc, bg: { ...picked.doc.bg, zoom: style.zoom, fx: style.fx, fy: style.fy } } : picked.doc, error: '' }
     try { const ctx = document.createElement('canvas').getContext('2d')!; return { doc: makeCoreDoc(ctx, copy, style, source?.kind === 'frame' ? -1 : source?.id ?? null), error: '' } }
     catch (e) { return { doc: null, error: e instanceof Error ? e.message : 'Could not fit the text.' } }
-  }, [copy, style, source, fontsReady, look, looks])
+  }, [copy, style, source, fontsReady, look, looks, pastLooks])
   const [logo, setLogo] = useState<HTMLImageElement | null>(null)
   useEffect(() => { if (!kit?.logo_media_id) { setLogo(null); return }; let live = true; void imageFrom(`/api/library/${kit.logo_media_id}/file`).then((i) => { if (live) setLogo(i) }).catch(() => undefined); return () => { live = false } }, [kit?.logo_media_id])
   const images = useMemo<Images>(() => {
     const m: Images = source ? new Map([[source.kind === 'frame' ? -1 : source.id, source.image]]) : new Map()
     if (logo && kit?.logo_media_id) m.set(kit.logo_media_id, logo)
+    for (const [id, img] of pastImages) if (!m.has(id)) m.set(id, img)
     return m
-  }, [source, logo, kit?.logo_media_id])
+  }, [source, logo, kit?.logo_media_id, pastImages])
   useEffect(() => { let active = true; if (layout.doc && canvas.current) { void loadFonts(layout.doc).then(() => { if (active && canvas.current) render(canvas.current.getContext('2d')!, layout.doc!, images) }) } return () => { active = false } }, [layout.doc, images, designer])
   const selectFrame = async (frame: CapturedFrame) => {
     if (frame.suggested && source) return // Browsing tabs must not replace a deliberate choice.
@@ -126,6 +159,7 @@ export default function ThumbnailBuilder({ title, seriesName, speaker, date, med
         <span className="tb-kicker">Looks{kit ? ' · in your brand kit' : ''}</span>
         <div className="tb-look-row">
           <button type="button" className="tb-look" aria-pressed={look === 'core'} onClick={() => setLook('core')}><span className="tb-look-core">Aa</span><span>Core Build</span></button>
+          {pastLooks.map((l) => <button type="button" key={l.key} className="tb-look" aria-pressed={look === l.key} onClick={() => setLook(l.key)}><LookPreview doc={l.doc} images={images} /><span>{l.id === scheduleLook ? '★ ' : 'Used before · '}{l.label}</span></button>)}
           {looks.map((l) => <button type="button" key={l.key + page} className="tb-look" aria-pressed={look === l.key} onClick={() => setLook(l.key)}><LookPreview doc={l.doc} images={images} /><span>{l.label}</span></button>)}
           <button type="button" className="tb-look tb-look-more" disabled={!looks.length} onClick={() => { setPage(page + 1); setLook('core') }}><span className="tb-look-core">↻</span><span>Three more</span></button>
         </div>
@@ -147,7 +181,7 @@ export default function ThumbnailBuilder({ title, seriesName, speaker, date, med
     </section></main>
     <footer className="tb-footer">
       {layout.error && <p className="tb-error" role="alert">{layout.error}</p>}{message && <p className="tb-message" role="status">{message}</p>}
-      <div className="tb-actions"><button type="button" disabled={busy || framePending || (!source && look === 'core') || !layout.doc || !copy.title.trim()} onClick={() => void save(true)}>{busy ? 'Saving…' : activeSaved ? 'Use saved image' : 'Save & use'}</button><button type="button" disabled={busy || framePending || (!source && look === 'core') || !layout.doc || !copy.title.trim() || !!activeSaved} onClick={() => void save(false)}>Save to library</button>{activeSaved && <button type="button" disabled={busy} onClick={() => setDesigner(activeSaved.designId)}>Open in Designer</button>}</div>
+      <div className="tb-actions"><button type="button" disabled={busy || framePending || (!source && look === 'core') || !layout.doc || !copy.title.trim()} onClick={() => void save(true)}>{busy ? 'Saving…' : activeSaved ? 'Use saved image' : 'Save & use'}</button><button type="button" disabled={busy || framePending || (!source && look === 'core') || !layout.doc || !copy.title.trim() || !!activeSaved} onClick={() => void save(false)}>Save to library</button>{activeSaved && <button type="button" disabled={busy} onClick={() => setDesigner(activeSaved.designId)}>Open in Designer</button>}{activeSaved && seriesId && can(me, 'schedule.edit') && look !== 'core' && activeSaved.designId !== scheduleLook && <button type="button" disabled={busy} onClick={() => void setScheduleLookTo(activeSaved.designId)}>Use for {seriesName ?? 'this schedule'}</button>}</div>
     </footer>
   </div>
 }

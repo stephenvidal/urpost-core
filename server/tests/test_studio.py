@@ -74,3 +74,20 @@ def test_a_picture_a_template_uses_stays_in_the_library(owner):
     d["bg"]["media_id"] = mid
     assert owner.post("/api/studio/templates", json={"name": "With photo", "doc": d}).status_code == 201
     assert owner.delete(f"/api/library/{mid}").status_code == 409
+
+
+def test_a_schedule_keeps_a_look_and_forgets_it_when_the_design_goes(owner):
+    import json as _json
+    from test_designs import JPEG, layout
+    from test_series import make_series
+    s = make_series(owner)
+    assert s["look_design_id"] is None
+    d = owner.post("/api/designs", data={"name": "Sunday look", "doc": _json.dumps(layout())}, files={"file": ("d.jpg", JPEG, "image/jpeg")}).json()
+    r = owner.patch(f"/api/series/{s['id']}", json={"look_design_id": d["id"]})
+    assert r.status_code == 200 and r.json()["look_design_id"] == d["id"]
+    assert owner.patch(f"/api/series/{s['id']}", json={"look_design_id": 9999}).status_code == 422
+    square = owner.post("/api/designs", data={"name": "Square", "doc": _json.dumps(layout(w=1080, h=1080))}, files={"file": ("d.jpg", JPEG, "image/jpeg")}).json()
+    assert owner.patch(f"/api/series/{s['id']}", json={"look_design_id": square["id"]}).status_code == 422
+    assert owner.delete(f"/api/designs/{d['id']}").status_code == 200
+    assert owner.get("/api/series").json()[0]["look_design_id"] is None
+    assert owner.patch(f"/api/series/{s['id']}", json={"look_design_id": None}).status_code == 200
