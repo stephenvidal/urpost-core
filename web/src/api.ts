@@ -259,8 +259,10 @@ export type TelegramChat = { id: string; name: string; type: string }
 
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer', 'monitor']
 
+export type Blocker = { text: string; go: { tab: string; open: Record<string, unknown> | null } }
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public blockers: Blocker[] = []) {
     super(message)
   }
 }
@@ -275,13 +277,17 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   })
   if (!res.ok) {
     let msg = res.statusText
+    let blockers: Blocker[] = []
     try {
       const j = await res.json()
-      msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j)
+      if (j.detail && typeof j.detail === 'object' && typeof j.detail.message === 'string') {
+        msg = j.detail.message
+        blockers = Array.isArray(j.detail.blockers) ? j.detail.blockers : []
+      } else msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j)
     } catch {
       /* keep statusText */
     }
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, msg, blockers)
   }
   return (await res.json()) as T
 }

@@ -58,7 +58,7 @@ def search(q: str = Query("", max_length=100), auth: Auth = Depends(current)):
     if posts:
         groups.append({"name": "Posts", "items": posts})
 
-    files = [m for m in s.all(MediaItem, MediaItem.parent_id.is_(None),
+    files = [m for m in s.all(MediaItem, MediaItem.parent_id.is_(None), MediaItem.removed_at.is_(None),
                               MediaItem.title.ilike(pat, escape="\\") | MediaItem.filename.ilike(pat, escape="\\")
                               | MediaItem.alt.ilike(pat, escape="\\"), order_by=MediaItem.id.desc())][:PER_GROUP]
     if files:

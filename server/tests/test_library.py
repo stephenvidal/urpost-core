@@ -10,10 +10,80 @@ def test_upload_download_and_hash(owner):
     assert got.content == b"hello"
 
 
-def test_cannot_delete_a_file_content_uses(owner):
-    m = owner.post("/api/library", files={"file": ("a.txt", b"x")}).json()
-    owner.post("/api/content", json={"body": "b", "media_id": m["id"]})
-    assert owner.delete(f"/api/library/{m['id']}").status_code == 409
+def _file(owner, name="a.txt"):
+    return owner.post("/api/library", files={"file": (name, b"x")}).json()
+
+
+def test_a_draft_does_not_lock_a_file(owner):
+    m = _file(owner)
+    owner.post("/api/content", json={"title": "Draft", "body": "b", "media_id": m["id"]})
+    assert owner.delete(f"/api/library/{m['id']}").status_code == 200
+    assert all(x["id"] != m["id"] for x in owner.get("/api/library").json())  # the name-only row is hidden
+
+
+def test_scheduled_content_locks_a_file_and_names_it(owner):
+    m = _file(owner)
+    c = owner.post("/api/content", json={"title": "Sunday post", "body": "b", "media_id": m["id"]}).json()
+    owner.post(f"/api/content/{c['id']}/revisions/1/approve")
+    e = owner.post("/api/calendar", json={"content_id": c["id"], "rev": 1, "scheduled_at": "2026-12-25T19:30:00-05:00"}).json()
+    r = owner.delete(f"/api/library/{m['id']}")
+    assert r.status_code == 409
+    d = r.json()["detail"]
+    assert "Sunday post" in d["message"] and d["blockers"][0]["go"] == {"tab": "content", "open": {"content": c["id"]}}
+    assert owner.get(f"/api/library/{m['id']}/locks").json() == d["blockers"]
+    # once it is taken off the calendar the file is free again
+    assert owner.patch(f"/api/calendar/{e['id']}", json={"status": "cancelled"}).status_code == 200
+    assert owner.delete(f"/api/library/{m['id']}").status_code == 200
+
+
+def test_archived_content_does_not_lock_a_file(owner):
+    m = _file(owner)
+    c = owner.post("/api/content", json={"title": "Old", "body": "b", "media_id": m["id"]}).json()
+    assert owner.post(f"/api/content/{c['id']}/archive").status_code == 200
+    assert owner.delete(f"/api/library/{m['id']}").status_code == 200
+
+
+def test_an_aired_recording_can_be_deleted_and_history_stays(owner):
+    from datetime import timedelta
+
+    from urpostcore.models import Broadcast, CalendarEntry, MediaItem, Revision
+    from urpostcore.scope import Scope
+    from urpostcore.models import now
+
+    m = _file(owner, "service.m4a")
+    item = owner.post("/api/content", json={"kind": "broadcast", "title": "Live", "body": "Join us.", "media_id": m["id"]}).json()
+    owner.post(f"/api/content/{item['id']}/revisions/1/approve")
+    with owner.app.state.session_factory() as db:
+        rev = Scope(db, 1).one(Revision, Revision.content_id == item["id"])
+        at = now() - timedelta(days=40)
+        e = CalendarEntry(org_id=1, content_id=item["id"], revision_id=rev.id, scheduled_at=at, status="published")
+        db.add(e)
+        db.flush()
+        db.add(Broadcast(org_id=1, entry_id=e.id, revision_id=rev.id, media_id=m["id"], publish_at=at, status="completed",
+                         started_at=at, ended_at=at + timedelta(hours=1)))
+        db.commit()
+    assert owner.delete(f"/api/library/{m['id']}").status_code == 200
+    with owner.app.state.session_factory() as db:
+        row = db.get(MediaItem, m["id"])
+        assert row is not None and row.removed_at is not None  # the receipt still points at a named row
+        assert db.query(Broadcast).count() == 1
+    assert owner.get(f"/api/library/{m['id']}/file").status_code == 404
+
+
+def test_cannot_schedule_with_a_deleted_file(owner):
+    m = _file(owner)
+    c = owner.post("/api/content", json={"title": "t", "body": "b", "media_id": m["id"]}).json()
+    owner.post(f"/api/content/{c['id']}/revisions/1/approve")
+    owner.delete(f"/api/library/{m['id']}")
+    r = owner.post("/api/calendar", json={"content_id": c["id"], "rev": 1, "scheduled_at": "2026-12-25T19:30:00-05:00"})
+    assert r.status_code == 409 and "deleted" in r.json()["detail"]
+
+
+def test_the_brand_kit_logo_locks_its_file(owner):
+    m = owner.post("/api/library", files={"file": ("logo.png", b"x", "image/png")}, data={"kind": "image"}).json()
+    assert owner.put("/api/studio/brand", json={"logo_media_id": m["id"]}).status_code == 200
+    r = owner.delete(f"/api/library/{m['id']}")
+    assert r.status_code == 409 and "logo" in r.json()["detail"]["message"]
 
 
 def test_content_cannot_point_at_another_organizations_file(owner, app):

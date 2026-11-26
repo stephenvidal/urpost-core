@@ -4,6 +4,7 @@ import { type Doc, FONTS, loadFonts, render } from '../design/doc'
 import { useStore } from '../store'
 import { Empty, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 import { LibraryScreen } from './Library'
+import { LogoPicker } from './LogoPicker'
 
 type Tab = 'files' | 'templates' | 'brand'
 
@@ -42,6 +43,9 @@ function KitForm({ kit, images, edit, onSaved }: { kit: BrandKit; images: Media[
   const [heading, setHeading] = useState(kit.heading_font)
   const [body, setBody] = useState(kit.body_font)
   const [logo, setLogo] = useState<number | null>(kit.logo_media_id)
+  const [picking, setPicking] = useState(false)
+  const { me } = useStore()
+  const upload = can(me, 'library.write')
   const fam = (k: string) => FONTS.find((f) => f.key === k)?.family ?? 'inherit'
   const save = () => void run(async () => {
     await api.saveBrandKit({ colors: c, heading_font: heading, body_font: body, ...(logo ? { logo_media_id: logo } : { clear_logo: true }) })
@@ -69,15 +73,16 @@ function KitForm({ kit, images, edit, onSaved }: { kit: BrandKit; images: Media[
         </div>
       </Section>
       <Section title="Logo">
-        {images.length === 0 && <p className="muted">Upload a picture of your logo in Files and designs first, then choose it here.</p>}
-        <div className="cluster" style={{ flexWrap: 'wrap' }}>
-          {images.map((m) => (
-            <button key={m.id} type="button" className="tile" disabled={!edit} aria-pressed={logo === m.id} onClick={() => setLogo(logo === m.id ? null : m.id)}
-              style={{ width: '6rem', outline: logo === m.id ? '3px solid var(--brand)' : 'none' }}>
-              <img src={`/api/library/${m.id}/file?inline=true`} alt={m.title} style={{ width: '100%', aspectRatio: '1', objectFit: 'contain', background: '#fff' }} />
-            </button>
-          ))}
+        <div className="cluster" style={{ alignItems: 'center', gap: '1rem' }}>
+          {logo
+            ? <img src={`/api/library/${logo}/file?inline=true`} alt="Current logo" style={{ width: '5rem', height: '5rem', objectFit: 'contain', background: '#fff', borderRadius: 10, border: '1px solid var(--line, #0002)' }} />
+            : <span className="muted">No logo chosen.</span>}
+          {edit && <>
+            <button type="button" className="btn" onClick={() => setPicking(true)}>{logo ? 'Change logo' : 'Choose logo'}</button>
+            {logo && <button type="button" className="btn quiet" onClick={() => setLogo(null)}>Remove logo</button>}
+          </>}
         </div>
+        {picking && <LogoPicker images={images} current={logo} canUpload={upload} onClose={() => setPicking(false)} onUse={(m) => { setLogo(m.id); setPicking(false) }} />}
       </Section>
       <Section title="Preview">
         <div style={{ background: c.primary, borderRadius: 12, padding: '1.25rem', color: c.light, display: 'flex', gap: '1rem', alignItems: 'center' }}>

@@ -93,7 +93,10 @@ def _needs_files_here(auth: Auth, content_id: int, r: Revision) -> None:
     """A recording on the NAS is brought back first; nothing is scheduled with a file that isn't on this server."""
     c = auth.scope.get(ContentItem, content_id)
     for mid in {r.media_id, c.media_id if c else None} - {None}:
-        offload.need_here(auth.scope, auth.scope.get(MediaItem, mid))
+        m = auth.scope.get(MediaItem, mid)
+        if m is not None and m.removed_at:
+            raise HTTPException(409, f"“{m.title}” was deleted from the library, so this can't be scheduled")
+        offload.need_here(auth.scope, m)
 
 
 @router.post("", status_code=201)

@@ -91,7 +91,7 @@ def _thumbnail(auth: Auth, media_id: int | None) -> int | None:
     if media_id is None:
         return None
     m = auth.scope.get(MediaItem, media_id)
-    if not m or m.content_type not in ("image/jpeg", "image/png"):
+    if not m or m.removed_at or m.content_type not in ("image/jpeg", "image/png"):
         raise HTTPException(422, "A thumbnail is a JPEG or PNG picture from the library")
     return m.id
 
@@ -114,7 +114,7 @@ def create(body: ContentIn, request: Request, auth: Auth = Depends(require("cont
         raise HTTPException(422, "Unknown kind")
     if body.series_id is not None:
         _series_for(auth, body.kind, body.series_id)
-    if body.media_id is not None and not auth.scope.get(MediaItem, body.media_id):
+    if body.media_id is not None and (lambda mm: not mm or mm.removed_at)(auth.scope.get(MediaItem, body.media_id)):
         raise HTTPException(422, "No such library item")
     thumb = _thumbnail(auth, body.thumbnail_id)
     mode, version = None, None

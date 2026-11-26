@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import addons, offload, uploads
 from ..deps import Auth, current, get_db, require
-from ..models import BrandKit, ContentItem, Design, DesignTemplate, Job, MediaItem, Organization, Revision, Upload
+from ..models import BrandKit, Broadcast, CalendarEntry, ContentItem, Delivery, Design, DesignTemplate, Job, MediaItem, Organization, Revision, Upload
 from ..scope import Scope
 from ..storage import media_path
 
@@ -67,7 +68,7 @@ def list_media(auth: Auth = Depends(current)):
     designs = _designs_by_image(auth.scope)
     coming = {j.subject.get("media_id") for j in auth.scope.all(Job, Job.kind == "restore", Job.status.in_(("queued", "leased")))}
     going = {j.subject.get("media_id") for j in auth.scope.all(Job, Job.kind == "offload", Job.status.in_(("queued", "leased")))}
-    return [media_row(m, designs.get(m.id), m.id in coming, m.id in going) for m in auth.scope.all(MediaItem, order_by=MediaItem.id.desc())]
+    return [media_row(m, designs.get(m.id), m.id in coming, m.id in going) for m in auth.scope.all(MediaItem, MediaItem.removed_at.is_(None), order_by=MediaItem.id.desc())]
 
 
 def _added(auth: Auth, m: MediaItem) -> dict:
@@ -293,18 +294,111 @@ def restore(media_id: int, auth: Auth = Depends(require("library.write"))):
     return _row(m, restoring=True)
 
 
+PENDING_ENTRY = ("scheduled", "publishing", "held")  # still to go out, or waiting on a person
+DONE_BROADCAST = ("completed", "canceled")
+
+
+def locks(scope: Scope, media_id: int) -> list[dict]:
+    """What really still needs this file, each with where to open it: content queued or scheduled to go out, a live
+    broadcast in progress, a weekly service waiting for it, the brand kit, a design or template, an open job.
+    Aired, archived or draft content and old references don't count: they are history, not a plan."""
+    out: list[dict] = []
+    org = scope.db.get(Organization, scope.org_id)
+    if org and org.upcoming_thumbnail_id == media_id:
+        out.append({"text": "The workspace default cover uses this picture", "go": {"tab": "library", "open": None}})
+    cids = {c.id for c in scope.all(ContentItem, ContentItem.media_id == media_id)}
+    for r in scope.all(Revision, (Revision.media_id == media_id) | (Revision.thumbnail_id == media_id)
+                       | (Revision.replay_thumbnail_id == media_id)):
+        cids.add(r.content_id)
+    me = scope.get(MediaItem, media_id)
+    derived = bool(me and me.parent_id)  # a clip or picture made from a recording belongs to the post made with it
+    thumb_cids = {r.content_id for r in scope.all(Revision, (Revision.thumbnail_id == media_id) | (Revision.replay_thumbnail_id == media_id))}
+    for cid in sorted(cids):
+        c = scope.get(ContentItem, cid)
+        if c is None or c.archived_at:
+            continue
+        if (cid in thumb_cids or derived) and not _sent(scope, cid):  # a not-yet-sent post would be left without its picture or clip
+            out.append({"text": f"“{c.title or f'Post {cid}'}” uses it" + (" as its thumbnail" if cid in thumb_cids else ""), "go": {"tab": "content", "open": {"content": cid}}})
+            continue
+        entries = scope.all(CalendarEntry, CalendarEntry.content_id == cid, CalendarEntry.status != "cancelled")
+        queued = [e for e in entries if e.status in PENDING_ENTRY]
+        go = {"tab": "content", "open": {"content": cid}}
+        name = c.title or f"Post {cid}"
+        if queued:
+            when = min(e.scheduled_at for e in queued)
+            out.append({"text": f"“{name}” is scheduled for {when:%b} {when.day}", "go": go})
+        elif c.series_id and not entries and c.media_id == media_id:
+            out.append({"text": f"“{name}” is waiting for a weekly service", "go": go})
+    for b in scope.all(Broadcast, Broadcast.media_id == media_id, Broadcast.status.notin_(DONE_BROADCAST)):
+        e = scope.get(CalendarEntry, b.entry_id)
+        out.append({"text": "A live broadcast using it hasn't finished", "go": {"tab": "calendar", "open": {"entry": e.id} if e else None}})
+    for j in scope.all(Job, Job.status.in_(("queued", "leased"))):
+        if (j.subject or {}).get("media_id") == media_id:
+            out.append({"text": f"A {j.kind} job is still waiting or running for it", "go": {"tab": "library", "open": None}})
+    if scope.one(BrandKit, BrandKit.logo_media_id == media_id):
+        out.append({"text": "The brand kit uses this logo. Choose another logo first", "go": {"tab": "library", "open": None}})
+    from .designs import media_refs  # designs import this module
+
+    for d in scope.all(Design):
+        if media_id in media_refs(d.doc or {}) and d.media_id != media_id:
+            out.append({"text": f"The design “{d.name}” uses this picture", "go": {"tab": "library", "open": None}})
+    for t in scope.all(DesignTemplate):
+        if media_id in media_refs(t.doc or {}):
+            out.append({"text": f"The template “{t.name}” uses this picture", "go": {"tab": "library", "open": None}})
+    return out
+
+
+def _sent(scope: Scope, content_id: int) -> bool:
+    ids = [e.id for e in scope.all(CalendarEntry, CalendarEntry.content_id == content_id)]
+    return bool(ids and (scope.one(Delivery, Delivery.entry_id.in_(ids))
+                         or scope.one(Broadcast, Broadcast.entry_id.in_(ids), Broadcast.status == "completed")))
+
+
+def _history(scope: Scope, media_id: int) -> bool:
+    """Whether a kept record (a revision, a content item, a broadcast receipt) still names this file."""
+    return bool(scope.one(ContentItem, ContentItem.media_id == media_id)
+                or scope.one(Revision, (Revision.media_id == media_id) | (Revision.thumbnail_id == media_id)
+                             | (Revision.replay_thumbnail_id == media_id))
+                or scope.one(Broadcast, Broadcast.media_id == media_id))
+
+
+@router.get("/{media_id}/locks")
+def media_locks(media_id: int, auth: Auth = Depends(current)):
+    if not auth.scope.get(MediaItem, media_id):
+        raise HTTPException(404, "Not found")
+    return locks(auth.scope, media_id)
+
+
 @router.delete("/{media_id}")
 def delete_media(media_id: int, request: Request, auth: Auth = Depends(require("library.delete")), db: Session = Depends(get_db)):
     auth.scope.lock_media(media_id)
     m = auth.scope.get(MediaItem, media_id)
-    if not m:
+    if not m or m.removed_at:
         raise HTTPException(404, "Not found")
-    if why := in_use(auth.scope, m.id):
-        raise HTTPException(409, why)
-    for d in auth.scope.all(Design, Design.media_id == m.id):  # a design is its picture: removing one removes both
-        db.delete(d)
-        auth.scope.audit("design.delete", str(d.id), via="library")
-    _path(request, m).unlink(missing_ok=True)
-    db.delete(m)
-    auth.scope.audit("media.delete", str(media_id))
+    kids = auth.scope.all(MediaItem, MediaItem.parent_id == m.id, MediaItem.removed_at.is_(None))  # transcripts, clips, pictures made from it
+    blockers = locks(auth.scope, m.id)
+    for k in kids:
+        blockers += [{**b, "text": f"{k.title}: {b['text']}"} for b in locks(auth.scope, k.id)]
+    if blockers:
+        raise HTTPException(409, {"message": "Still needed: " + blockers[0]["text"] + (f" (and {len(blockers) - 1} more)" if len(blockers) > 1 else ""),
+                                  "blockers": blockers})
+    from ..models import StreamboxFeed
+
+    gone, kept = 0, 0
+    for item in [*kids, m]:
+        for d in auth.scope.all(Design, Design.media_id == item.id):  # a design is its picture: removing one removes both
+            db.delete(d)
+            auth.scope.audit("design.delete", str(d.id), via="library")
+        for f in auth.scope.all(StreamboxFeed, StreamboxFeed.media_id == item.id):
+            f.media_id = None
+        _path(request, item).unlink(missing_ok=True)
+        db.flush()
+        if _history(auth.scope, item.id):  # old content or an aired broadcast's receipt still names it: keep the name, drop the file
+            item.removed_at = datetime.now(timezone.utc)
+            item.size = 0
+            kept += 1
+        else:
+            db.delete(item)
+            gone += 1
+    auth.scope.audit("media.delete", str(media_id), title=m.title, files=gone + kept, kept_as_history=kept)
     return {"ok": True}

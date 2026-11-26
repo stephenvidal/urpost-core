@@ -51,7 +51,7 @@ def digest(auth) -> dict:  # noqa: ANN001
     content = [{"content_id": c.id, "title": _text(c.title, 80), "kind": c.kind} for c in
                s.all(ContentItem, ContentItem.archived_at.is_(None), order_by=ContentItem.id.desc())[:40]]
     media = [{"media_id": m.id, "title": _text(m.title, 80), "kind": m.kind, "keep": bool(m.keep)} for m in
-             s.all(MediaItem, MediaItem.parent_id.is_(None), order_by=MediaItem.id.desc())[:30]]
+             s.all(MediaItem, MediaItem.parent_id.is_(None), MediaItem.removed_at.is_(None), order_by=MediaItem.id.desc())[:30]]
     return {"today": now.astimezone(tz).strftime("%A %Y-%m-%d"),
             "schedules": [{"series_id": q.id, "name": q.name, "active": bool(q.active)} for q in series],
             "dates": slots, "posts": content, "files": media}
