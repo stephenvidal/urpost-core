@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, can, type BrandKit, type Media } from '../api'
-import { FONTS } from '../design/doc'
+import { type Doc, FONTS, loadFonts, render } from '../design/doc'
 import { useStore } from '../store'
-import { Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
+import { Empty, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 import { LibraryScreen } from './Library'
 
-type Tab = 'files' | 'brand'
+type Tab = 'files' | 'templates' | 'brand'
 
 /** Studio: where graphics come from. Files and designs, and the brand kit every template starts from. */
 export function StudioScreen() {
@@ -13,11 +13,11 @@ export function StudioScreen() {
   return (
     <>
       <div className="seg" aria-label="Studio" style={{ marginBottom: '1rem' }}>
-        {([['files', 'Files and designs'], ['brand', 'Brand kit']] as [Tab, string][]).map(([k, l]) => (
+        {([['files', 'Files and designs'], ['templates', 'Templates'], ['brand', 'Brand kit']] as [Tab, string][]).map(([k, l]) => (
           <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
-      {tab === 'files' ? <LibraryScreen /> : <BrandKitPanel />}
+      {tab === 'files' ? <LibraryScreen /> : tab === 'templates' ? <TemplatesPanel /> : <BrandKitPanel />}
     </>
   )
 }
@@ -90,6 +90,53 @@ function KitForm({ kit, images, edit, onSaved }: { kit: BrandKit; images: Media[
         </div>
       </Section>
       {edit ? <div><button className="btn primary" disabled={busy} onClick={save}>Save brand kit</button></div> : <p className="muted">Only an owner or admin changes the brand kit.</p>}
+    </>
+  )
+}
+
+
+function Thumb({ doc }: { doc: Doc }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    let live = true
+    const draw = () => {
+      const c = ref.current
+      if (!c || !live) return
+      const k = 360 / Math.max(doc.w, doc.h)
+      c.width = Math.round(doc.w * k); c.height = Math.round(doc.h * k)
+      const ctx = c.getContext('2d')!
+      ctx.setTransform(k, 0, 0, k, 0, 0)
+      render(ctx, doc, new Map())
+    }
+    draw()
+    void loadFonts(doc).then(draw)
+    return () => { live = false }
+  }, [doc])
+  return <canvas ref={ref} style={{ width: '100%', aspectRatio: `${doc.w} / ${doc.h}`, borderRadius: 8, background: '#222' }} />
+}
+
+/** Saved looks. Made in the designer with "Save as template"; new designs can start from them. */
+function TemplatesPanel() {
+  const { me } = useStore()
+  const list = useLoad(() => api.templates())
+  const { busy, run } = useDo()
+  const mayRemove = can(me, 'library.write')  // the server says no to someone else's template unless owner or admin
+  return (
+    <>
+      <PageHead eyebrow="Studio" title="Templates" />
+      <p className="muted">A template is a saved look. Open a design, choose "Save as template", and it appears when you start a new design. In the designer, mark which text is the title, speaker or date, and which picture is the photo or logo, so each service can fill them in.</p>
+      {list.data === null ? <Skeleton rows={2} height={140} /> : list.data.length === 0 ? <Empty icon="brush" title="No templates yet">Make a design you like, then save it as a template.</Empty> : (
+        <div className="tile-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(12rem, 1fr))', gap: '1rem' }}>
+          {list.data.map((t) => (
+            <div key={t.id} className="stack-s">
+              <Thumb doc={t.doc} />
+              <span className="row-title">{t.name}</span>
+              <span className="faint">{t.width} × {t.height}</span>
+              {mayRemove && <button className="btn sm quiet danger" disabled={busy} onClick={() => { if (window.confirm(`Remove the template "${t.name}"? Designs already made from it are not changed.`)) void run(async () => { await api.deleteTemplate(t.id); await list.reload() }, 'Template removed') }}>Remove</button>}
+            </div>
+          ))}
+        </div>
+      )}
     </>
   )
 }

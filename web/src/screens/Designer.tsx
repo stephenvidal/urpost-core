@@ -4,10 +4,10 @@ import '@fontsource-variable/playfair-display'
 import '@fontsource/anton'
 import '@fontsource/great-vibes'
 import { type PointerEvent as RPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError, type BrandKit, type DesignFull, type Media } from '../api'
+import { api, ApiError, type BrandKit, type DesignFull, type Media, type TemplateRow } from '../api'
 import {
   box, describe, type Doc, exportJpeg, fontOf, FONTS, hit, type ImageLayer, imageLayer, type Images, type Layer, loadFonts, newId, render,
-  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, type TextLayer, textLayer, withKit,
+  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, type TextLayer, textLayer, withKit, SLOTS, type Slot,
 } from '../design/doc'
 import { Icon, Skeleton, useDo, useToast } from '../ui'
 
@@ -53,6 +53,8 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
   const [name, setName] = useState(`Thumbnail ${today()}`)
   const s = SIZES.find((x) => x.key === size) ?? SIZES[0]
   const [kit, setKit] = useState<BrandKit | null>(null)
+  const [saved, setSaved] = useState<TemplateRow[]>([])
+  useEffect(() => { api.templates().then(setSaved).catch(() => undefined) }, [])
   useEffect(() => { api.brandKit().then((k) => setKit(k.saved ? k : null)).catch(() => undefined) }, [])
   return (
     <div className="studio" role="dialog" aria-modal="true" aria-label="New design">
@@ -83,6 +85,12 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
                 </button>
               )
             })}
+            {saved.filter((t) => t.width === s.w && t.height === s.h).map((t) => (
+              <button key={`saved${t.id}`} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(t.doc, name.trim())}>
+                <Preview doc={t.doc} />
+                <span className="row-title">{t.name}</span>
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -144,6 +152,7 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
   const [fontTick, setFontTick] = useState(0)
   const { images, tick } = useImages(doc)
   const { busy, run } = useDo()
+  const toast = useToast()
   const canvas = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
@@ -310,6 +319,7 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
         <input className="studio-name" value={meta.name} aria-label="Design name" onChange={(e) => setMeta({ ...meta, name: e.target.value })} />
         <button className="icon-btn" aria-label="Undo" disabled={hist.i === 0} onClick={undo}><Icon name="undo" /></button>
         <button className="icon-btn" aria-label="Redo" disabled={hist.i === hist.list.length - 1} onClick={redo}><Icon name="redo" /></button>
+        <button className="btn sm quiet" disabled={busy || !meta.name.trim()} title="Keep this look to start new designs from" onClick={() => void run(async () => { await api.saveTemplate(meta.name.trim(), committed); toast('Saved as a template') })}>Save as template</button>
         <button className="btn primary sm" disabled={busy || !meta.name.trim() || (!dirty && !!meta.id)} onClick={() => void run(save)}>
           <Icon name="check" size={18} />{busy ? 'Saving…' : meta.id && !dirty ? 'Saved' : 'Save'}
         </button>
@@ -346,6 +356,14 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
               {layer.type === 'text' && <TextPanel l={layer} patch={patch} textRef={textRef} />}
               {layer.type === 'shape' && <ShapePanel l={layer} patch={patch} />}
               {layer.type === 'image' && <ImagePanel l={layer} patch={patch} onReplace={() => setPicking('replace')} />}
+              {(layer.type === 'text' || layer.type === 'image') && (
+                <label className="field"><span>Fills in from the service</span>
+                  <select className="select" value={layer.slot ?? ''} onChange={(e) => patch(layer.id, { slot: (e.target.value || undefined) as Slot | undefined })}>
+                    <option value="">Nothing (stays as typed)</option>
+                    {SLOTS.filter((x) => x.kinds.includes(layer.type as 'text' | 'image')).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                  </select>
+                </label>
+              )}
               <Slider label="See-through" value={Math.round((1 - layer.opacity) * 100)} min={0} max={90} unit="%" onChange={(v) => patch(layer.id, { opacity: 1 - v / 100 })} />
               <div className="field"><span>Arrange</span>
                 <div className="tool-row">

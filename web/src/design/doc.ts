@@ -14,7 +14,13 @@ export const FONTS: { key: FontKey; label: string; family: string; weights: numb
 export const fontOf = (k: FontKey) => FONTS.find((f) => f.key === k) ?? FONTS[0]
 
 export type Background = { color: string; media_id?: number | null; dim?: number; zoom?: number; fx?: number; fy?: number }
-type Base = { id: string; x: number; y: number; opacity: number; hidden?: boolean; name?: string }
+export type Slot = 'title' | 'subtitle' | 'speaker' | 'date' | 'photo' | 'logo'
+export const SLOTS: { key: Slot; label: string; kinds: ('text' | 'image')[] }[] = [
+  { key: 'title', label: 'Title', kinds: ['text'] }, { key: 'subtitle', label: 'Subtitle or series', kinds: ['text'] },
+  { key: 'speaker', label: 'Speaker', kinds: ['text'] }, { key: 'date', label: 'Date', kinds: ['text'] },
+  { key: 'photo', label: 'Photo', kinds: ['image'] }, { key: 'logo', label: 'Logo', kinds: ['image'] },
+]
+type Base = { id: string; x: number; y: number; opacity: number; hidden?: boolean; name?: string; slot?: Slot }
 export type TextLayer = Base & {
   type: 'text'; w: number; text: string; font: FontKey; size: number; weight: number; color: string
   align: 'left' | 'center' | 'right'; line: number; spacing: number; upper: boolean; shadow: boolean; outline: number; outlineColor: string
@@ -54,6 +60,19 @@ export function imageLayer(d: Doc, media_id: number, natural?: { w: number; h: n
   return { id: newId(), type: 'image', media_id, x: (d.w - w) / 2, y: (d.h - h) / 2, w, h, fit: 'cover', radius: 0, circle: false, opacity: 1, ...over }
 }
 
+/** Fills a template's slots with a service's own words and picture. A slot with no value keeps the template's text.
+ *  The background takes the photo when no picture layer is marked as the photo. */
+export type SlotValues = Partial<Record<Exclude<Slot, 'photo' | 'logo'>, string>> & { photo?: number | null }
+export function fillSlots(d: Doc, v: SlotValues): Doc {
+  const hasPhotoLayer = d.layers.some((l) => l.type === 'image' && l.slot === 'photo')
+  const photo = v.photo ?? null
+  return { ...d, bg: photo && !hasPhotoLayer ? { ...d.bg, media_id: photo } : d.bg, layers: d.layers.map((l) => {
+    if (l.type === 'text' && l.slot && l.slot !== undefined && (l.slot as string) in v) { const t = v[l.slot as keyof SlotValues]; return typeof t === 'string' && t ? { ...l, text: t } : l }
+    if (l.type === 'image' && l.slot === 'photo' && photo) return { ...l, media_id: photo }
+    return l
+  }) }
+}
+
 /** Puts the church's brand kit on a template: its dark, accent and light colours, its two fonts and its logo.
  *  Only the template's own palette is swapped, so a design a person already made is never touched. */
 export type Kit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null }
@@ -68,9 +87,11 @@ export function withKit(d: Doc, kit: Kit | null): Doc {
   }
   const out: Doc = { ...d, bg: { ...d.bg, color: col(d.bg.color) }, layers: d.layers.map((l) =>
     l.type === 'text' ? { ...l, color: col(l.color), font: font(l.font), outlineColor: col(l.outlineColor) } : l.type === 'shape' ? { ...l, fill: col(l.fill) } : l) }
-  if (kit.logo_media_id) {
+  const logoLayer = out.layers.some((l) => l.type === 'image' && l.slot === 'logo')
+  if (kit.logo_media_id && logoLayer) out.layers = out.layers.map((l) => (l.type === 'image' && l.slot === 'logo' ? { ...l, media_id: kit.logo_media_id as number } : l))
+  else if (kit.logo_media_id) {
     const u = Math.min(d.w, d.h), size = u * 0.14
-    out.layers = [...out.layers, imageLayer(out, kit.logo_media_id, { w: 1, h: 1 }, { name: 'Logo', x: d.w - size - u * 0.04, y: u * 0.04, w: size, h: size, fit: 'contain' })]
+    out.layers = [...out.layers, imageLayer(out, kit.logo_media_id, { w: 1, h: 1 }, { name: 'Logo', slot: 'logo', x: d.w - size - u * 0.04, y: u * 0.04, w: size, h: size, fit: 'contain' })]
   }
   return out
 }
