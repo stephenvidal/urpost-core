@@ -310,13 +310,15 @@ def locks(scope: Scope, media_id: int) -> list[dict]:
     for r in scope.all(Revision, (Revision.media_id == media_id) | (Revision.thumbnail_id == media_id)
                        | (Revision.replay_thumbnail_id == media_id)):
         cids.add(r.content_id)
+    me = scope.get(MediaItem, media_id)
+    derived = bool(me and me.parent_id)  # a clip or picture made from a recording belongs to the post made with it
     thumb_cids = {r.content_id for r in scope.all(Revision, (Revision.thumbnail_id == media_id) | (Revision.replay_thumbnail_id == media_id))}
     for cid in sorted(cids):
         c = scope.get(ContentItem, cid)
         if c is None or c.archived_at:
             continue
-        if cid in thumb_cids and not _sent(scope, cid):  # a picture a not-yet-sent post shows would leave it without one
-            out.append({"text": f"“{c.title or f'Post {cid}'}” uses it as its thumbnail", "go": {"tab": "content", "open": {"content": cid}}})
+        if (cid in thumb_cids or derived) and not _sent(scope, cid):  # a not-yet-sent post would be left without its picture or clip
+            out.append({"text": f"“{c.title or f'Post {cid}'}” uses it" + (" as its thumbnail" if cid in thumb_cids else ""), "go": {"tab": "content", "open": {"content": cid}}})
             continue
         entries = scope.all(CalendarEntry, CalendarEntry.content_id == cid, CalendarEntry.status != "cancelled")
         queued = [e for e in entries if e.status in PENDING_ENTRY]
