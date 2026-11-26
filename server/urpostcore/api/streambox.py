@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import streambox as sb
 from ..deps import Auth, current, get_db, require
-from ..models import ServerState, ContentItem, Revision, Series, Slot, StreamboxFeed, StreamboxKey, as_utc, now
+from ..models import ContentItem, MediaItem, Revision, ServerState, Series, Slot, StreamboxFeed, StreamboxKey, as_utc, now
 from ..series import fill_text, org_tz
 
 router = APIRouter(prefix="/api/streambox", tags=["streambox"])
@@ -63,6 +63,14 @@ def _slot_info(auth: Auth, x: Slot | None, tz) -> dict | None:  # noqa: ANN001
             "scheduled_at": as_utc(x.scheduled_at).isoformat()}
 
 
+def _waiting(auth: Auth, f: StreamboxFeed, p: dict) -> bool:
+    """A filed recording still needs a date: no rule or choice placed it, and its recording and post still exist."""
+    if f.status != "done" or p["where"] != "ask" or not f.media_id or auth.scope.get(MediaItem, f.media_id) is None:
+        return False
+    c = auth.scope.get(ContentItem, f.content_id) if f.content_id else None
+    return c is None or c.archived_at is None
+
+
 def _feed_row(auth: Auth, f: StreamboxFeed, tz) -> dict:  # noqa: ANN001
     p = sb.planned(auth.scope, f)
     s = auth.scope.get(Series, f.series_id) if f.series_id else None
@@ -71,7 +79,7 @@ def _feed_row(auth: Auth, f: StreamboxFeed, tz) -> dict:  # noqa: ANN001
         "ended_at": as_utc(f.ended_at).isoformat() if f.ended_at else None, "bytes": f.bytes,
         "series": s.name if s else None, "matched": _slot_info(auth, auth.scope.get(Slot, f.matched_slot_id) if f.matched_slot_id else None, tz),
         "goes_to": {"where": p["where"], "why": p["why"], "slot": _slot_info(auth, p.get("slot"), tz)},
-        "chosen": bool(f.override_library or f.override_slot_id), "media_id": f.media_id, "content_id": f.content_id,
+        "waiting": _waiting(auth, f, p), "chosen": bool(f.override_library or f.override_slot_id), "media_id": f.media_id, "content_id": f.content_id,
         "note": f.note, "duration_s": (f.detail or {}).get("duration_s"),
         "r2": "copying" if (f.detail or {}).get("r2_working") else "copied" if (f.detail or {}).get("r2") else ("failed" if (f.detail or {}).get("r2_error") else None),
         "r2_error": (f.detail or {}).get("r2_error"),
@@ -175,6 +183,19 @@ def retarget(feed_id: int, body: TargetIn, auth: Auth = Depends(require("schedul
     if f.status == "done":
         sb.place(auth.scope, f, org_tz(auth.scope.db, auth.org_id))
     return _feed_row(auth, f, org_tz(auth.scope.db, auth.org_id))
+
+
+@router.delete("/feeds/{feed_id}")
+def remove_feed(feed_id: int, auth: Auth = Depends(require("schedule.edit"))):
+    """Takes a recording that was never filed (failed) off the list. Filed recordings stay: they are in the library."""
+    f = auth.scope.get(StreamboxFeed, feed_id)
+    if f is None:
+        raise HTTPException(404, "Not found")
+    if f.status != "failed":
+        raise HTTPException(409, "Only a recording that failed can be removed from this list")
+    auth.scope.db.delete(f)
+    auth.scope.audit("streambox.feed_remove", str(feed_id))
+    return {"ok": True}
 
 
 class EarlierIn(BaseModel):

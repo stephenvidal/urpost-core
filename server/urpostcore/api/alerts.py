@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field
 
 from .. import alerts
 from ..deps import Auth, current, require
-from ..models import Alert, as_utc
+from datetime import timedelta
+
+from ..models import Alert, as_utc, now
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
@@ -55,6 +57,40 @@ def _row(a: Alert) -> dict:
 @router.get("")
 def recent(auth: Auth = Depends(current)):
     return [_row(a) for a in auth.scope.all(Alert, order_by=Alert.id.desc())[:50]]
+
+
+def _unsent(a: Alert) -> bool:
+    return bool((a.delivery or {}).get("pending"))
+
+
+@router.delete("/{alert_id}")
+def dismiss(alert_id: int, auth: Auth = Depends(require("alerts.manage"))):
+    """Removes one alert from the list. The audit log it came from stays."""
+    a = auth.scope.get(Alert, alert_id)
+    if not a:
+        raise HTTPException(404, "Not found")
+    if _unsent(a):
+        raise HTTPException(409, "It is still being sent. Try again in a moment")
+    auth.scope.db.delete(a)
+    return {"ok": True, "removed": 1}
+
+
+class ClearIn(BaseModel):
+    kind: Literal["problem", "update"] | None = None  # only this kind; none = both
+    older_than_days: int | None = Field(None, ge=0, le=3650)  # only alerts at least this old; none = any age
+
+
+@router.post("/clear")
+def clear(body: ClearIn, auth: Auth = Depends(require("alerts.manage"))):
+    """Clears alerts from the list in one go: all, one kind, and/or only the older ones. Alerts still being sent are kept.
+    The audit log (the record every alert is made from) is never touched."""
+    cutoff = now() - timedelta(days=body.older_than_days) if body.older_than_days is not None else None
+    rows = [a for a in auth.scope.all(Alert) if not _unsent(a) and (body.kind is None or a.kind == body.kind)
+            and (cutoff is None or as_utc(a.created_at) <= cutoff)]
+    for a in rows:
+        auth.scope.db.delete(a)
+    auth.scope.audit("alerts.clear", "", removed=len(rows), kind=body.kind or "all", older_than_days=body.older_than_days)
+    return {"ok": True, "removed": len(rows)}
 
 
 @router.get("/settings")

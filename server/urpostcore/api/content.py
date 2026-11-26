@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import update
 from .. import addons
 from ..deps import Auth, current, require
-from ..models import AddonToken, Approval, Broadcast, CalendarEntry, ContentItem, Job, MediaItem, Organization, Revision, Series, as_utc, now
+from ..models import (AddonToken, Approval, Broadcast, BroadcastDestination, CalendarEntry, ContentItem, Delivery, Design, Job, MediaItem,
+                      Organization, Revision, Series, Slot, StreamboxFeed, as_utc, now)
+from ..storage import media_path
 from .thumbnail_settings import validate_image
 
 router = APIRouter(prefix="/api/content", tags=["content"])
@@ -214,6 +216,87 @@ def restore(content_id: int, auth: Auth = Depends(require("schedule.edit"))):
         c.archived_at = None
         auth.scope.audit("content.restore", str(c.id))
     return detail(auth, c)
+
+
+def never_went_out(auth: Auth, entries: list[CalendarEntry]) -> str | None:
+    """Why this content can't be deleted for good, or None. Anything with a receipt or an airing keeps its history."""
+    ids = [e.id for e in entries]
+    if not ids:
+        return None
+    if auth.scope.one(Delivery, Delivery.entry_id.in_(ids)):
+        return "It was sent to a channel, so its receipts stay. It remains archived"
+    for b in auth.scope.all(Broadcast, Broadcast.entry_id.in_(ids)):
+        if b.started_at or b.status not in ("scheduled", "canceled"):
+            return "It went on air (or was getting ready to), so its receipts stay. It remains archived"
+    return None
+
+
+@router.delete("/{content_id}")
+def delete_for_good(content_id: int, request: Request, auth: Auth = Depends(require("content.delete"))):
+    """Erases archived content that never went out: its words, revisions, approvals, cancelled schedule entries and
+    the files only it used. Content with a receipt or an airing can't be deleted (409): that history stays true.
+    The audit trail keeps a line saying who deleted what."""
+    from .library import in_use  # library imports this module's siblings
+
+    auth.scope.lock_content(content_id)
+    c = auth.scope.get(ContentItem, content_id)
+    if not c:
+        raise HTTPException(404, "Not found")
+    if not c.archived_at:
+        raise HTTPException(409, "Archive it first. Only archived content can be deleted for good")
+    entries = auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id)
+    if any(e.status in ("publishing",) for e in entries):
+        raise HTTPException(409, "It's being sent right now")
+    if why := never_went_out(auth, entries):
+        raise HTTPException(409, why)
+    db = auth.scope.db
+    revs = auth.scope.all(Revision, Revision.content_id == c.id)
+    candidates = {m for m in [c.media_id] + [x for r in revs for x in (r.media_id, r.thumbnail_id, r.replay_thumbnail_id)] if m}
+    title, kind, n_revs = c.title, c.kind, len(revs)
+    ids = [e.id for e in entries]
+    for b in auth.scope.all(Broadcast, Broadcast.entry_id.in_(ids)) if ids else []:
+        for d in auth.scope.all(BroadcastDestination, BroadcastDestination.broadcast_id == b.id):
+            db.delete(d)
+        db.delete(b)
+    for x in auth.scope.all(Slot, Slot.entry_id.in_(ids)) if ids else []:
+        x.entry_id = None
+    for f in auth.scope.all(StreamboxFeed, StreamboxFeed.content_id == c.id):
+        f.content_id = None
+    db.flush()
+    for e in entries:
+        db.delete(e)
+    db.flush()
+    for r in revs:
+        for a in auth.scope.all(Approval, Approval.revision_id == r.id):
+            db.delete(a)
+    db.flush()
+    for r in revs:
+        db.delete(r)
+    db.flush()
+    db.delete(c)
+    db.flush()
+    removed, kept = 0, 0
+    for mid in sorted(candidates):
+        m = auth.scope.get(MediaItem, mid)
+        if m is None:
+            continue
+        # A design's picture is a reusable thumbnail: it stays in the library with its design.
+        if auth.scope.one(Design, Design.media_id == mid) or in_use(auth.scope, mid):
+            kept += 1
+            continue
+        for child in auth.scope.all(MediaItem, MediaItem.parent_id == mid):  # transcripts, clips and pictures made from it
+            if not in_use(auth.scope, child.id):
+                media_path(request.app.state.settings.media_dir, child).unlink(missing_ok=True)
+                db.delete(child)
+                removed += 1
+        for f in auth.scope.all(StreamboxFeed, StreamboxFeed.media_id == mid):
+            f.media_id = None
+        media_path(request.app.state.settings.media_dir, m).unlink(missing_ok=True)
+        db.delete(m)
+        removed += 1
+    auth.scope.audit("content.delete", str(content_id), title=title, kind=kind, revisions=n_revs, entries=len(entries),
+                     files_removed=removed, files_kept=kept)
+    return {"ok": True, "files_removed": removed, "files_kept": kept}
 
 
 def _open(auth: Auth, content_id: int) -> ContentItem:

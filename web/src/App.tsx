@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, can, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
+import { BUILD } from './build'
 import { AlertsScreen } from './screens/Alerts'
 import { BrandScreen } from './screens/BrandVoice'
 import { ServicesScreen } from './screens/Calendar'
@@ -69,7 +70,6 @@ export function App() {
 }
 
 // The commit this build was made from (set by the image build; "dev" when built by hand). Shown on every page.
-const BUILD = (import.meta.env.VITE_BUILD as string | undefined)?.slice(0, 7) || 'dev'
 
 function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: () => void }) {
   const [tab, setTab] = useState<Tab>(() => {
@@ -114,7 +114,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
 
   const needsYou = useMemo(() => {
     const canApprove = can(me, 'content.approve')
-    const approvals = canApprove ? content.filter((c) => !c.revisions[c.revisions.length - 1].approved).length : 0
+    const approvals = canApprove ? content.filter((c) => !c.archived_at && !c.revisions[c.revisions.length - 1].approved).length : 0
     const problems = entries.filter((e) => ['held', 'failed', 'partial'].includes(e.status) || e.deliveries.some((d) => d.status === 'unknown')).length
     const logins = can(me, 'channels.manage') ? channels.filter((c) => c.status === 'error').length : 0
     return approvals + problems + logins

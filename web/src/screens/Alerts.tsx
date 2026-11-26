@@ -84,9 +84,11 @@ export function AlertsScreen() {
           <Empty icon="bell" title="Nothing to report yet">Alerts from broadcasts and posts show here, with whether each one reached Telegram and email.</Empty>
         ) : (
           <div className="list">
-            {recent.data.map((a) => <AlertItem key={a.id} a={a} tz={tz} onOpen={a.entry_id ? () => go('calendar', { entry: a.entry_id! }) : undefined} />)}
+            {recent.data.map((a) => <AlertItem key={a.id} a={a} tz={tz} onOpen={a.entry_id ? () => go('calendar', { entry: a.entry_id! }) : undefined}
+              onDismiss={edit ? () => void run(async () => { await api.dismissAlert(a.id); await recent.reload() }) : undefined} />)}
           </div>
         )}
+        {edit && !!recent.data?.length && <ClearBar busy={busy} onClear={async (b, said) => { const r = await run(() => api.clearAlerts(b)); if (r) { await recent.reload(); toast(r.removed ? `${r.removed} alert${r.removed > 1 ? 's' : ''} cleared` : said) } }} />}
       </Section>
       {sheet === 'telegram' && s && <TelegramSheet s={s} onClose={() => setSheet(null)} onSave={async (b, andTest, done) => {
         if (await save(b, done ?? 'Telegram saved')) { setSheet(null); if (andTest) await test(false) }
@@ -115,10 +117,39 @@ function OutletRow({ icon, name, on, ready, detail, edit, onOpen }: {
   return edit ? <button className="row" onClick={onOpen}>{body}</button> : <div className="row">{body}</div>
 }
 
-function AlertItem({ a, tz, onOpen }: { a: AlertRow; tz: string; onOpen?: () => void }) {
+/** Clear old alerts from this list. The activity record they came from is never touched. */
+function ClearBar({ busy, onClear }: { busy: boolean; onClear: (b: { kind?: AlertKind; older_than_days?: number }, nothing: string) => Promise<void> }) {
+  const [days, setDays] = useState(7)
+  const [all, setAll] = useState(false)
+  return (
+    <div className="stack-s" style={{ marginTop: 14 }}>
+      <div className="cluster" style={{ flexWrap: 'wrap' }}>
+        <button className="btn sm" disabled={busy} onClick={() => void onClear({ kind: 'update' }, 'No updates to clear')}>Clear updates</button>
+        <span className="cluster" style={{ gap: 6 }}>
+          <button className="btn sm" disabled={busy} onClick={() => void onClear({ older_than_days: days }, `Nothing is older than ${days} days`)}>Clear older than</button>
+          <select className="select" style={{ width: 'auto' }} aria-label="Days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {[1, 7, 14, 30, 90].map((d) => <option key={d} value={d}>{d} day{d > 1 ? 's' : ''}</option>)}
+          </select>
+        </span>
+        <button className="btn sm quiet danger" disabled={busy} onClick={() => setAll(true)}>Clear all</button>
+      </div>
+      {all && (
+        <Notice tone="warn">
+          <p className="body-text">Clear every alert from this list? Alerts already sent to Telegram or email stay there. The activity record is not touched.</p>
+          <div className="cluster" style={{ marginTop: 8 }}>
+            <button className="btn danger" disabled={busy} onClick={() => { setAll(false); void onClear({}, 'Nothing to clear') }}>Yes, clear all</button>
+            <button className="btn" onClick={() => setAll(false)}>Keep them</button>
+          </div>
+        </Notice>
+      )}
+    </div>
+  )
+}
+
+function AlertItem({ a, tz, onOpen, onDismiss }: { a: AlertRow; tz: string; onOpen?: () => void; onDismiss?: () => void }) {
   const outlets = Object.entries(a.delivery).filter(([k]) => k in OUTLET_LABEL)
-  const inner = (
-    <>
+  return (
+    <div className="row" style={{ alignItems: 'flex-start' }}>
       <Glyph name={a.kind === 'problem' ? 'alert' : 'check'} tone={a.kind === 'problem' ? 'bad' : 'ok'} />
       <span className="row-main">
         <span className="row-title">{a.title}</span>
@@ -131,12 +162,15 @@ function AlertItem({ a, tz, onOpen }: { a: AlertRow; tz: string; onOpen?: () => 
           ))}
           {!a.pending && outlets.length === 0 && <span className="faint">· shown here only</span>}
         </span>
+        {(onOpen || (onDismiss && !a.pending)) && (
+          <span className="cluster" style={{ marginTop: 6, gap: 8 }}>
+            {onOpen && <button className="btn sm" onClick={onOpen}>Open<Icon name="chevron" size={16} /></button>}
+            {onDismiss && !a.pending && <button className="btn sm quiet" onClick={onDismiss}>Dismiss</button>}
+          </span>
+        )}
       </span>
-      {onOpen && <span className="chev"><Icon name="chevron" size={20} /></span>}
-    </>
+    </div>
   )
-  return onOpen ? <button className="row" style={{ alignItems: 'flex-start' }} onClick={onOpen}>{inner}</button>
-    : <div className="row" style={{ alignItems: 'flex-start' }}>{inner}</div>
 }
 
 function TelegramSheet({ s, onClose, onSave }: { s: AlertSettings; onClose: () => void; onSave: (b: AlertSettingsIn, andTest: boolean, done?: string) => Promise<void> }) {

@@ -350,6 +350,9 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .ai-box .ai-check.flag { border-left-color: var(--warn, #b7791f); }
 .ai-box .ai-check.wait { border-left-color: var(--gold, currentColor); }
 .ai-box .ai-check.pass { border-left-color: var(--ok, #2f855a); }
+.prose p { margin: 0 0 .7em; overflow-wrap: anywhere; } .prose ul { margin: 0 0 .8em; padding-left: 1.2em; } .prose li { margin-bottom: .35em; }
+.prose blockquote { margin: 0 0 .8em; padding: .1em 0 .1em .9em; border-left: 3px solid var(--gold, currentColor); color: var(--ink2, inherit); font-style: italic; }
+.prose .prose-h1 { font: 700 1.25rem/1.25 var(--display, inherit); } .prose .prose-h2, .prose .prose-h3 { font-weight: 700; margin-top: 1.1em; }
 .body-text { white-space: pre-line; overflow-wrap: anywhere; }
 
 /* ---- Brand voice --------------------------------------------------------------------------- */
@@ -553,6 +556,7 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .review-body { margin: 0; white-space: pre-wrap; padding: 12px 14px; background: var(--surface2); border-radius: var(--r-m); max-height: 220px; overflow: auto; }
 
 /* Development: the running build, bottom right on every page (above the phone nav). */
+@media (max-width: 959px) { .build-badge { display: none; } } /* on phones the version is at the foot of Settings */
 .build-badge { position: fixed; right: .5rem; bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); z-index: 60; pointer-events: none;
   font: 600 .68rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; padding: .3rem .5rem; border-radius: 999px;
   color: var(--ink3); background: color-mix(in srgb, var(--surface, #fff) 85%, transparent); border: 1px solid var(--line, rgba(128,128,128,.3)); }
