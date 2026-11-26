@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, can, type Cadence, type R2View, type SbFeed, type SbNewKey, type SbSlot } from '../api'
 import { useStore } from '../store'
 import { bytes, dateLong, dateShort, Empty, Field, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
@@ -23,15 +23,15 @@ export function StreamboxCard() {
   const d = sb.data
   if (!d || (!d.enabled && !d.next && !d.feeds.length)) return null
   const live = d.feeds.find((f) => f.status === 'receiving')
-  const asks = d.feeds.filter((f) => f.status === 'done' && f.goes_to.where === 'ask').length
+  const asks = d.feeds.filter((f) => f.waiting).length
   return (
     <section>
       <div className="h-sec"><h2>Streambox</h2></div>
-      <button className="row" onClick={() => go('streambox')}>
+      <button className="row" onClick={() => go('streambox', asks ? { waiting: true } : undefined)}>
         <span className="row-main">
           {live ? <><span className="row-title">Recording now</span><span className="faint">{bytes(live.bytes)} so far{live.series ? ` · ${live.series}` : ''}</span></>
             : d.missed.length ? <><span className="row-title">No feed arrived</span><span className="faint">{d.missed[0].slot.series} · pick what airs that week</span></>
-            : asks ? <><span className="row-title">{asks} recording{asks > 1 ? 's' : ''} waiting for a date</span><span className="faint">Open to choose where {asks > 1 ? 'they go' : 'it goes'}</span></>
+            : asks ? <><span className="row-title">{asks} recording{asks > 1 ? 's' : ''} waiting for a date</span><span className="faint">Tap to choose a date for {asks > 1 ? 'the first one' : 'it'}</span></>
             : d.next ? <><span className="row-title">Next feed: {d.next.series}</span><span className="faint">{d.next.why}{d.next.slot ? ` · ${dateShort(d.next.slot.scheduled_at, me.org.timezone)}` : ''}</span></>
             : <span className="row-title">Ready for the church box</span>}
         </span>
@@ -43,7 +43,7 @@ export function StreamboxCard() {
 }
 
 export function StreamboxScreen() {
-  const { me } = useStore()
+  const { me, open, clearOpen } = useStore()
   const tz = me.org.timezone
   const sb = useLoad(() => api.streambox())
   const { busy, run } = useDo()
@@ -51,6 +51,11 @@ export function StreamboxScreen() {
   const [fresh, setFresh] = useState<SbNewKey | null>(null)
   const [moving, setMoving] = useState<SbFeed | null>(null)
   const d = sb.data
+  const waiting = (d?.feeds ?? []).filter((f) => f.waiting)
+  // Coming from the card on Home: go straight to choosing the date for the first recording that is waiting.
+  useEffect(() => {
+    if (open?.waiting && d) { if (waiting.length && can(me, 'schedule.edit')) setMoving(waiting[0]); clearOpen() }
+  }, [open, d, waiting, clearOpen, me])
   const manage = !!d?.can_manage
   const edit = can(me, 'schedule.edit')
   const copy = async (text: string, what: string) => {
@@ -79,6 +84,22 @@ export function StreamboxScreen() {
         </Section>
       )}
 
+      {waiting.length > 0 && (
+        <Section title="Waiting for a date" count={waiting.length}>
+          <div className="list">
+            {waiting.map((f) => (
+              <div className="row" key={f.id}>
+                <span className="row-main">
+                  <span className="row-title">{f.series ?? 'Recording'} · {dateShort(f.started_at, tz)} {timeOf(f.started_at, tz)}</span>
+                  <span className="muted">{f.goes_to.why}. It is in the library and won't air until you pick a date.</span>
+                </span>
+                {edit && <button className="btn sm primary" onClick={() => setMoving(f)}>Choose a date</button>}
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
       <Section title="Where the next feed goes">
         {d.next ? (
           <div className="list"><div className="row"><span className="row-main">
@@ -101,6 +122,7 @@ export function StreamboxScreen() {
                 </span>
                 <Pill tone={FEED[f.status].tone}>{FEED[f.status].label}</Pill>
                 {manage && f.r2 === 'failed' && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.retryR2(f.id); await sb.reload() }, 'Copying again')}>Retry R2 copy</button>}
+                {edit && f.status === 'failed' && <button className="btn sm quiet danger" disabled={busy} onClick={() => void run(async () => { await api.removeFeed(f.id); await sb.reload() }, 'Removed from the list')}>Remove</button>}
                 {edit && f.status !== 'failed' && <button className="btn sm" onClick={() => setMoving(f)}>{f.chosen ? 'Change again' : 'Change where it goes'}</button>}
               </div>
             ))}

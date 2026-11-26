@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
+import { dateShort, Empty, Field, Glyph, Icon, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer } from './Library'
 import { SeriesTag } from './Services'
@@ -86,11 +86,16 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
     { label: 'Scheduled', done: st === 'scheduled' || st === 'sent' },
     { label: 'Sent', done: st === 'sent' },
   ]
+  const wentOut = entries.some((e) => e.content_id === c.id && (e.deliveries.length > 0 || ['published', 'partial'].includes(e.status)))
   if (c.archived_at) return (
     <Sheet title={c.title || `Content ${c.id}`} eyebrow="Archived" onClose={onClose}>
       <Notice>Archived {dateShort(c.archived_at, tz)}. It is kept exactly as it was, with every revision and approval, but can't be edited or scheduled until it's restored.</Notice>
-      <p className="body-text">{last.body}</p>
+      <Prose text={last.body} />
       {can(me, 'schedule.edit') && <div><button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.restore(c.id), 'Restored')) await refresh() }}><Icon name="history" size={18} />Restore</button></div>}
+      {can(me, 'content.delete') && (wentOut
+        ? <Notice>This went out to a channel or on air, so its receipts and approved versions stay for good. It can't be deleted, only kept archived.</Notice>
+        : <DeleteForGood name="it" what={<>Its words, every revision and approval, anything scheduled for it, and the library files only it used are erased. The audit log keeps one line saying who deleted it. If it was never sent anywhere, nothing else is affected.</>}
+            onDelete={async () => { const r = await run(() => api.deleteContent(c.id), 'Deleted for good'); if (r) { await refresh(); onClose() } }} />)}
     </Sheet>
   )
   return (
@@ -109,7 +114,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
         </div>
       ) : (
         <div className="stack">
-          <p className="body-text">{last.body}</p>
+          <Prose text={last.body} />
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           {c.kind === 'broadcast' ? <CoverPanel c={c} /> : <LegacyThumbnailPanel c={c} />}

@@ -343,3 +343,47 @@ export function zonedToIso(local: string, tz: string): string {
   guess = asUtc - offset(guess)  // second pass settles zones whose offset changes near this time
   return new Date(guess).toISOString()
 }
+
+/** Writing with a little Markdown (headings, lists, quotes, bold, italic), shown as text, never as HTML. */
+export function Prose({ text }: { text: string }) {
+  const inline = (t: string, k: string): ReactNode[] =>
+    t.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g).filter(Boolean).map((p, i) =>
+      p.startsWith('**') ? <strong key={`${k}${i}`}>{p.slice(2, -2)}</strong> : p.startsWith('*') && p.endsWith('*') && p.length > 2 ? <em key={`${k}${i}`}>{p.slice(1, -1)}</em> : p)
+  const out: ReactNode[] = []
+  let list: string[] = []
+  const flush = () => { if (list.length) { const items = list; list = []; out.push(<ul key={`u${out.length}`}>{items.map((x, i) => <li key={i}>{inline(x, `l${i}`)}</li>)}</ul>) } }
+  text.split('\n').forEach((raw, n) => {
+    const l = raw.trim()
+    const b = /^[-*]\s+(.*)$/.exec(l)
+    if (b) { list.push(b[1]); return }
+    flush()
+    const h = /^(#{1,3})\s+(.*)$/.exec(l)
+    if (!l) return
+    if (h) out.push(<p key={n} className={`prose-h${h[1].length}`}>{inline(h[2], `h${n}`)}</p>)
+    else if (l.startsWith('>')) out.push(<blockquote key={n}>{inline(l.replace(/^>\s?/, ''), `q${n}`)}</blockquote>)
+    else out.push(<p key={n}>{inline(l, `p${n}`)}</p>)
+  })
+  flush()
+  return <div className="prose">{out}</div>
+}
+
+/** Permanent delete, behind a plain-words confirm. `what` says what goes and what stays. */
+export function DeleteForGood({ name, what, onDelete, disabled }: { name: string; what: ReactNode; onDelete: () => Promise<unknown>; disabled?: boolean }) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="danger-zone stack-s">
+      <p className="eyebrow">Delete for good</p>
+      {confirm ? (
+        <>
+          <p className="muted">{what}</p>
+          <p className="body-text"><strong>This can't be undone.</strong></p>
+          <div className="cluster">
+            <button className="btn danger" disabled={busy || disabled} onClick={async () => { setBusy(true); try { await onDelete() } finally { setBusy(false) } }}>Yes, delete {name}</button>
+            <button className="btn" onClick={() => setConfirm(false)}>Keep it</button>
+          </div>
+        </>
+      ) : <div><button className="btn quiet danger" disabled={disabled} onClick={() => setConfirm(true)}><Icon name="bin" size={16} />Delete for good</button></div>}
+    </div>
+  )
+}

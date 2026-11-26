@@ -75,6 +75,7 @@ export type SeriesBody = {
 }
 export type SbSlot = { id: number; series_id: number; series: string; status: string; scheduled_at: string }
 export type SbFeed = {
+  waiting: boolean
   id: number; status: 'receiving' | 'finishing' | 'done' | 'failed'; started_at: string; ended_at: string | null; bytes: number
   series: string | null; matched: SbSlot | null; goes_to: { where: 'slot' | 'library' | 'ask'; why: string; slot: SbSlot | null }
   r2: 'copying' | 'copied' | 'failed' | null; r2_error: string | null
@@ -300,6 +301,7 @@ export const api = {
   renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
   archive: (id: number) => call<Content>('POST', `/api/content/${id}/archive`),
   restore: (id: number) => call<Content>('POST', `/api/content/${id}/restore`),
+  deleteContent: (id: number) => call<{ ok: boolean; files_removed: number; files_kept: number }>('DELETE', `/api/content/${id}`),
   series: () => call<Series[]>('GET', '/api/series'),
   createSeries: (b: SeriesBody) => call<Series>('POST', '/api/series', b),
   changeSeries: (id: number, b: Partial<SeriesBody> & { active?: boolean }) => call<Series>('PATCH', `/api/series/${id}`, b),
@@ -315,6 +317,7 @@ export const api = {
   testR2: () => call<{ ok: boolean }>('POST', '/api/streambox/r2/test'),
   retryR2: (feedId: number) => call<SbFeed>('POST', `/api/streambox/feeds/${feedId}/r2`),
   revokeStreamboxKey: (id: number) => call('DELETE', `/api/streambox/keys/${id}`),
+  removeFeed: (id: number) => call('DELETE', `/api/streambox/feeds/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
@@ -365,6 +368,8 @@ export const api = {
   discardBrand: () => call<BrandState>('DELETE', '/api/brand/draft'),
   approveBrand: (rev: number, edits: number) => call<BrandState>('POST', '/api/brand/draft/approve', { rev, edits }),
   alerts: () => call<AlertRow[]>('GET', '/api/alerts'),
+  dismissAlert: (id: number) => call('DELETE', `/api/alerts/${id}`),
+  clearAlerts: (b: { kind?: AlertKind; older_than_days?: number }) => call<{ removed: number }>('POST', '/api/alerts/clear', b),
   alertSettings: () => call<AlertSettings>('GET', '/api/alerts/settings'),
   saveAlertSettings: (b: AlertSettingsIn) => call<AlertSettings>('PUT', '/api/alerts/settings', b),
   testAlert: (b: { outlet?: 'telegram' | 'email'; samples?: boolean }) => call<{ results: Record<string, string> }>('POST', '/api/alerts/test', b),
