@@ -96,7 +96,7 @@ export function withKit(d: Doc, kit: Kit | null): Doc {
   return out
 }
 
-export { TEMPLATES } from './templates'
+export { ARTISTIC, TEMPLATES } from './templates'
 
 // ---- Drawing --------------------------------------------------------------------------------------------
 export type Images = Map<number, HTMLImageElement>
@@ -180,6 +180,7 @@ export function render(ctx: CanvasRenderingContext2D, d: Doc, images: Images) {
         ctx.save()
         if (l.circle) { ctx.beginPath(); ctx.ellipse(l.x + l.w / 2, l.y + l.h / 2, l.w / 2, l.h / 2, 0, 0, Math.PI * 2); ctx.clip() }
         else if (l.radius) { rounded(ctx, l.x, l.y, l.w, l.h, l.radius); ctx.clip() }
+        else { ctx.beginPath(); ctx.rect(l.x, l.y, l.w, l.h); ctx.clip() } // a cover picture never spills out of its box
         fitImage(ctx, img, l.x, l.y, l.w, l.h, l.fit)
         ctx.restore()
       }

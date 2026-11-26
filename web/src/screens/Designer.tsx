@@ -7,7 +7,7 @@ import { type PointerEvent as RPointerEvent, type ReactNode, useCallback, useEff
 import { api, ApiError, type BrandKit, type DesignFull, type Media, type TemplateRow } from '../api'
 import {
   box, describe, type Doc, exportJpeg, fontOf, FONTS, hit, type ImageLayer, imageLayer, type Images, type Layer, loadFonts, newId, render,
-  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, type TextLayer, textLayer, withKit, SLOTS, type Slot,
+  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, ARTISTIC, type TextLayer, textLayer, withKit, SLOTS, type Slot,
 } from '../design/doc'
 import { Icon, Skeleton, useDo, useToast } from '../ui'
 
@@ -74,18 +74,19 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
             ))}
           </div>
         </div>
-        <div className="field"><span>Start from</span>
+        {[{ title: 'Start from', list: TEMPLATES }, { title: 'Artistic', list: ARTISTIC }].map((g) => (
+        <div key={g.title} className="field"><span>{g.title}</span>
           <div className="tpl-grid">
-            {TEMPLATES.map((t) => {
+            {g.list.map((t) => {
               const doc = withKit(t.make(s.w, s.h), kit)
               return (
                 <button key={t.key + s.key} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(doc, name.trim())}>
-                  <Preview doc={t.key === 'blank' || t.photo === false ? doc : { ...doc, bg: { ...doc.bg, media_id: SAMPLE_ID } }} images={sampleImages()} />
+                  <Preview doc={t.key === 'blank' ? doc : withSample(doc, t.photo !== false)} images={sampleImages()} />
                   <span className="stack-s"><span className="row-title">{t.label}</span><span className="faint" style={{ fontSize: ".78rem" }}>{t.blurb}</span></span>
                 </button>
               )
             })}
-            {saved.filter((t) => t.width === s.w && t.height === s.h).map((t) => (
+            {g.list === TEMPLATES && saved.filter((t) => t.width === s.w && t.height === s.h).map((t) => (
               <button key={`saved${t.id}`} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(t.doc, name.trim())}>
                 <Preview doc={t.doc} />
                 <span className="row-title">{t.name}</span>
@@ -93,6 +94,7 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
             ))}
           </div>
         </div>
+        ))}
       </div>
     </div>
   )
@@ -110,6 +112,12 @@ function sampleImages(): Images {
   x.fillStyle = '#2a1f1a'; x.beginPath(); x.ellipse(560, 340, 115, 140, 0, 0, Math.PI * 2); x.fill(); x.fillRect(400, 470, 300, 330)
   const img = new Image(); img.src = c.toDataURL()
   return (sample = new Map([[SAMPLE_ID, img]]))
+}
+
+/** The gallery's copy of a template with the stand-in photo in its background and in any empty photo frame. */
+function withSample(d: Doc, background: boolean): Doc {
+  return { ...d, bg: background ? { ...d.bg, media_id: SAMPLE_ID } : d.bg,
+    layers: d.layers.map((l) => (l.type === 'image' && l.slot === 'photo' && !l.media_id ? { ...l, media_id: SAMPLE_ID } : l)) }
 }
 
 /** A small drawing of a design (template previews). */

@@ -34,13 +34,13 @@ IMAGE_TYPES = {"image/jpeg": (b"\xff\xd8\xff", "jpg"), "image/png": (b"\x89PNG\r
 
 
 def media_refs(doc: dict) -> set[int]:
-    """Library pictures a layout draws (its background and picture layers)."""
+    """Library pictures a layout draws (its background and picture layers). 0 is an empty photo frame."""
     ids = set()
     bg = doc.get("bg") if isinstance(doc.get("bg"), dict) else {}
-    if isinstance(bg.get("media_id"), int):
+    if isinstance(bg.get("media_id"), int) and bg["media_id"] > 0:
         ids.add(bg["media_id"])
     for layer in doc.get("layers") or []:
-        if isinstance(layer, dict) and layer.get("type") == "image" and isinstance(layer.get("media_id"), int):
+        if isinstance(layer, dict) and layer.get("type") == "image" and isinstance(layer.get("media_id"), int) and layer["media_id"] > 0:
             ids.add(layer["media_id"])
     return ids
 
