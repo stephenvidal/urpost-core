@@ -88,7 +88,7 @@ def search(q: str = Query("", max_length=100), auth: Auth = Depends(current)):
 from fastapi import HTTPException, Request  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
-from .. import askai, asksteps  # noqa: E402
+from .. import askai, asksteps, modelcatalog  # noqa: E402
 from ..deps import require  # noqa: E402
 from ..models import AskPlan, as_utc  # noqa: E402
 
@@ -135,6 +135,53 @@ def ai_save(body: AIIn, request: Request, auth: Auth = Depends(require("library.
     auth.scope.audit("ask.ai.settings", "", provider=new["provider"], monthly_cap=new["monthly_cap"])
     db.commit()
     return _ai_view(request, auth)
+
+
+class TryIn(BaseModel):
+    provider: str | None = None
+    api_key: str | None = None  # blank uses the saved key
+    base_url: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=100)
+
+
+def _resolve(body: TryIn, request: Request, auth: Auth) -> dict:
+    """The form as it stands now over what is saved. A saved key only goes to the saved or default address."""
+    cur = askai.load(request.app.state.settings, auth.scope.db, request.app.state.box, auth.org_id)
+    prov = body.provider or cur["provider"]
+    if prov not in askai.PROVIDERS:
+        raise HTTPException(422, "Provider must be anthropic, openai or compatible")
+    base = (body.base_url if body.base_url is not None else cur["base_url"]).strip() or askai.DEFAULTS[prov]["base"]
+    key = (body.api_key or "").strip()
+    if not key:
+        key = cur["api_key"]
+        if key and (prov != cur["provider"] or base != (cur["base_url"] or askai.DEFAULTS[cur["provider"]]["base"])):
+            raise HTTPException(422, "Type the key again to use it with a different service or address.")
+    if not base.startswith(("https://", "http://")):
+        raise HTTPException(422, "The address starts with https://")
+    return {**cur, "provider": prov, "base_url": base, "api_key": key, "model": (body.model if body.model is not None else cur["model"]).strip()}
+
+
+@router.post("/ai/models")
+def ai_models(body: TryIn, request: Request, auth: Auth = Depends(require("library.settings"))):
+    c = _resolve(body, request, auth)
+    return modelcatalog.listing("text", c["provider"], c["base_url"], c["api_key"], getattr(request.app.state, "ai_transport", None))
+
+
+@router.post("/ai/test")
+def ai_test(body: TryIn, request: Request, auth: Auth = Depends(require("library.settings"))):
+    """One tiny question with the key and model on the form (nothing is saved). Counted against the monthly cap."""
+    c = _resolve(body, request, auth)
+    c["model"] = c["model"] or askai.DEFAULTS[c["provider"]]["model"]
+    if not c["model"]:
+        return {"ok": False, "message": "Pick a model first."}
+    try:
+        text, tin, tout = askai.chat(c, "Answer with the single word OK.", "Say OK.", getattr(request.app.state, "ai_transport", None), max_tokens=16)
+    except askai.AIError as e:
+        return {"ok": False, "message": str(e)}
+    askai.add_spent(auth.scope.db, auth.org_id, askai.cost(c, tin, tout))
+    auth.scope.audit("ask.ai.test", "", provider=c["provider"], model=c["model"])
+    auth.scope.db.commit()
+    return {"ok": True, "message": f"Works: {c['model']} answered. This used a few tokens of this month's limit."}
 
 
 @router.delete("/ai/key")

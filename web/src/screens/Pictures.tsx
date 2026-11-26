@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type PictureView } from '../api'
+import { ModelPicker } from './ModelPicker'
 import { Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 
 export function PicturesScreen() {
@@ -24,7 +25,8 @@ function Form({ d, busy, onSave, onRemove }: { d: PictureView; busy: boolean; on
         <form className="stack" onSubmit={(e) => { e.preventDefault(); void onSave({ api_key: f.key, base_url: f.base, model: f.model, monthly_cap: Number(f.cap) }) }}>
           <Field label={d.configured ? 'Key (leave empty to keep)' : 'Key'}><input className="input" type="password" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} autoComplete="new-password" /></Field>
           <Field label="Service address"><input className="input" value={f.base} onChange={(e) => setF({ ...f, base: e.target.value })} autoComplete="off" /></Field>
-          <Field label="Model"><input className="input" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} autoComplete="off" /></Field>
+          <ModelPicker value={f.model} onChange={(model) => setF({ ...f, model })} ready={!!f.key || d.configured}
+            body={{ api_key: f.key, base_url: f.base }} listModels={api.pictureModels} test={api.testPictures} />
           <Field label="Pictures allowed each month"><input className="input" type="number" min={0} max={5000} value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} /></Field>
           <span className="faint">{d.used} made this month. When the limit is reached nothing more is made until next month or you raise it.</span>
           <div className="cluster">

@@ -83,3 +83,50 @@ def test_permissions(owner, app):
     assert v.get("/api/studio/images").status_code == 200
     assert v.post("/api/studio/images/generate", json={"prompt": "blue waves"}).status_code == 403
     assert p.put("/api/studio/images", json={"api_key": KEY}).status_code == 403
+
+
+def _catalog(app, attr, status=200):
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append((str(req.url), dict(req.headers)))
+        if status != 200:
+            return httpx.Response(status, json={"error": {"message": KEY}})
+        if req.method == "POST":
+            return httpx.Response(200, json={"content": [{"type": "text", "text": "OK"}], "usage": {"input_tokens": 12, "output_tokens": 2}})
+        return httpx.Response(200, json={"data": [{"id": i} for i in ("gpt-4o", "gpt-image-1", "dall-e-3", "whisper-1", "text-embedding-3-small", "o3-mini")]})
+    setattr(app.state, attr, httpx.MockTransport(handler))
+    return seen
+
+
+def test_picture_models_and_test_connection(owner, app):
+    seen = _catalog(app, "image_transport")
+    owner.put("/api/studio/images", json={"api_key": KEY})
+    r = owner.post("/api/studio/images/models", json={}).json()
+    assert r["live"] and r["models"] == ["gpt-image-1", "dall-e-3"] and seen[0][1]["authorization"] == f"Bearer {KEY}"
+    assert owner.post("/api/studio/images/test", json={"model": "gpt-image-1"}).json()["ok"]
+    bad = owner.post("/api/studio/images/test", json={"model": "gpt-image-9"}).json()
+    assert not bad["ok"] and "gpt-image-9" in bad["message"]
+    # a saved key is never sent to a different address
+    assert owner.post("/api/studio/images/models", json={"base_url": "https://evil.example/v1"}).status_code == 422
+    assert owner.post("/api/studio/images/models", json={"base_url": "https://evil.example/v1", "api_key": "typed"}).status_code == 200
+
+
+def test_picture_models_fall_back_when_the_service_refuses(owner, app):
+    _catalog(app, "image_transport", 401)
+    owner.put("/api/studio/images", json={"api_key": KEY})
+    r = owner.post("/api/studio/images/models", json={}).json()
+    assert not r["live"] and "gpt-image-1" in r["models"] and KEY not in str(r)
+    t = owner.post("/api/studio/images/test", json={}).json()
+    assert not t["ok"] and KEY not in str(t)
+
+
+def test_text_ai_models_and_test_connection(owner, app):
+    seen = _catalog(app, "ai_transport")
+    r = owner.post("/api/ask/ai/models", json={"provider": "openai", "api_key": KEY}).json()
+    assert r["live"] and r["models"] == ["gpt-4o", "o3-mini"]
+    assert not owner.post("/api/ask/ai/models", json={"provider": "anthropic"}).json()["live"]  # no key: built-in list
+    t = owner.post("/api/ask/ai/test", json={"provider": "anthropic", "api_key": KEY, "model": "claude-haiku-5-5"}).json()
+    assert t["ok"] and "claude-haiku-5-5" in t["message"] and KEY not in str(t)
+    assert owner.get("/api/ask/ai").json()["configured"] is False  # testing saves nothing
+    assert owner.get("/api/ask/ai").json()["calls"] == 1
