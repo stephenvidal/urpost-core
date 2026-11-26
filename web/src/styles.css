@@ -583,3 +583,6 @@ body:has(.studio) .build-badge { display: none; }
 .prompt-preview.sample { font-family: inherit; font-size: 15px; }
 
 .gen-tag { position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--ink); border: 1px solid var(--line); }
+
+.ask-box { display: flex; align-items: center; gap: 10px; color: var(--ink3); }
+.ask-box .input { flex: 1; }

@@ -97,6 +97,9 @@ export type Streambox = {
 export type R2View = { account_id: string; bucket: string; prefix: string; key_id_tail: string; secret_set: boolean; configured: boolean }
 export type SbNewKey = { id: number; secret: string; stream_key: string; address: string | null; url: string | null; label: string }
 export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
+export type AskItem = { id: number; title: string; detail: string; go: { tab: string; open: Record<string, unknown> | null } }
+export type AskResult = { q: string; groups: { name: string; items: AskItem[] }[] }
+
 export type PictureView = {
   configured: boolean; key_tail: string; base_url: string; model: string
   no_faces: boolean; monthly_cap: number; used: number; max_count: number
@@ -313,6 +316,7 @@ export const api = {
   restoreMedia: (id: number) => call<Media>('POST', `/api/library/${id}/restore`),
   renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
   setAlt: (id: number, alt: string) => call<Media>('PATCH', `/api/library/${id}`, { alt }),
+  ask: (q: string) => call<AskResult>('GET', `/api/ask/search?q=${encodeURIComponent(q)}`),
   pictures: () => call<PictureView>('GET', '/api/studio/images'),
   savePictures: (b: { api_key?: string; base_url?: string; model?: string; no_faces?: boolean; monthly_cap?: number }) => call<PictureView>('PUT', '/api/studio/images', b),
   removePictureKey: () => call<PictureView>('DELETE', '/api/studio/images/key'),
