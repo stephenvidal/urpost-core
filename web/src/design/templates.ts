@@ -64,7 +64,7 @@ const series: Template = { key: 'series', label: 'Series banner', blurb: 'Series
   d.layers = [
     shapeLayer(d, 'fade', { x: 0, y: 0, w, h: h * 0.62, fill: DARK, dir: 'up', opacity: 0.96 }),
     shapeLayer(d, 'fade', { x: 0, y: h * 0.4, w, h: h * 0.6, fill: DARK, dir: 'down', opacity: 0.98 }),
-    text(d, 'subtitle', { x: pad, y: h * 0.07, w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.3, text: 'New series', line: 1.2 }),
+    text(d, undefined, { x: pad, y: h * 0.07, w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.3, text: 'Series', name: 'Label', line: 1.2 }),
     text(d, 'subtitle', { x: pad, y: h * (wide ? 0.19 : 0.15), w: w - pad * 2, align: 'left', font: 'anton', weight: 400, size: u * (wide ? 0.17 : 0.15), color: LIGHT, upper: true, text: 'Living by faith', line: 0.98, name: 'Series name' }),
     rule(d, pad, h * (tall ? 0.69 : 0.66), { w: w * 0.12 }),
     text(d, 'title', { x: pad, y: h * (tall ? 0.73 : 0.7), w: w * 0.84, align: 'left', font: 'bricolage', weight: 700, size: u * (wide ? 0.07 : 0.062), color: MIST, text: 'Part 3: Walking in the Spirit', line: 1.08 }),

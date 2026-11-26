@@ -43,6 +43,17 @@ def test_frame_is_saved_as_editable_background_and_replay_is_idempotent(live, jp
     assert len(live.get("/api/library").json()) == 2
 
 
+
+def test_a_template_photo_frame_takes_the_frame_and_the_background_stays_a_colour(live, jpeg):
+    frame = {"id": "p", "type": "image", "media_id": -1, "slot": "photo", "x": 80, "y": 80, "w": 400, "h": 400}
+    r = builder(live, str(uuid4()), jpeg, doc=layout(layers=[frame]))
+    assert r.status_code == 201, r.text
+    doc = r.json()["doc"]
+    assert doc["bg"].get("media_id") is None
+    pic = doc["layers"][0]["media_id"]
+    assert pic > 0 and live.get(f"/api/library/{pic}/file").content == jpeg
+    assert live.delete(f"/api/library/{pic}").status_code == 409
+
 def test_concurrent_retries_serialize_and_create_only_one_design(live, jpeg):
     key = str(uuid4())
     barrier = Barrier(2)

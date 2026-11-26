@@ -1,25 +1,31 @@
 import { lazy, Suspense, useState, type ComponentType } from 'react'
 import { ApiError, api, can, type Content, type CoversUpdate } from '../api'
 import { useStore } from '../store'
-import { Icon, Notice, Skeleton, useLoad } from '../ui'
+import { dateShort, Icon, Notice, Skeleton, timeOf, useLoad } from '../ui'
 import { CoverPicker, type CoverItem } from './CoverPicker'
 
 // The builder is supplied by the sibling phase. A missing module leaves the rest usable.
-type BuilderProps = { title: string; seriesName?: string; mediaId: number | null; onClose: () => void; onAttach: (imageId: number) => Promise<void> }
+type BuilderProps = { title: string; seriesName?: string; speaker?: string; date?: string; mediaId: number | null; onClose: () => void; onAttach: (imageId: number) => Promise<void> }
 const builders = import.meta.glob<{ default: ComponentType<BuilderProps> }>('./ThumbnailBuilder.tsx')
 const loader = builders['./ThumbnailBuilder.tsx']
 const Builder = loader ? lazy(loader) : null
 export const thumbnailBuilderAvailable = !!Builder
 
-export function ThumbnailStudio(props: BuilderProps & { seriesId: number | null }) {
+export function ThumbnailStudio(props: BuilderProps & { seriesId: number | null; contentId?: number }) {
   return <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}><BuilderWithSeries {...props} /></Suspense>
 }
 
-function BuilderWithSeries({ seriesId, ...props }: BuilderProps & { seriesId: number | null }) {
+function BuilderWithSeries({ seriesId, contentId, ...props }: BuilderProps & { seriesId: number | null; contentId?: number }) {
+  const { me } = useStore()
   const series = useLoad(() => seriesId === null ? Promise.resolve([]) : api.series())
+  // Auto-design fills the date from this service's next scheduled time, in the organization's zone.
+  const calendar = useLoad(() => contentId === undefined ? Promise.resolve([]) : api.calendar().catch(() => []))
   if (!Builder) return null
-  if (seriesId !== null && !series.data && !series.error) return <div className="studio"><Skeleton rows={2} height={200} /></div>
-  return <Builder {...props} seriesName={series.data?.find(s => s.id === seriesId)?.name} />
+  if ((seriesId !== null && !series.data && !series.error) || !calendar.data) return <div className="studio"><Skeleton rows={2} height={200} /></div>
+  const s = series.data?.find(x => x.id === seriesId)
+  const next = calendar.data.filter(e => e.content_id === contentId && e.status !== 'cancelled').sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)).at(-1)
+  const tz = me?.org.timezone ?? 'UTC'
+  return <Builder {...props} seriesName={s?.name} speaker={props.speaker ?? s?.default_speaker ?? undefined} date={props.date ?? (next ? `${dateShort(next.scheduled_at, tz)} · ${timeOf(next.scheduled_at, tz)}` : undefined)} />
 }
 
 export function CoverPanel({ c }: { c: Content }) {

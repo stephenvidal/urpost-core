@@ -351,7 +351,7 @@ function LegacyThumbnailPanel({ c }: { c: Content }) {
         </div>
       )}
       <span className="faint">Shown on YouTube before play. A new thumbnail makes a new revision that needs approval.</span>
-      {builder && <ThumbnailStudio title={c.title} seriesId={null} mediaId={last.media_id ?? c.media_id}
+      {builder && <ThumbnailStudio title={c.title} seriesId={c.series_id} contentId={c.id} mediaId={last.media_id ?? c.media_id}
         onClose={() => { setBuilder(false); void designs.reload(); void lib.reload() }}
         onAttach={async (id) => {
           try { await api.setCovers(c.id, { expected_rev: last.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: id }) }
