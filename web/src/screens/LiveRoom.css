@@ -25,3 +25,10 @@
 .lr-done, .lr-confirm { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .lr-confirm { border-color: var(--live); }
 .btn.danger.solid { background: var(--live); border-color: var(--live); color: #fff; }
+.planb-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.planb-steps li span { display: block; font-size: 14px; }
+.planb-kit { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.planb-kit h3 { margin: 0; font-size: 17px; }
+.planb-copy { white-space: pre-wrap; font: inherit; font-size: 14px; margin: 0; max-height: 160px; overflow: auto; }
+.outside-key { display: block; padding: 10px; border-radius: var(--r-m, 10px); background: var(--surface-2, var(--line)); word-break: break-all; font-size: 13px; }
+.planb-kit a.btn { text-decoration: none; }

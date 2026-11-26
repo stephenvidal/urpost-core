@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, can, type LiveDest, type LiveRoomData } from '../api'
 import { useStore } from '../store'
 import { ChannelTag, Empty, Icon, Pill, Section, Skeleton, useDo, type Tone } from '../ui'
+import { PlanBSheet } from './PlanB'
 import './LiveRoom.css'
 
 /** The control room's one read. Polls every few seconds while a service is on air, slowly otherwise. */
@@ -55,6 +56,7 @@ export function LiveRoomScreen() {
   const edit = can(me, 'schedule.edit')
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
+  const [planB, setPlanB] = useState(false)
 
   if (room === undefined) return <><h1 className="h-page">Control room</h1>{error ? <p className="muted">{error}</p> : <Skeleton rows={3} />}</>
   if (room === null) {
@@ -122,8 +124,9 @@ export function LiveRoomScreen() {
           </div>
         </section>
       ) : (
-        <div className="cluster"><button className="btn danger" onClick={() => setConfirm(true)}>End early…</button></div>
+        <div className="cluster"><button className="btn danger" onClick={() => setConfirm(true)}>End early…</button><button className="btn" onClick={() => setPlanB(true)}><Icon name="alert" size={18} />Plan B</button></div>
       ))}
+      {planB && <PlanBSheet entryId={room.entry_id} onClose={() => setPlanB(false)} />}
     </>
   )
 }

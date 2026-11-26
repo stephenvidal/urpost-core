@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { can, type Content, type Entry } from '../api'
 import { OnAirBar } from './LiveRoom'
+import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
 import { useStore } from '../store'
@@ -11,6 +12,7 @@ type Need = { key: string; tone: Tone; icon: IconName; label: string; title: str
 export function TodayScreen() {
   const { me, content, entries, channels, ready, go } = useStore()
   const [reviewing, setReviewing] = useState<number | null>(null)
+  const [planB, setPlanB] = useState<number | null>(null)
   const now = useNow()
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
@@ -70,6 +72,7 @@ export function TodayScreen() {
           </div>
           <p className="when">{dateLong(next.scheduled_at, tz)} at {timeOf(next.scheduled_at, tz)}</p>
           <div className="dests">{next.destinations.map((id) => <span className="chip" key={id}>{tag(id, 18)}</span>)}</div>
+          {next.live && <div><button className="btn sm quiet" style={{ color: '#e7c77d' }} onClick={() => setPlanB(next.id)}>Plan B: if urPost can't go live</button></div>}
         </section>
       ) : (
         <section className="hero idle" aria-label="Next up">
@@ -136,6 +139,7 @@ export function TodayScreen() {
           )}
         </Section>
       )}
+      {planB !== null && <PlanBSheet entryId={planB} onClose={() => setPlanB(null)} />}
       {reviewing !== null && <ReviewSheet startId={reviewing} onClose={() => setReviewing(null)} />}
     </>
   )

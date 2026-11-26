@@ -171,6 +171,13 @@ export type LiveRoomData = {
   ended: boolean; running: boolean; started_at: string | null; ends_at: string | null; reason: string | null; content_id: number | null
   destinations: LiveDest[]; log: LiveLog[]; can_control: boolean
 }
+export type PlanBKit = {
+  entry_id: number; title: string; description: string; privacy: string; status: string; scheduled_at: string
+  recording: { id: number; name: string; download: string; offloaded: boolean } | null
+  thumbnail: { id: number; download: string } | null
+  channels: { id: number; name: string; provider: string; sent_by_hand: boolean }[]
+  copy: string; can_mark: boolean; why_not: string | null
+}
 export type Channel = {
   id: number
   provider: string
@@ -395,6 +402,11 @@ export const api = {
   liveRoom: () => call<{ broadcast: LiveRoomData | null }>('GET', '/api/live'),
   stopDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/stop`),
   rejoinDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/rejoin`),
+  planB: (entryId: number) => call<PlanBKit>('GET', `/api/planb/${entryId}`),
+  sentByHand: (entryId: number, channel_ids: number[], url?: string) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null }),
+  heartbeatSettings: () => call<{ token_set: boolean; env_token: boolean }>('GET', '/api/heartbeat/settings'),
+  heartbeatMake: () => call<{ token: string }>('POST', '/api/heartbeat/token'),
+  heartbeatForget: () => call('DELETE', '/api/heartbeat/token'),
   stopBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/stop`),
   closeBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/close`),
   changeEntry: (id: number, b: Record<string, unknown>) => call<Entry>('PATCH', `/api/calendar/${id}`, b),
