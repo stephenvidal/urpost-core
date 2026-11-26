@@ -77,7 +77,7 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
         <div className="field"><span>Start from</span>
           <div className="tpl-grid">
             {TEMPLATES.map((t) => {
-              const doc = t.key === 'blank' || t.key === 'core' ? withKit(t.make(s.w, s.h), kit) : t.make(s.w, s.h, kit)
+              const doc = withKit(t.make(s.w, s.h), kit)
               return (
                 <button key={t.key + s.key} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(doc, name.trim())}>
                   <Preview doc={doc} />
