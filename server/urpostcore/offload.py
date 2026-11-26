@@ -86,7 +86,7 @@ def blocker(scope: Scope, settings: Settings, m: MediaItem, *, check_age: bool =
 
 
 def due(scope: Scope, settings: Settings) -> list[MediaItem]:
-    return [m for m in scope.all(MediaItem, MediaItem.kind == "recording", MediaItem.parent_id.is_(None),
+    return [m for m in scope.all(MediaItem, MediaItem.kind == "recording", MediaItem.parent_id.is_(None), MediaItem.removed_at.is_(None),
                                  MediaItem.offloaded_at.is_(None), MediaItem.keep.is_(False), order_by=MediaItem.id)
             if blocker(scope, settings, m) is None]
 

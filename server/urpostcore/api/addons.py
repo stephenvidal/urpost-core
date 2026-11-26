@@ -389,7 +389,7 @@ def media_derived(media_id: int, a: AddonAuth = Depends(addon("media.read"))):
     """Files other add-ons made from this one, such as its transcript."""
     _media(a, media_id)
     return [{"id": m.id, "kind": m.kind, "title": m.title, "filename": m.filename, "content_type": m.content_type, "size": m.size}
-            for m in a.scope.all(MediaItem, MediaItem.parent_id == media_id, order_by=MediaItem.id)]
+            for m in a.scope.all(MediaItem, MediaItem.parent_id == media_id, MediaItem.removed_at.is_(None), order_by=MediaItem.id)]
 
 
 @router.get("/api/addon/settings")

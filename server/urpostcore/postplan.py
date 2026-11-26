@@ -87,7 +87,7 @@ def _plan_for(scope: Scope, bc: Broadcast) -> tuple[Series, dict] | None:
 
 
 def _transcript_of(scope: Scope, media_id: int) -> int | None:
-    for m in scope.all(MediaItem, MediaItem.parent_id == media_id, order_by=MediaItem.id.desc()):
+    for m in scope.all(MediaItem, MediaItem.parent_id == media_id, MediaItem.removed_at.is_(None), order_by=MediaItem.id.desc()):
         if m.filename == "transcript.json":
             return m.id
     return None

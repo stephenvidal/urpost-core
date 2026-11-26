@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, api, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
+import { aiOf, ApiError, api, type Blocker, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
 import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
@@ -63,9 +63,10 @@ function Preview({ m }: { m: Media }) {
 }
 
 export function LibraryScreen() {
-  const { me } = useStore()
+  const { me, go } = useStore()
+  const [blockers, setBlockers] = useState<Blocker[]>([])
   const lib = useLoad(() => api.library())
-  const { busy, run } = useDo()
+  const { busy } = useDo()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const jobs = useLoad(() => api.jobs().catch(() => [] as Job[]))  // only people who queue work can see jobs
@@ -202,7 +203,7 @@ export function LibraryScreen() {
       ) : (
         <div className="grid">
           {tiles.map((m) => (
-            <button className="tile" key={m.id} onClick={() => { setSel(m); setConfirm(false) }}>
+            <button className="tile" key={m.id} onClick={() => { setSel(m); setConfirm(false); setBlockers([]) }}>
               <span className="thumb">{m.content_type.startsWith('image/') ? <img src={`/api/library/${m.id}/file`} alt={m.alt ?? ''} loading="lazy" /> : <Icon name={iconFor(m.kind, m.content_type)} size={32} />}{m.generated && <span className="gen-tag">Generated</span>}</span>
               <span className="meta"><span className="row-title clip">{m.title}</span><span className="faint">{bytes(m.size)} · {dateShort(m.created_at, tz)}{m.offloaded ? ' · On the NAS' : ''}</span></span>
             </button>
@@ -227,10 +228,30 @@ export function LibraryScreen() {
               job={(jobs.data ?? []).find((j) => j.kind === 'draft' && j.subject.media_id === sel.id)}
               canQueue={(kinds.data ?? []).includes('draft')} onChanged={reloadAll} onOpen={() => setSel(null)} />
           )}
+          {blockers.length > 0 && (
+            <Notice tone="warn">
+              <strong>This file is still needed, so it wasn't deleted.</strong>
+              <div className="stack-s" style={{ marginTop: '.4rem' }}>
+                {blockers.map((b, i) => (
+                  <div key={i}>{b.text}{' '}
+                    <button type="button" className="btn sm" onClick={() => { setSel(null); setBlockers([]); go(b.go.tab as never, (b.go.open ?? undefined) as never) }}>Open</button>
+                  </div>
+                ))}
+              </div>
+            </Notice>
+          )}
           <div className="cluster">
             {!sel.offloaded && <a className="btn primary" href={`/api/library/${sel.id}/file`}><Icon name="upload" size={18} />Download</a>}
             {can(me, 'library.delete') && (confirm
-              ? <><button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api.deleteMedia(sel.id), 'Deleted')) { setSel(null); await lib.reload() } }}>Yes, delete</button><button className="btn" onClick={() => setConfirm(false)}>Keep</button></>
+              ? <><button className="btn danger" disabled={busy} onClick={async () => {
+                setBlockers([])
+                try { await api.deleteMedia(sel.id); toast('Deleted'); setSel(null); await lib.reload() }
+                catch (e) {
+                  if (e instanceof ApiError && e.blockers.length) setBlockers(e.blockers)
+                  else toast(e instanceof Error ? e.message : String(e), 'bad')
+                }
+                setConfirm(false)
+              }}>Yes, delete</button><button className="btn" onClick={() => setConfirm(false)}>Keep</button></>
               : <button className="btn danger" onClick={() => setConfirm(true)}>Delete</button>)}
           </div>
         </Sheet>

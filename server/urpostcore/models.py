@@ -86,6 +86,9 @@ class MediaItem(Base):
     # A picture an AI service made (always shown as such), and what it shows for people who can't see it.
     generated: Mapped[bool] = mapped_column(Boolean, default=False)
     alt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Deleted by a person, but kept as a name-only row because history (a revision, an aired broadcast's receipt) still
+    # points at it. The file is gone; the library, search and scheduling treat it as not there.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Upload(Base):
