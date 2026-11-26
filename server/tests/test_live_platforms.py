@@ -226,3 +226,25 @@ def test_youtube_keeps_its_backup_ingest_addresses(monkeypatch):
         "rtmps://b.rtmps.youtube.com/live2?backup=1/key", "rtmp://b.rtmp.youtube.com/live2?backup=1/key"]
     created = next(b for m, p, b in calls if p == "liveBroadcasts" and m == "POST")
     assert created["contentDetails"] == {"enableAutoStart": False, "enableAutoStop": False}  # a drop never ends it
+
+
+@needs_ffmpeg
+def test_a_recording_that_is_not_h264_aac_is_warned_about_and_fails_preflight(live, tmp_path, short_video, fake, monkeypatch):
+    import subprocess
+
+    from conftest import FFMPEG
+    from urpostcore.broadcast import preflight
+
+    monkeypatch.setattr(preflight, "_reachable", lambda host, port: True)
+    odd = tmp_path / "odd.mp4"
+    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(short_video), "-c:v", "mpeg4", "-c:a", "mp3", str(odd)], check=True)
+    yt_id, _ = connect_both(live)
+    entry = schedule_live(live, odd, [yt_id])
+    assert "mpeg4" in entry["warnings"][0] and "H.264" in entry["warnings"][0]
+    prime(live, entry)
+    res = preflight.run(live.app.state.broadcaster, entry["bid"], "manual")
+    bad = [i for i in res["items"] if not i["ok"]]
+    assert [i["label"] for i in bad] == ["The recording is H.264 video with AAC audio"]
+
+    good = schedule_live(live, short_video, [yt_id], title="Good one")
+    assert "warnings" not in good

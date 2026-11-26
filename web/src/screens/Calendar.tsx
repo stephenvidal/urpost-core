@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
 import { OpenSlots, SchedulesPanel } from './Services'
-import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, zonedToIso, type Tone } from '../ui'
+import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'month' | 'schedules'
 const VIEWS: { id: View; label: string }[] = [{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }, { id: 'month', label: 'Calendar' }, { id: 'schedules', label: 'Schedules' }]
@@ -174,6 +174,7 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
   const channels = all.filter((c) => !c.removed)
   const tz = me.org.timezone
   const { busy, run } = useDo()
+  const toast = useToast()
   const [f, setF] = useState({ key: '', at: '', dest: [] as number[], privacy: 'public' })
   const isLive = (() => { const c = content.find((x) => x.id === Number(f.key.split(':')[0])); return !!c && c.kind === 'broadcast' && !!c.media_id })()
   // Only approved revisions can be scheduled.
@@ -187,7 +188,8 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
         <form className="stack" onSubmit={async (e) => {
           e.preventDefault()
           const [id, rev] = f.key.split(':').map(Number)
-          if (await run(() => api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(askPrivacy ? { privacy: f.privacy } : {}) }), 'Scheduled')) { await refresh(); onClose() }
+          let warn: string | undefined
+          if (await run(async () => { const r = await api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(askPrivacy ? { privacy: f.privacy } : {}) }); warn = r.warnings?.[0] }, 'Scheduled')) { if (warn) toast(warn, 'bad'); await refresh(); onClose() }
         }}>
           <Field label="What"><select className="select" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} required>
             <option value="" disabled>Choose…</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
