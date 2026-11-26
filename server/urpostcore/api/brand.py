@@ -57,6 +57,7 @@ def _state(auth: Auth) -> dict:
         "approved": _out(auth, approved), "draft": _out(auth, open_draft),
         "history": [_out(auth, v) for v in versions.history(auth.scope, brand.SCOPE)],
         "preview": brand.prompt_block(data, ["youtube", "facebook", "instagram"]) if shown else "",
+        "sample": brand.sample_post(data) if shown else "",
         "defaults": brand.BrandData().model_dump(),
         "can": {"edit": security.can(auth.role, "brand.write"), "approve": security.can(auth.role, "brand.approve")},
     }

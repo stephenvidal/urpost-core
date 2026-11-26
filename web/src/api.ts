@@ -194,13 +194,14 @@ export type BrandData = {
   hashtags: { policy: 'none' | 'few' | 'always'; tags: string[] }; platforms: Record<BrandPlatform, string>
   examples: { platform: string; text: string }[]; service: { opening_min: number; closing: string }
   misheard: { heard: string; correct: string }[]
+  tone: { casual: number; detail: number; energy: number }
 }
 export type BrandVersion = {
   rev: number; status: 'draft' | 'approved' | 'superseded'; edits: number; based_on_rev: number | null; data: BrandData
   created_by: string | null; approved_by: string | null; approved_at: string | null; updated_at: string
 }
 export type BrandState = {
-  approved: BrandVersion | null; draft: BrandVersion | null; history: BrandVersion[]; preview: string
+  approved: BrandVersion | null; draft: BrandVersion | null; history: BrandVersion[]; preview: string; sample: string
   defaults: BrandData; can: { edit: boolean; approve: boolean }
 }
 
@@ -372,6 +373,16 @@ export const api = {
   jobs: () => call<Job[]>('GET', '/api/jobs'),
   brand: () => call<BrandState>('GET', '/api/brand'),
   startBrand: () => call<BrandState>('POST', '/api/brand/draft'),
+  /** Adds a post as an example to the brand voice's open draft (starting one if needed). An Admin still approves the version. */
+  teachVoice: async (text: string, platform: string) => {
+    let st = await call<BrandState>('GET', '/api/brand')
+    if (!st.draft) st = await call<BrandState>('POST', '/api/brand/draft')
+    const d = st.draft!
+    const have = [...(d.data.examples ?? [])]
+    if (have.some((x) => x.text.trim() === text.trim())) return 'already'
+    if (have.length >= 4) throw new ApiError(409, 'The four example slots are full. Remove one in Brand voice first.')
+    return call<BrandState>('PATCH', '/api/brand/draft', { data: { ...d.data, examples: [...have, { platform, text }] }, expected_edits: d.edits }).then(() => 'added')
+  },
   saveBrand: (data: BrandData, expected_edits: number) => call<BrandState>('PATCH', '/api/brand/draft', { data, expected_edits }),
   discardBrand: () => call<BrandState>('DELETE', '/api/brand/draft'),
   approveBrand: (rev: number, edits: number) => call<BrandState>('POST', '/api/brand/draft/approve', { rev, edits }),

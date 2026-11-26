@@ -173,3 +173,21 @@ def test_ai_drafts_follow_the_approved_version_and_record_which(app, tmp_path):
     items = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])
     assert len(items) == 3 and all(c["revisions"][0]["data"]["ai"]["brand_rev"] == 1 for c in items)
     assert any("opening" in n for n in items[0]["revisions"][0]["data"]["ai"]["notes"])
+
+
+def test_tone_sliders_reach_the_prompt_only_when_moved():
+    plain = brand.clean({"name": "RORE", "voice": ["warm"]})
+    assert "Tone:" not in brand.prompt_block(plain)
+    moved = brand.clean({"name": "RORE", "tone": {"casual": 4, "detail": 0, "energy": 2}})
+    block = brand.prompt_block(moved)
+    assert "Tone: very casual; very short, one or two sentences." in block
+    assert brand.clean({"tone": {"casual": 99, "detail": "x", "energy": -3}}).tone.model_dump() == {"casual": 4, "detail": 2, "energy": 0}
+
+
+def test_the_sample_post_shows_what_the_rules_do_without_an_ai(owner):
+    d = start(owner, greeting="Peace be unto you", sign_off="Shalom, Tribe of Fire.", emoji="sparing",
+              hashtags={"policy": "few", "tags": ["TribeOfFire", "RORE", "Faith", "Four"]}, tone={"casual": 3, "detail": 2, "energy": 2})
+    s = owner.get("/api/brand").json()["sample"]
+    assert s.startswith("Peace be unto you") and "Shalom, Tribe of Fire." in s
+    assert "#TribeOfFire #RORE #Faith" in s and "#Four" not in s and "fairly casual" in s
+    assert brand.sample_post(brand.clean({"hashtags": {"policy": "always", "tags": ["a", "b"]}}), "youtube").count("#") == 0
