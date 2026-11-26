@@ -8,7 +8,7 @@ import { ServicesScreen } from './screens/Calendar'
 import { AppearanceScreen, BinScreen, SettingsScreen } from './screens/Settings'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
-import { LibraryScreen } from './screens/Library'
+import { StudioScreen } from './screens/Studio'
 import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { StreamboxScreen } from './screens/Streambox'
@@ -146,7 +146,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'settings' && <SettingsScreen />}
           {active === 'appearance' && <AppearanceScreen theme={theme} />}
           {active === 'bin' && <BinScreen />}
-          {active === 'library' && <LibraryScreen />}
+          {active === 'library' && <StudioScreen />}
           {active === 'channels' && <ChannelsScreen />}
           {active === 'addons' && <AddOnsScreen />}
           {active === 'people' && <PeopleScreen />}

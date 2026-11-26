@@ -96,3 +96,6 @@ Plan and approved prototype are in `docs/restart/` (milestones M1 to M7). M1 cha
 
 ## Configuration rule (Stephen, Nov 25, 2026)
 Anything configurable that is an address, key or token must be settable either in `private.env` or in the app (sealed when secret, shown only as set/not set), so it can be supplied on the public app for a test without editing a file. Prefer designs that need no secret in a file at all (as the streambox gate now does).
+
+## Restart M3: Studio (in progress, Nov 26, 2026)
+Slice 1: Studio page has two tabs, Files and designs (the old Library) and **Brand kit** (`api/studio.py`, table `brand_kits`, one row per organization, in `ORG_OWNED`; `GET/PUT /api/studio/brand`, read by anyone signed in, written by `library.settings`: owner/admin). Colours (primary, dark, accent, light), two bundled fonts and a library logo (`in_use` refuses deleting it). `withKit()` in `web/src/design/doc.ts` swaps a template's own palette and fonts for the kit's and adds the logo when a new design starts; saved designs are never touched. Tests: `test_studio.py`. Next slices: saved templates with named slots, auto-design (three candidates per service), reuse (duplicate and update, save as template, series default look).
