@@ -26,4 +26,4 @@ The heartbeat Worker (apart from Part A), its KV namespace, the workers.dev subd
 5. **Nothing else changed.** Compare counts before and after for `content_items`, `media_items`, `channels`, `calendar_entries`, `alerts`; say which differences are expected.
 
 ## Result
-`ops/hermes/done/005-clean-up-task-004.result.md` on branch `hermes/005`, from `ops/hermes/TEMPLATE.result.md`, with a pass/fail line per step of Parts A and B and what is left for Stephen to remove by hand (expected: recording 22 stays while content 45 uses it).
+`ops/hermes/done/005-redeploy-worker-and-clean-up.result.md` on branch `hermes/005`, from `ops/hermes/TEMPLATE.result.md`, with a pass/fail line per step of Parts A and B and what is left for Stephen to remove by hand (expected: recording 22 stays while content 45 uses it).
