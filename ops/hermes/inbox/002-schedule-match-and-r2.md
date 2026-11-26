@@ -12,7 +12,7 @@ Run this only after 001 is `done` and the change that adds R2 (this PR) is deplo
 If the schedule does not exist or its time is more than 2 hours from now: result `blocked`.
 
 ## Steps
-1. **Push inside the window.** Between 10 minutes before and 30 minutes after the schedule's time, run `deploy/mediamtx/test-push.sh "rtmp://$STREAMBOX_HOST:1935/in" "$STREAMBOX_KEY" 60` exactly as in 001 (key from the env file, never printed). Record the exit code.
+1. **Push inside the window.** Start the push between 10 minutes before the schedule's time and the time itself (the app marks a slot missed 10 minutes after its start when no feed has begun, and raises alerts), run `deploy/mediamtx/test-push.sh "rtmp://$STREAMBOX_HOST:1935/in" "$STREAMBOX_KEY" 60` exactly as in 001 (key from the env file, never printed). Record the exit code.
 2. **Matched.** About 90 seconds after the push ends, read the feed row from core's database (read-only): `status=done`, `series_id` = the `Streambox test` schedule, `matched_slot_id` not null, `content_id` not null, `asked=0`.
 3. **The draft.** The content item for `content_id`: `kind=broadcast`, `series_id` set, `not_before` about one week after the matched slot minus one minute, and its first revision has `author_kind=streambox`. There must be **no approval** row for it.
 4. **Where it will air.** `GET /api/streambox` (or the Streambox screen) shows the feed going to the slot one week later. Record that slot's date. (If a read-only helper is not available, read `series_slots` for that series and say which slot is next week.)
