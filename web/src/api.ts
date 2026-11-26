@@ -103,6 +103,10 @@ export type AskPlan = { id: number; text: string; say: string; status: 'proposed
 export type AskItem = { id: number; title: string; detail: string; go: { tab: string; open: Record<string, unknown> | null } }
 export type AskResult = { q: string; groups: { name: string; items: AskItem[] }[] }
 
+export type TryBody = { provider?: string; api_key?: string; base_url?: string; model?: string }
+export type ModelList = { models: string[]; live: boolean; note: string }
+export type TryResult = { ok: boolean; message: string }
+
 export type PictureView = {
   configured: boolean; key_tail: string; base_url: string; model: string
   no_faces: boolean; monthly_cap: number; used: number; max_count: number
@@ -343,6 +347,10 @@ export const api = {
   askAi: () => call<AskView>('GET', '/api/ask/ai'),
   saveAskAi: (b: { provider?: string; api_key?: string; base_url?: string; model?: string; monthly_cap?: number; rate_in?: number; rate_out?: number }) => call<AskView>('PUT', '/api/ask/ai', b),
   removeAskKey: () => call<AskView>('DELETE', '/api/ask/ai/key'),
+  askModels: (b: TryBody) => call<ModelList>('POST', '/api/ask/ai/models', b),
+  testAsk: (b: TryBody) => call<TryResult>('POST', '/api/ask/ai/test', b),
+  pictureModels: (b: TryBody) => call<ModelList>('POST', '/api/studio/images/models', b),
+  testPictures: (b: TryBody) => call<TryResult>('POST', '/api/studio/images/test', b),
   askPlan: (text: string) => call<AskPlan & AskView>('POST', '/api/ask/plan', { text }),
   doPlan: (id: number) => call<AskPlan>('POST', `/api/ask/plans/${id}/do`),
   undoPlan: (id: number) => call<AskPlan>('POST', `/api/ask/plans/${id}/undo`),

@@ -114,7 +114,7 @@ def _explain(r: httpx.Response, key: str) -> str:
     return f"The AI service answered {r.status_code}" + (f": {msg[:200]}" if msg else "")
 
 
-def chat(cfg: dict, system: str, user: str, transport: httpx.BaseTransport | None = None) -> tuple[str, int, int]:
+def chat(cfg: dict, system: str, user: str, transport: httpx.BaseTransport | None = None, max_tokens: int = 1500) -> tuple[str, int, int]:
     """One question, one answer. Returns (text, tokens in, tokens out); raises AIError in plain words."""
     if not cfg.get("api_key"):
         raise AIError("Add an AI key in Settings › Ask urPost first.")
@@ -127,7 +127,7 @@ def chat(cfg: dict, system: str, user: str, transport: httpx.BaseTransport | Non
         with httpx.Client(transport=transport, timeout=httpx.Timeout(20, read=90)) as c:
             if prov == "anthropic":
                 r = c.post(f"{base}/v1/messages", headers={"x-api-key": cfg["api_key"], "anthropic-version": "2023-06-01"},
-                           json={"model": model, "max_tokens": 1500, "system": system, "messages": [{"role": "user", "content": user}]})
+                           json={"model": model, "max_tokens": max_tokens, "system": system, "messages": [{"role": "user", "content": user}]})
                 if r.status_code >= 400:
                     raise AIError(_explain(r, cfg["api_key"]))
                 j = r.json()
@@ -136,6 +136,8 @@ def chat(cfg: dict, system: str, user: str, transport: httpx.BaseTransport | Non
                 return text, int(u.get("input_tokens", 0)), int(u.get("output_tokens", 0))
             body = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                     "response_format": {"type": "json_object"}}
+            if max_tokens != 1500:
+                body["max_completion_tokens"] = max_tokens
             r = c.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {cfg['api_key']}"}, json=body)
             if r.status_code >= 400:
                 raise AIError(_explain(r, cfg["api_key"]))

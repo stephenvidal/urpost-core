@@ -10,7 +10,7 @@ import hashlib
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import addons, images
+from .. import addons, images, modelcatalog
 from ..deps import Auth, current, require
 from ..models import BrandKit, MediaItem
 from ..storage import media_path, safe_name
@@ -57,6 +57,45 @@ def save_settings(body: SettingsIn, request: Request, auth: Auth = Depends(requi
     auth.scope.audit("images.settings", "", no_faces=new["no_faces"], monthly_cap=new["monthly_cap"])
     db.commit()
     return _view(request, auth)
+
+
+class TryIn(BaseModel):
+    api_key: str | None = None  # blank uses the saved key
+    base_url: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=100)
+
+
+def _resolve(body: TryIn, request: Request, auth: Auth) -> dict:
+    cur = images.load(request.app.state.settings, auth.scope.db, request.app.state.box, auth.org_id)
+    base = (body.base_url if body.base_url is not None else cur["base_url"]).strip() or images.DEFAULT_BASE
+    key = (body.api_key or "").strip()
+    if not key:
+        key = cur["api_key"]
+        if key and base != (cur["base_url"] or images.DEFAULT_BASE):
+            raise HTTPException(422, "Type the key again to use it with a different address.")
+    if not base.startswith(("https://", "http://")):
+        raise HTTPException(422, "The address starts with https://")
+    return {"base_url": base, "api_key": key, "model": (body.model if body.model is not None else cur["model"]).strip() or images.DEFAULT_MODEL}
+
+
+@router.post("/models")
+def models(body: TryIn, request: Request, auth: Auth = Depends(require("library.settings"))):
+    c = _resolve(body, request, auth)
+    return modelcatalog.listing("images", "openai", c["base_url"], c["api_key"], getattr(request.app.state, "image_transport", None))
+
+
+@router.post("/test")
+def test(body: TryIn, request: Request, auth: Auth = Depends(require("library.settings"))):
+    """Checks the key and that the model is on the service's list. Makes no picture, so it costs nothing."""
+    c = _resolve(body, request, auth)
+    try:
+        ids = modelcatalog.fetch("openai", c["base_url"], c["api_key"], getattr(request.app.state, "image_transport", None))
+    except modelcatalog.CatalogError as e:
+        return {"ok": False, "message": str(e)}
+    if ids and c["model"] not in ids:
+        return {"ok": False, "message": f"The key works, but this account doesn't list {c['model']}. Pick another model."}
+    return {"ok": True, "message": "The key works" + (f" and {c['model']} is available." if ids else f". This service gives no model list, so {c['model']} wasn't checked.")
+            + " No picture was made, so nothing was counted."}
 
 
 @router.delete("/key")
