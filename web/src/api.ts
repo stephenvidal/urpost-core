@@ -36,6 +36,7 @@ export type Content = {
   latest_rev: number
   latest_approved_rev: number | null
   revisions: Revision[]
+  plan?: { purpose: 'video' | 'clip' | 'notes'; at: string | null; channels: number[] } | null
 }
 export type Slot = {
   id: number
@@ -51,6 +52,8 @@ export type Slot = {
 }
 export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
+export type PlanLine = { purpose: 'video' | 'clip' | 'notes'; weekday: number; time: string; channels: number[] }
+export type PostPlan = { enabled: boolean; lines: PlanLine[] }
 export type Series = {
   id: number
   name: string
@@ -66,6 +69,7 @@ export type Series = {
   default_description: string | null
   recording_cadence: Cadence
   look_design_id?: number | null
+  post_plan?: PostPlan | null
   tagged: number[]
   slots: Slot[]
 }
@@ -307,6 +311,7 @@ export const api = {
   changeSeries: (id: number, b: Partial<SeriesBody> & { active?: boolean }) => call<Series>('PATCH', `/api/series/${id}`, b),
   bin: () => call<BinItem[]>('GET', '/api/bin'),
   restoreFromBin: (kind: BinItem['kind'], id: number) => call('POST', `/api/bin/${kind}/${id}/restore`),
+  setPostPlan: (id: number, plan: PostPlan) => call<Series>('PUT', `/api/series/${id}/post-plan`, plan),
   removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
   streambox: () => call<Streambox>('GET', '/api/streambox'),
   newStreamboxKey: (label: string) => call<SbNewKey>('POST', '/api/streambox/keys', { label }),

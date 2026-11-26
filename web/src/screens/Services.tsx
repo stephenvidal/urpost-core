@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, can, type Cadence, type ScheduleKind, type Series, type Slot } from '../api'
+import { api, can, type Cadence, type PlanLine, type PostPlan, type ScheduleKind, type Series, type Slot } from '../api'
 import { useStore } from '../store'
 import { ChannelTag, Empty, Field, Icon, Notice, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
 
@@ -84,6 +84,7 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
   const { busy, run } = useDo()
   const toast = useToast()
   const [confirm, setConfirm] = useState(false)
+  const [planning, setPlanning] = useState(false)
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await refresh(); onChanged() }, msg)
   const tagged = content.filter((c) => s.tagged.includes(c.id))
   const waiting = tagged.filter((c) => !c.revisions[c.revisions.length - 1].approved).length
@@ -101,6 +102,8 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
         ? s.destinations.map((id) => <ChannelTag key={id} provider={channels.find((c) => c.id === id)?.provider} name={channels.find((c) => c.id === id)?.name ?? `Channel ${id}`} />)
         : <span className="faint">No channel yet</span>}</span>
       <p className="faint">{tagged.length ? `${tagged.length} live broadcast${tagged.length === 1 ? '' : 's'} tagged${waiting ? `, ${waiting} waiting for approval` : ''}.` : 'No live broadcast is tagged for it yet. Open a live broadcast in Content and choose this service.'}</p>
+      <PlanSummary s={s} edit={edit} onOpen={() => setPlanning(true)} />
+      {planning && <Sheet title={`Posts after ${s.name}`} eyebrow="Post plan" onClose={() => setPlanning(false)}><PostPlanForm s={s} onDone={() => { setPlanning(false); onChanged() }} /></Sheet>}
       <div className="list">
         {s.slots.length === 0 && <p className="muted" style={{ padding: 12 }}>No coming dates{s.active ? '' : ' while it is paused'}.</p>}
         {s.slots.map((x) => (
@@ -125,6 +128,59 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
             <button className="btn quiet danger" onClick={() => setConfirm(true)}>Remove</button>
           </div>)}
     </section>
+  )
+}
+
+const PURPOSE: Record<PlanLine['purpose'], string> = { video: 'Video title and description', clip: 'Clip caption', notes: 'Study notes' }
+
+function PlanSummary({ s, edit, onOpen }: { s: Series; edit: boolean; onOpen: () => void }) {
+  const plan = s.post_plan
+  const n = plan?.lines.length ?? 0
+  return (
+    <div className="cluster" style={{ justifyContent: 'space-between' }}>
+      <span className="faint">{!plan || !n ? 'No posts are drafted after it airs.' : plan.enabled ? `After it airs: ${n} draft${n === 1 ? '' : 's'} for an Admin to approve.` : 'Post plan is paused.'}</span>
+      {edit && <button className="btn sm" onClick={onOpen}>{n ? 'Posts after it airs' : 'Plan posts'}</button>}
+    </div>
+  )
+}
+
+/** What to write after each service of a schedule airs. It only makes drafts: an Admin approves each one. */
+function PostPlanForm({ s, onDone }: { s: Series; onDone: () => void }) {
+  const { me, channels: all, refresh } = useStore()
+  const channels = all.filter((c) => !c.removed)
+  const { busy, run } = useDo()
+  const [enabled, setEnabled] = useState(s.post_plan?.enabled ?? true)
+  const [lines, setLines] = useState<PlanLine[]>(s.post_plan?.lines ?? [])
+  const set = (i: number, p: Partial<PlanLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)))
+  const save = async (plan: PostPlan, msg: string) => { if (await run(() => api.setPostPlan(s.id, plan), msg)) { await refresh(); onDone() } }
+  return (
+    <div className="stack">
+      <p className="muted">When a service of this schedule has aired, urPost writes a transcript and drafts the posts below in your brand voice. Each draft waits for an Admin to approve it, and the day and time are only a suggestion. Times are {me.org.timezone}.</p>
+      {lines.length === 0 && <p className="faint">No lines yet. Add what you want written.</p>}
+      {lines.map((l, i) => (
+        <section className="stack-s" key={i}>
+          <div className="cluster">
+            <select className="select" aria-label="What to write" value={l.purpose} onChange={(e) => set(i, { purpose: e.target.value as PlanLine['purpose'] })}>{(Object.keys(PURPOSE) as PlanLine['purpose'][]).map((k) => <option key={k} value={k}>{PURPOSE[k]}</option>)}</select>
+            <select className="select" aria-label="Day" value={l.weekday} onChange={(e) => set(i, { weekday: Number(e.target.value) })}>{DAYS.map((d, j) => <option key={d} value={j}>{d}</option>)}</select>
+            <input className="input" type="time" aria-label="Time" value={l.time} onChange={(e) => set(i, { time: e.target.value })} required />
+            <button type="button" className="btn quiet danger sm" onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button>
+          </div>
+          <span className="cluster">{channels.map((c) => (
+            <label className="check" key={c.id}>
+              <input type="checkbox" checked={l.channels.includes(c.id)} onChange={(e) => set(i, { channels: e.target.checked ? [...l.channels, c.id] : l.channels.filter((x) => x !== c.id) })} />
+              <ChannelTag provider={c.provider} name={c.name} label />
+            </label>
+          ))}</span>
+        </section>
+      ))}
+      <div><button type="button" className="btn" onClick={() => setLines([...lines, { purpose: 'clip', weekday: 6, time: '12:00', channels: [] }])}><Icon name="plus" size={16} />Add a line</button></div>
+      {lines.some((l) => l.purpose === 'clip') && <p className="faint">Each clip line takes the next best moment the AI finds. Extra moments stay as drafts without a suggested day.</p>}
+      <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />Write these after each service airs</label>
+      <div className="cluster">
+        <button className="btn primary" disabled={busy || lines.some((l) => !l.time)} onClick={() => void save({ enabled, lines }, lines.length ? 'Post plan saved' : 'Post plan cleared')}>Save plan</button>
+        <button type="button" className="btn" onClick={onDone}>Cancel</button>
+      </div>
+    </div>
   )
 }
 
