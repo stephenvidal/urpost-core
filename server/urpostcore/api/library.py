@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import addons, offload, uploads
 from ..deps import Auth, current, get_db, require
-from ..models import BrandKit, ContentItem, Design, Job, MediaItem, Organization, Revision, Upload
+from ..models import BrandKit, ContentItem, Design, DesignTemplate, Job, MediaItem, Organization, Revision, Upload
 from ..scope import Scope
 from ..storage import media_path
 
@@ -48,6 +48,8 @@ def in_use(scope: Scope, media_id: int) -> str | None:
 
     if any(media_id in media_refs(d.doc or {}) for d in scope.all(Design)):
         return "A design uses this picture"
+    if any(media_id in media_refs(t.doc or {}) for t in scope.all(DesignTemplate)):
+        return "A template uses this picture"
     return None
 
 

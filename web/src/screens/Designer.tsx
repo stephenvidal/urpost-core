@@ -4,10 +4,10 @@ import '@fontsource-variable/playfair-display'
 import '@fontsource/anton'
 import '@fontsource/great-vibes'
 import { type PointerEvent as RPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError, type BrandKit, type DesignFull, type Media } from '../api'
+import { api, ApiError, type BrandKit, type DesignFull, type Media, type TemplateRow } from '../api'
 import {
   box, describe, type Doc, exportJpeg, fontOf, FONTS, hit, type ImageLayer, imageLayer, type Images, type Layer, loadFonts, newId, render,
-  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, type TextLayer, textLayer, withKit,
+  shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, ARTISTIC, type TextLayer, textLayer, withKit, SLOTS, type Slot,
 } from '../design/doc'
 import { Icon, Skeleton, useDo, useToast } from '../ui'
 
@@ -53,6 +53,8 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
   const [name, setName] = useState(`Thumbnail ${today()}`)
   const s = SIZES.find((x) => x.key === size) ?? SIZES[0]
   const [kit, setKit] = useState<BrandKit | null>(null)
+  const [saved, setSaved] = useState<TemplateRow[]>([])
+  useEffect(() => { api.templates().then(setSaved).catch(() => undefined) }, [])
   useEffect(() => { api.brandKit().then((k) => setKit(k.saved ? k : null)).catch(() => undefined) }, [])
   return (
     <div className="studio" role="dialog" aria-modal="true" aria-label="New design">
@@ -72,22 +74,50 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
             ))}
           </div>
         </div>
-        <div className="field"><span>Start from</span>
+        {[{ title: 'Start from', list: TEMPLATES }, { title: 'Artistic', list: ARTISTIC }].map((g) => (
+        <div key={g.title} className="field"><span>{g.title}</span>
           <div className="tpl-grid">
-            {TEMPLATES.map((t) => {
+            {g.list.map((t) => {
               const doc = withKit(t.make(s.w, s.h), kit)
               return (
                 <button key={t.key + s.key} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(doc, name.trim())}>
-                  <Preview doc={doc} />
-                  <span className="row-title">{t.label}</span>
+                  <Preview doc={t.key === 'blank' ? doc : withSample(doc, t.photo !== false)} images={sampleImages()} />
+                  <span className="stack-s"><span className="row-title">{t.label}</span><span className="faint" style={{ fontSize: ".78rem" }}>{t.blurb}</span></span>
                 </button>
               )
             })}
+            {g.list === TEMPLATES && saved.filter((t) => t.width === s.w && t.height === s.h).map((t) => (
+              <button key={`saved${t.id}`} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(t.doc, name.trim())}>
+                <Preview doc={t.doc} />
+                <span className="row-title">{t.name}</span>
+              </button>
+            ))}
           </div>
         </div>
+        ))}
       </div>
     </div>
   )
+}
+
+/** A stand-in photo so the built-in templates show how a picture sits in them. It is only ever drawn in the gallery. */
+const SAMPLE_ID = -1
+let sample: Images | null = null
+function sampleImages(): Images {
+  if (sample) return sample
+  const c = document.createElement('canvas'); c.width = c.height = 800
+  const x = c.getContext('2d')!
+  const g = x.createLinearGradient(0, 0, 800, 800); g.addColorStop(0, '#b98a58'); g.addColorStop(0.5, '#6d8ca8'); g.addColorStop(1, '#2d4b3c')
+  x.fillStyle = g; x.fillRect(0, 0, 800, 800)
+  x.fillStyle = '#2a1f1a'; x.beginPath(); x.ellipse(560, 340, 115, 140, 0, 0, Math.PI * 2); x.fill(); x.fillRect(400, 470, 300, 330)
+  const img = new Image(); img.src = c.toDataURL()
+  return (sample = new Map([[SAMPLE_ID, img]]))
+}
+
+/** The gallery's copy of a template with the stand-in photo in its background and in any empty photo frame. */
+function withSample(d: Doc, background: boolean): Doc {
+  return { ...d, bg: background ? { ...d.bg, media_id: SAMPLE_ID } : d.bg,
+    layers: d.layers.map((l) => (l.type === 'image' && l.slot === 'photo' && !l.media_id ? { ...l, media_id: SAMPLE_ID } : l)) }
 }
 
 /** A small drawing of a design (template previews). */
@@ -107,6 +137,7 @@ function Preview({ doc, images }: { doc: Doc; images?: Images }) {
     }
     draw()
     void loadFonts(doc).then(draw)
+    for (const im of images?.values() ?? []) if (!im.complete) im.addEventListener('load', draw, { once: true })
     return () => { live = false }
   }, [doc, images])
   return <canvas ref={ref} className="tpl-canvas" style={{ aspectRatio: `${doc.w} / ${doc.h}` }} />
@@ -144,6 +175,7 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
   const [fontTick, setFontTick] = useState(0)
   const { images, tick } = useImages(doc)
   const { busy, run } = useDo()
+  const toast = useToast()
   const canvas = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
@@ -310,6 +342,7 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
         <input className="studio-name" value={meta.name} aria-label="Design name" onChange={(e) => setMeta({ ...meta, name: e.target.value })} />
         <button className="icon-btn" aria-label="Undo" disabled={hist.i === 0} onClick={undo}><Icon name="undo" /></button>
         <button className="icon-btn" aria-label="Redo" disabled={hist.i === hist.list.length - 1} onClick={redo}><Icon name="redo" /></button>
+        <button className="btn sm quiet" disabled={busy || !meta.name.trim()} title="Keep this look to start new designs from" onClick={() => void run(async () => { await api.saveTemplate(meta.name.trim(), committed); toast('Saved as a template') })}>Save as template</button>
         <button className="btn primary sm" disabled={busy || !meta.name.trim() || (!dirty && !!meta.id)} onClick={() => void run(save)}>
           <Icon name="check" size={18} />{busy ? 'Saving…' : meta.id && !dirty ? 'Saved' : 'Save'}
         </button>
@@ -346,6 +379,14 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
               {layer.type === 'text' && <TextPanel l={layer} patch={patch} textRef={textRef} />}
               {layer.type === 'shape' && <ShapePanel l={layer} patch={patch} />}
               {layer.type === 'image' && <ImagePanel l={layer} patch={patch} onReplace={() => setPicking('replace')} />}
+              {(layer.type === 'text' || layer.type === 'image') && (
+                <label className="field"><span>Fills in from the service</span>
+                  <select className="select" value={layer.slot ?? ''} onChange={(e) => patch(layer.id, { slot: (e.target.value || undefined) as Slot | undefined })}>
+                    <option value="">Nothing (stays as typed)</option>
+                    {SLOTS.filter((x) => x.kinds.includes(layer.type as 'text' | 'image')).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                  </select>
+                </label>
+              )}
               <Slider label="See-through" value={Math.round((1 - layer.opacity) * 100)} min={0} max={90} unit="%" onChange={(v) => patch(layer.id, { opacity: 1 - v / 100 })} />
               <div className="field"><span>Arrange</span>
                 <div className="tool-row">

@@ -108,6 +108,7 @@ export type Media = {
 }
 export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string }
 export type BrandKit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null; saved: boolean; updated_at: string | null }
+export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string }
 export type DesignFull = DesignRow & { doc: Doc }
 export type Delivery = {
   channel_id: number
@@ -276,6 +277,9 @@ export const api = {
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   brandKit: () => call<BrandKit>('GET', '/api/studio/brand'),
   saveBrandKit: (b: Partial<Pick<BrandKit, 'colors' | 'heading_font' | 'body_font'>> & { logo_media_id?: number; clear_logo?: boolean }) => call<BrandKit>('PUT', '/api/studio/brand', b),
+  templates: () => call<TemplateRow[]>('GET', '/api/studio/templates'),
+  saveTemplate: (name: string, doc: Doc) => call<TemplateRow>('POST', '/api/studio/templates', { name, doc }),
+  deleteTemplate: (id: number) => call('DELETE', `/api/studio/templates/${id}`),
   designs: () => call<DesignRow[]>('GET', '/api/designs'),
   design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
   saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string }) => {

@@ -14,7 +14,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..deps import Auth, current, get_db, require
-from ..models import BrandKit, MediaItem, now
+from ..models import BrandKit, DesignTemplate, MediaItem, now
+from ..security import can
+from .designs import _doc, _name
 
 router = APIRouter(prefix="/api/studio", tags=["studio"])
 
@@ -74,3 +76,43 @@ def put_kit(body: KitIn, auth: Auth = Depends(require("library.settings")), db: 
     auth.scope.audit("studio.brand", str(k.id))
     db.commit()
     return _view(k)
+
+
+# ---- templates ---------------------------------------------------------------------------------------------
+
+class TemplateIn(BaseModel):
+    name: str
+    doc: dict
+
+
+def _trow(t: DesignTemplate) -> dict:
+    return {"id": t.id, "name": t.name, "width": t.width, "height": t.height, "doc": t.doc, "created_by": t.created_by,
+            "created_at": t.created_at.isoformat()}
+
+
+@router.get("/templates")
+def templates(auth: Auth = Depends(current)):
+    return [_trow(t) for t in auth.scope.all(DesignTemplate, order_by=DesignTemplate.created_at.desc())]
+
+
+@router.post("/templates", status_code=201)
+def save_template(body: TemplateIn, auth: Auth = Depends(require("library.write"))):
+    import json
+
+    layout = _doc(auth, json.dumps(body.doc))
+    t = auth.scope.add(DesignTemplate(name=_name(body.name), width=layout["w"], height=layout["h"], doc=layout, created_by=auth.user.id))
+    auth.scope.audit("template.create", str(t.id), name=t.name)
+    return _trow(t)
+
+
+@router.delete("/templates/{template_id}")
+def delete_template(template_id: int, auth: Auth = Depends(require("library.write")), db: Session = Depends(get_db)):
+    t = auth.scope.get(DesignTemplate, template_id)
+    if not t:
+        raise HTTPException(404, "Not found")
+    if t.created_by != auth.user.id and not can(auth.role, "library.delete"):
+        raise HTTPException(403, "Only the person who made it, an owner or an admin can remove this template")
+    db.delete(t)
+    auth.scope.audit("template.delete", str(template_id))
+    db.commit()
+    return {"ok": True}

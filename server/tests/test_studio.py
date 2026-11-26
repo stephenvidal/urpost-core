@@ -45,3 +45,32 @@ def test_only_owner_and_admin_change_it(app, owner):
     pro = signed_in(app, "pro@example.org")
     assert pro.get("/api/studio/brand").status_code == 200
     assert pro.put("/api/studio/brand", json={"heading_font": "anton"}).status_code == 403
+
+
+def layout():
+    return {"w": 1280, "h": 720, "bg": {"color": "#15264d"},
+            "layers": [{"id": "t1", "type": "text", "slot": "title", "text": "Title", "x": 80, "y": 400, "w": 900}]}
+
+
+def test_templates_are_saved_listed_and_removed(app, owner):
+    r = owner.post("/api/studio/templates", json={"name": "Sunday look", "doc": layout()})
+    assert r.status_code == 201, r.text
+    t = r.json()
+    assert (t["width"], t["height"]) == (1280, 720) and t["doc"]["layers"][0]["slot"] == "title"
+    assert [x["id"] for x in owner.get("/api/studio/templates").json()] == [t["id"]]
+    assert owner.post("/api/studio/templates", json={"name": " ", "doc": layout()}).status_code == 422
+    assert owner.post("/api/studio/templates", json={"name": "x", "doc": {"w": 5, "h": 5}}).status_code == 422
+    add_person(owner, "pro@example.org", "producer")
+    pro = signed_in(app, "pro@example.org")
+    assert pro.delete(f"/api/studio/templates/{t['id']}").status_code == 403  # not theirs
+    assert owner.delete(f"/api/studio/templates/{t['id']}").status_code == 200
+    assert owner.get("/api/studio/templates").json() == []
+    assert owner.delete(f"/api/studio/templates/{t['id']}").status_code == 404
+
+
+def test_a_picture_a_template_uses_stays_in_the_library(owner):
+    mid = logo(owner)
+    d = layout()
+    d["bg"]["media_id"] = mid
+    assert owner.post("/api/studio/templates", json={"name": "With photo", "doc": d}).status_code == 201
+    assert owner.delete(f"/api/library/{mid}").status_code == 409

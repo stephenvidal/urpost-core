@@ -14,7 +14,13 @@ export const FONTS: { key: FontKey; label: string; family: string; weights: numb
 export const fontOf = (k: FontKey) => FONTS.find((f) => f.key === k) ?? FONTS[0]
 
 export type Background = { color: string; media_id?: number | null; dim?: number; zoom?: number; fx?: number; fy?: number }
-type Base = { id: string; x: number; y: number; opacity: number; hidden?: boolean; name?: string }
+export type Slot = 'title' | 'subtitle' | 'speaker' | 'date' | 'photo' | 'logo'
+export const SLOTS: { key: Slot; label: string; kinds: ('text' | 'image')[] }[] = [
+  { key: 'title', label: 'Title', kinds: ['text'] }, { key: 'subtitle', label: 'Subtitle or series', kinds: ['text'] },
+  { key: 'speaker', label: 'Speaker', kinds: ['text'] }, { key: 'date', label: 'Date', kinds: ['text'] },
+  { key: 'photo', label: 'Photo', kinds: ['image'] }, { key: 'logo', label: 'Logo', kinds: ['image'] },
+]
+type Base = { id: string; x: number; y: number; opacity: number; hidden?: boolean; name?: string; slot?: Slot }
 export type TextLayer = Base & {
   type: 'text'; w: number; text: string; font: FontKey; size: number; weight: number; color: string
   align: 'left' | 'center' | 'right'; line: number; spacing: number; upper: boolean; shadow: boolean; outline: number; outlineColor: string
@@ -54,6 +60,19 @@ export function imageLayer(d: Doc, media_id: number, natural?: { w: number; h: n
   return { id: newId(), type: 'image', media_id, x: (d.w - w) / 2, y: (d.h - h) / 2, w, h, fit: 'cover', radius: 0, circle: false, opacity: 1, ...over }
 }
 
+/** Fills a template's slots with a service's own words and picture. A slot with no value keeps the template's text.
+ *  The background takes the photo when no picture layer is marked as the photo. */
+export type SlotValues = Partial<Record<Exclude<Slot, 'photo' | 'logo'>, string>> & { photo?: number | null }
+export function fillSlots(d: Doc, v: SlotValues): Doc {
+  const hasPhotoLayer = d.layers.some((l) => l.type === 'image' && l.slot === 'photo')
+  const photo = v.photo ?? null
+  return { ...d, bg: photo && !hasPhotoLayer ? { ...d.bg, media_id: photo } : d.bg, layers: d.layers.map((l) => {
+    if (l.type === 'text' && l.slot && l.slot !== undefined && (l.slot as string) in v) { const t = v[l.slot as keyof SlotValues]; return typeof t === 'string' && t ? { ...l, text: t } : l }
+    if (l.type === 'image' && l.slot === 'photo' && photo) return { ...l, media_id: photo }
+    return l
+  }) }
+}
+
 /** Puts the church's brand kit on a template: its dark, accent and light colours, its two fonts and its logo.
  *  Only the template's own palette is swapped, so a design a person already made is never touched. */
 export type Kit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null }
@@ -68,70 +87,16 @@ export function withKit(d: Doc, kit: Kit | null): Doc {
   }
   const out: Doc = { ...d, bg: { ...d.bg, color: col(d.bg.color) }, layers: d.layers.map((l) =>
     l.type === 'text' ? { ...l, color: col(l.color), font: font(l.font), outlineColor: col(l.outlineColor) } : l.type === 'shape' ? { ...l, fill: col(l.fill) } : l) }
-  if (kit.logo_media_id) {
+  const logoLayer = out.layers.some((l) => l.type === 'image' && l.slot === 'logo')
+  if (kit.logo_media_id && logoLayer) out.layers = out.layers.map((l) => (l.type === 'image' && l.slot === 'logo' ? { ...l, media_id: kit.logo_media_id as number } : l))
+  else if (kit.logo_media_id) {
     const u = Math.min(d.w, d.h), size = u * 0.14
-    out.layers = [...out.layers, imageLayer(out, kit.logo_media_id, { w: 1, h: 1 }, { name: 'Logo', x: d.w - size - u * 0.04, y: u * 0.04, w: size, h: size, fit: 'contain' })]
+    out.layers = [...out.layers, imageLayer(out, kit.logo_media_id, { w: 1, h: 1 }, { name: 'Logo', slot: 'logo', x: d.w - size - u * 0.04, y: u * 0.04, w: size, h: size, fit: 'contain' })]
   }
   return out
 }
 
-/** Starting points. Everything is placed relative to the size, so each one works on any shape. */
-export const TEMPLATES: { key: string; label: string; make: (w: number, h: number) => Doc }[] = [
-  { key: 'blank', label: 'Blank', make: (w, h) => ({ w, h, bg: { color: '#15264d' }, layers: [] }) },
-  { key: 'core', label: 'Core Build', make: (w, h) => {
-    const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.15 }, layers: [] }
-    d.layers = [
-      shapeLayer(d, 'fade', { w: w * 0.78, h, fill: '#0d1630', dir: 'left', opacity: 0.98 }),
-      textLayer(d, { x: w * 0.07, y: h * 0.22, w: w * 0.58, font: 'bricolage', size: Math.min(w, h) * 0.14, weight: 800, text: 'Your title here', align: 'left', color: '#f6ecd6', line: 1.04 }),
-      shapeLayer(d, 'rect', { x: w * 0.07, y: h * 0.68, w: w * 0.08, h: Math.max(4, h * 0.008), fill: '#e2b45c' }),
-    ]
-    return d
-  } },
-  {
-    key: 'title', label: 'Title card', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.35 }, layers: [] }
-      const u = Math.min(w, h), tall = h > w
-      d.layers = [
-        textLayer(d, { y: h * (tall ? 0.36 : 0.26), size: Math.round(u * 0.045), weight: 700, color: '#e2b45c', spacing: 0.25, upper: true, text: 'Sunday service', line: 1.2 }),
-        textLayer(d, { y: h * (tall ? 0.41 : 0.36), size: Math.round(u * 0.12), weight: 800, font: 'bricolage', text: 'Walking in the Spirit', shadow: true, line: 1.02 }),
-        shapeLayer(d, 'rect', { x: w / 2 - u * 0.06, y: h * (tall ? 0.6 : 0.72), w: u * 0.12, h: Math.max(4, u * 0.008), radius: u * 0.004, fill: '#e2b45c' }),
-        textLayer(d, { y: h * (tall ? 0.63 : 0.76), size: Math.round(u * 0.04), weight: 400, font: 'instrument', color: '#dfe5f5', text: 'Bishop Curtis', line: 1.2 }),
-      ]
-      return d
-    },
-  },
-  {
-    key: 'speaker', label: 'Speaker', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#2b3550', fx: 0.75 }, layers: [] }
-      const u = Math.min(w, h), tall = h > w
-      d.layers = tall ? [
-        shapeLayer(d, 'fade', { x: 0, y: h * 0.4, w, h: h * 0.6, dir: 'down', fill: '#0d1630', opacity: 0.95 }),
-        textLayer(d, { x: w * 0.08, y: h * 0.62, w: w * 0.84, align: 'left', size: Math.round(u * 0.045), color: '#e2b45c', upper: true, spacing: 0.2, text: 'This Sunday', line: 1.2 }),
-        textLayer(d, { x: w * 0.08, y: h * 0.67, w: w * 0.84, align: 'left', size: Math.round(u * 0.11), weight: 900, text: 'Walking in the Spirit', line: 1.02 }),
-      ] : [
-        shapeLayer(d, 'fade', { w: w * 0.68, dir: 'left', fill: '#0d1630', opacity: 0.95 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.3, w: w * 0.5, align: 'left', size: Math.round(u * 0.045), color: '#e2b45c', upper: true, spacing: 0.2, text: 'This Sunday', line: 1.2 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.39, w: w * 0.5, align: 'left', size: Math.round(u * 0.105), weight: 900, text: 'Walking in the Spirit', line: 1.02 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.74, w: w * 0.5, align: 'left', size: Math.round(u * 0.038), weight: 400, font: 'instrument', color: '#c9d1e6', text: 'Bishop Curtis', line: 1.2 }),
-      ]
-      return d
-    },
-  },
-  {
-    key: 'bold', label: 'Bold', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#0d1630', dim: 0.45 }, layers: [] }
-      const u = Math.min(w, h)
-      const label = textLayer(d, { y: h * 0.22, size: Math.round(u * 0.045), font: 'oswald', weight: 600, upper: true, spacing: 0.12, text: 'Live 11 AM', line: 1.25 })
-      const lw = u * 0.36, lh = label.size * 1.7
-      d.layers = [
-        shapeLayer(d, 'rect', { x: (w - lw) / 2, y: label.y - (lh - label.size * 1.25) / 2, w: lw, h: lh, fill: '#e0281c', radius: u * 0.01 }),
-        label,
-        textLayer(d, { y: h * 0.36, size: Math.round(u * 0.17), font: 'anton', weight: 400, upper: true, text: 'Faith that moves', shadow: true, line: 1.0 }),
-      ]
-      return d
-    },
-  },
-]
+export { ARTISTIC, TEMPLATES } from './templates'
 
 // ---- Drawing --------------------------------------------------------------------------------------------
 export type Images = Map<number, HTMLImageElement>
@@ -215,6 +180,7 @@ export function render(ctx: CanvasRenderingContext2D, d: Doc, images: Images) {
         ctx.save()
         if (l.circle) { ctx.beginPath(); ctx.ellipse(l.x + l.w / 2, l.y + l.h / 2, l.w / 2, l.h / 2, 0, 0, Math.PI * 2); ctx.clip() }
         else if (l.radius) { rounded(ctx, l.x, l.y, l.w, l.h, l.radius); ctx.clip() }
+        else { ctx.beginPath(); ctx.rect(l.x, l.y, l.w, l.h); ctx.clip() } // a cover picture never spills out of its box
         fitImage(ctx, img, l.x, l.y, l.w, l.h, l.fit)
         ctx.restore()
       }

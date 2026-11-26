@@ -49,6 +49,11 @@ def test_only_a_real_picture_and_a_sane_layout_are_accepted(owner):
     assert owner.get("/api/designs").json() == []
 
 
+def test_an_empty_photo_frame_is_not_a_missing_picture(owner):
+    frame = {"id": "p", "type": "image", "media_id": 0, "slot": "photo", "x": 0, "y": 0, "w": 400, "h": 400}
+    assert new_design(owner, doc=layout(layers=[frame])).status_code == 201
+
+
 def test_saving_again_replaces_the_picture_and_refuses_a_stale_editor(owner):
     d = new_design(owner).json()
     first = d["media_id"]

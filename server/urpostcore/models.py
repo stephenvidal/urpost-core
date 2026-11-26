@@ -489,6 +489,21 @@ class BrandKit(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class DesignTemplate(Base):
+    """A reusable layout. Text and picture layers can carry a slot name (title, subtitle, speaker, date, photo, logo),
+    so a new design fills the slots with its own words and picture and keeps the look."""
+
+    __tablename__ = "design_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    doc: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class StreamboxKey(Base):
     """What the streambox is given to push to. The secret is shown once and only its hash is kept. A standing key
     (slot_id null) is matched to a schedule by the time the feed arrives; a per-slot key always means that slot."""
@@ -541,5 +556,5 @@ class ServerState(Base):
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
-    AlertSetting, Alert, Upload, Design, BrandKit, Series, Slot, StreamboxKey, StreamboxFeed,
+    AlertSetting, Alert, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed,
 )
