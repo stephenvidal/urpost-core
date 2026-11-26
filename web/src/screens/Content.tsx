@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad } from '../ui'
+import { dateShort, Empty, Field, Glyph, Icon, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer } from './Library'
 import { Board, MakePostsSheet } from './Board'
@@ -186,8 +186,33 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
 }
 
 /** What the AI drafts add-on kept beside a draft: the moment a clip comes from, or the other title ideas. */
+function TeachVoice({ c }: { c: Content }) {
+  const { go } = useStore()
+  const toast = useToast()
+  const last = c.revisions[c.revisions.length - 1]
+  const [platform, setPlatform] = useState('facebook')
+  const { busy, run } = useDo()
+  const edited = c.revisions.length > 1 && c.revisions[0].author_kind === 'addon'
+  return (
+    <div className="stack-s">
+      <span className="row-title">{edited ? 'You changed this draft. Teach the voice?' : 'Sounds like us?'}</span>
+      <span className="faint">Adds {edited ? 'your version' : 'these words'} as an example in a brand voice draft. It changes nothing until an Admin approves that version.</span>
+      <div className="cluster">
+        <select className="select" aria-label="Where it is for" value={platform} onChange={(e) => setPlatform(e.target.value)}><option value="facebook">Facebook</option><option value="instagram">Instagram</option><option value="youtube">YouTube</option></select>
+        <button className="btn sm" disabled={busy} onClick={async () => {
+          const r = await run(() => api.teachVoice(last.body, platform))
+          if (r === 'already') toast('That is already an example')
+          else if (r) toast('Added to the brand voice draft')
+        }}>Add as an example</button>
+        <button className="btn sm quiet" onClick={() => go('brand')}>Open Brand voice</button>
+      </div>
+    </div>
+  )
+}
+
 function AIDetails({ c }: { c: Content }) {
   const { me, channels } = useStore()
+  const mayTeach = can(me, 'brand.write')
   const ai = aiOf(c.revisions[0])
   if (!ai) return null
   const first = c.revisions[0]
@@ -210,6 +235,7 @@ function AIDetails({ c }: { c: Content }) {
       )}
       {ai.part === 'article' && <ArticleChecks ai={ai} />}
       {(ai.notes ?? []).map((n) => <span key={n} className="faint">{n}.</span>)}
+      {mayTeach && ai.part !== 'video' && <TeachVoice c={c} />}
     </div>
   )
 }

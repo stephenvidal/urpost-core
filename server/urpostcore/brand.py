@@ -132,6 +132,36 @@ class Fix(BaseModel):
         return _cut(v, 80)
 
 
+class Tone(BaseModel):
+    """Three sliders, 0 to 4, 2 being balanced (and left out of prompts): formal to casual, short to detailed,
+    reverent to energetic."""
+
+    model_config = ConfigDict(extra="ignore")
+    casual: int = 2
+    detail: int = 2
+    energy: int = 2
+
+    @field_validator("casual", "detail", "energy", mode="before")
+    @classmethod
+    def _step(cls, v: Any) -> int:
+        try:
+            return max(0, min(4, int(v)))
+        except (TypeError, ValueError):
+            return 2
+
+
+TONE_WORDS = {
+    "casual": {0: "very formal", 1: "fairly formal", 3: "fairly casual", 4: "very casual"},
+    "detail": {0: "very short, one or two sentences", 1: "short", 3: "fairly detailed", 4: "detailed, with the full thought"},
+    "energy": {0: "quiet and reverent", 1: "calm and reverent", 3: "fairly energetic", 4: "energetic and excited"},
+}
+
+
+def tone_line(t: Tone) -> str | None:
+    words = [TONE_WORDS[k][getattr(t, k)] for k in ("casual", "detail", "energy") if getattr(t, k) != 2]
+    return ("Tone: " + "; ".join(words) + ".") if words else None
+
+
 class BrandData(BaseModel):
     """Everything is optional; empty fields are simply left out of prompts. Values are cleaned and
     capped rather than refused, so a long paste (or an AI suggestion) can't break the page."""
@@ -159,6 +189,7 @@ class BrandData(BaseModel):
     examples: list[Example] = []
     service: Service = Service()
     misheard: list[Fix] = []
+    tone: Tone = Tone()
 
     @field_validator("name", "tagline", "language", mode="before")
     @classmethod
@@ -281,6 +312,9 @@ def prompt_block(data: BrandData, platforms: list[str] | None = None, limit: int
         head.append("Our speakers: " + "; ".join(s.byline() or s.name for s in data.speakers if s.name or s.refer_as))
     if data.scripture_rule:
         head.append(f"Scripture: {data.scripture_rule}")
+    tone = tone_line(data.tone)
+    if tone:
+        head.append(tone)
     if data.language:
         head.append(f"Write in {data.language}.")
     if data.greeting:
@@ -307,6 +341,24 @@ def prompt_block(data: BrandData, platforms: list[str] | None = None, limit: int
         if len(text) <= limit:
             return text
     return build(head)[: limit - 3] + "..."
+
+
+def sample_post(data: BrandData, platform: str = "facebook") -> str:
+    """The shape a social post takes under these rules, with a placeholder for the words themselves. It shows what
+    the rules do (greeting, sign-off, emoji, hashtags), without asking an AI to write anything."""
+    lines = []
+    if data.greeting:
+        lines.append(data.greeting)
+    lines.append("[the post's own words, " + (tone_line(data.tone) or "in a balanced tone").rstrip(".").lower() + "]")
+    if data.emoji != "none":
+        lines[-1] += " 🙏"
+    if data.sign_off:
+        lines.append(data.sign_off)
+    if data.hashtags.policy != "none" and platform != "youtube":
+        tags = data.hashtags.tags[: 3 if data.hashtags.policy == "few" else 4]
+        if tags:
+            lines.append(" ".join(tags))
+    return "\n\n".join(lines)
 
 
 def _misheard_line(data: BrandData) -> str | None:
