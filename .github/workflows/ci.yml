@@ -50,6 +50,8 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Heartbeat Worker logic
+        run: node --test deploy/cloudflare/heartbeat/worker.test.mjs
 
   # The production image must build, and its own health check must pass, before a commit can be deployed.
   # On main it is pushed to GHCR tagged with the commit; the VPS pulls that exact image (nothing is built there).
