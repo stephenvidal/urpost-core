@@ -175,7 +175,7 @@ def ai_test(body: TryIn, request: Request, auth: Auth = Depends(require("library
     if not c["model"]:
         return {"ok": False, "message": "Pick a model first."}
     try:
-        text, tin, tout = askai.chat(c, "Answer with the single word OK.", "Say OK.", getattr(request.app.state, "ai_transport", None), max_tokens=16)
+        text, tin, tout = askai.chat(c, "Reply with one JSON object only.", 'Reply with {"ok": true} as JSON.', getattr(request.app.state, "ai_transport", None), max_tokens=50)
     except askai.AIError as e:
         return {"ok": False, "message": str(e)}
     askai.add_spent(auth.scope.db, auth.org_id, askai.cost(c, tin, tout))
