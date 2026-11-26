@@ -10,7 +10,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 
 from ..deps import Auth, current
-from ..models import Channel, ContentItem, Design, MediaItem, Revision, Series
+from ..models import Channel, ContentItem, Design, MediaItem, Revision, Series, now
+from ..security import can
 
 router = APIRouter(prefix="/api/ask", tags=["ask"])
 
@@ -80,3 +81,191 @@ def search(q: str = Query("", max_length=100), auth: Auth = Depends(current)):
         groups.append({"name": "Channels", "items": [{"id": c.id, "title": c.name, "detail": c.external_name or c.kind,
                                                        "go": {"tab": "channels", "open": None}} for c in chans]})
     return {"q": q, "groups": groups}
+
+
+# ---- part 2: a sentence becomes a plan, and "Do it" runs exactly that plan ------------------------------------------
+
+from fastapi import HTTPException, Request  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
+
+from .. import askai, asksteps  # noqa: E402
+from ..deps import require  # noqa: E402
+from ..models import AskPlan, as_utc  # noqa: E402
+
+
+def _ai_view(request: Request, auth: Auth) -> dict:
+    db = auth.scope.db
+    v = askai.load(request.app.state.settings, db, request.app.state.box, auth.org_id)
+    d = askai.DEFAULTS[v["provider"]]
+    return {"configured": bool(v["api_key"]), "key_tail": v["api_key"][-4:] if v["api_key"] else "", "provider": v["provider"],
+            "base_url": v["base_url"] or d["base"], "model": v["model"] or d["model"], "monthly_cap": v["monthly_cap"],
+            "rate_in": v["rate_in"], "rate_out": v["rate_out"], "spent": round(askai.spent(db, auth.org_id), 4), "calls": askai.calls(db, auth.org_id)}
+
+
+@router.get("/ai")
+def ai_status(request: Request, auth: Auth = Depends(current)):
+    return _ai_view(request, auth)
+
+
+class AIIn(BaseModel):
+    provider: str | None = None
+    api_key: str | None = None  # blank keeps the saved key
+    base_url: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=100)
+    monthly_cap: float | None = Field(default=None, ge=0, le=500)
+    rate_in: float | None = Field(default=None, ge=0, le=1000)
+    rate_out: float | None = Field(default=None, ge=0, le=1000)
+
+
+@router.put("/ai")
+def ai_save(body: AIIn, request: Request, auth: Auth = Depends(require("library.settings"))):
+    db, box, st = auth.scope.db, request.app.state.box, request.app.state.settings
+    cur = askai.load(st, db, box, auth.org_id)
+    if body.provider is not None and body.provider not in askai.PROVIDERS:
+        raise HTTPException(422, "Provider must be anthropic, openai or compatible")
+    new = {"provider": body.provider or cur["provider"], "api_key": (body.api_key or "").strip() or cur["api_key"],
+           "base_url": cur["base_url"] if body.base_url is None else body.base_url.strip(),
+           "model": cur["model"] if body.model is None else body.model.strip(),
+           "monthly_cap": cur["monthly_cap"] if body.monthly_cap is None else body.monthly_cap,
+           "rate_in": cur["rate_in"] if body.rate_in is None else body.rate_in,
+           "rate_out": cur["rate_out"] if body.rate_out is None else body.rate_out}
+    if new["base_url"] and not new["base_url"].startswith(("https://", "http://")):
+        raise HTTPException(422, "The address starts with https://")
+    askai.save(db, box, auth.org_id, new)
+    auth.scope.audit("ask.ai.settings", "", provider=new["provider"], monthly_cap=new["monthly_cap"])
+    db.commit()
+    return _ai_view(request, auth)
+
+
+@router.delete("/ai/key")
+def ai_forget(request: Request, auth: Auth = Depends(require("library.settings"))):
+    askai.forget_key(auth.scope.db, request.app.state.box, auth.org_id, request.app.state.settings)
+    auth.scope.audit("ask.ai.key.remove", "")
+    auth.scope.db.commit()
+    return _ai_view(request, auth)
+
+
+def _plan_row(p: AskPlan) -> dict:
+    return {"id": p.id, "text": p.text, "say": p.say, "status": p.status, "ignored": p.ignored, "created_at": as_utc(p.created_at).isoformat(),
+            "done_at": as_utc(p.done_at).isoformat() if p.done_at else None,
+            "steps": [{k: s[k] for k in ("action", "label", "ok", "why", "status", "error")} for s in p.steps]}
+
+
+def _mine(auth: Auth, plan_id: int) -> AskPlan:
+    p = auth.scope.get(AskPlan, plan_id)
+    if not p or (p.user_id != auth.user.id and auth.role not in ("owner", "admin")):
+        raise HTTPException(404, "Not found")
+    return p
+
+
+class PlanIn(BaseModel):
+    text: str = Field(min_length=3, max_length=600)
+
+
+@router.post("/plan", status_code=201)
+def make_plan(body: PlanIn, request: Request, auth: Auth = Depends(require("library.write"))):
+    """Asks the AI for a plan. Nothing is changed; the plan waits for a person to tap Do it."""
+    db, box, st = auth.scope.db, request.app.state.box, request.app.state.settings
+    cfg = askai.load(st, db, box, auth.org_id)
+    if not cfg["api_key"]:
+        raise HTTPException(409, "Add an AI key in Settings › Ask urPost first.")
+    if askai.spent(db, auth.org_id) >= cfg["monthly_cap"]:
+        raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › Ask urPost.")
+    import json
+    user = ("Workspace data (JSON):\n" + json.dumps(asksteps.digest(auth), ensure_ascii=False) + "\n\nThe person's sentence:\n" + " ".join(body.text.split()))
+    try:
+        text, tin, tout = askai.chat(cfg, asksteps.system_prompt(), user, getattr(request.app.state, "ai_transport", None))
+    except askai.AIError as e:
+        raise HTTPException(422, str(e)) from e
+    askai.add_spent(db, auth.org_id, askai.cost(cfg, tin, tout))  # counted whether or not the answer is usable
+    try:
+        raw = askai.parse_json(text)
+    except askai.AIError as e:
+        db.commit()
+        raise HTTPException(422, str(e)) from e
+    steps, ignored = [], 0
+    for item in (raw.get("steps") if isinstance(raw.get("steps"), list) else [])[:8]:
+        s = asksteps.check(auth, item) if isinstance(item, dict) else None
+        if s is None:
+            ignored += 1
+        else:
+            steps.append(s)
+    plan = auth.scope.add(AskPlan(user_id=auth.user.id, text=" ".join(body.text.split())[:600], say=asksteps._text(raw.get("say"), 500),
+                                  steps=steps, ignored=ignored))
+    auth.scope.audit("ask.plan", str(plan.id), steps=len(steps), ignored=ignored, text=plan.text[:120])
+    db.commit()
+    return {**_plan_row(plan), **_ai_view(request, auth)}
+
+
+@router.get("/plans")
+def recent_plans(auth: Auth = Depends(current)):
+    mine = auth.scope.all(AskPlan, AskPlan.user_id == auth.user.id, AskPlan.status != "dismissed", order_by=AskPlan.id.desc())[:10]
+    return [_plan_row(p) for p in mine]
+
+
+@router.post("/plans/{plan_id}/do")
+def do_plan(plan_id: int, request: Request, auth: Auth = Depends(current)):
+    """Runs the plan's checked steps, each one again checked against today's data and the person's role."""
+    p = _mine(auth, plan_id)
+    if p.user_id != auth.user.id:
+        raise HTTPException(403, "Only the person who asked can run this plan")
+    if p.status != "proposed":
+        raise HTTPException(409, "This plan has already been run or put away")
+    db, steps, did = auth.scope.db, [], 0
+    for s in p.steps:
+        s = dict(s)
+        if not s["ok"]:
+            s["status"] = "skipped"
+            steps.append(s)
+            continue
+        fresh = asksteps.check(auth, {"action": s["action"], **s["params"]})
+        if not fresh or not fresh["ok"]:
+            s["status"], s["error"] = "failed", (fresh or {}).get("why") or "No longer possible"
+            steps.append(s)
+            continue
+        try:
+            with db.begin_nested():
+                s["undo"] = asksteps.run_step(request, auth, s)
+            s["status"], did = "done", did + 1
+        except HTTPException as e:
+            s["status"], s["error"] = "failed", str(e.detail)
+        steps.append(s)
+    p.steps, p.status, p.done_at = steps, "done", now()
+    auth.scope.audit("ask.do", str(p.id), done=did, failed=sum(1 for s in steps if s["status"] == "failed"))
+    db.commit()
+    return _plan_row(p)
+
+
+@router.post("/plans/{plan_id}/undo")
+def undo_plan(plan_id: int, request: Request, auth: Auth = Depends(current)):
+    p = _mine(auth, plan_id)
+    if p.status != "done":
+        raise HTTPException(409, "There is nothing to undo")
+    db, steps = auth.scope.db, [dict(s) for s in p.steps]
+    for s in reversed(steps):
+        if s["status"] != "done" or not s.get("undo"):
+            continue
+        if not can(auth.role, asksteps.CATALOG[s["action"]][0]):
+            s["error"] = "Your role can't undo this"
+            continue
+        try:
+            with db.begin_nested():
+                asksteps.undo_step(request, auth, s["undo"])
+            s["status"], s["error"] = "undone", ""
+        except HTTPException as e:
+            s["error"] = f"Couldn't undo: {e.detail}"
+    p.steps = steps
+    if not any(s["status"] == "done" for s in steps):
+        p.status = "undone"
+    auth.scope.audit("ask.undo", str(p.id), undone=sum(1 for s in steps if s["status"] == "undone"))
+    db.commit()
+    return _plan_row(p)
+
+
+@router.post("/plans/{plan_id}/dismiss")
+def dismiss_plan(plan_id: int, auth: Auth = Depends(current)):
+    p = _mine(auth, plan_id)
+    if p.status == "proposed":
+        p.status = "dismissed"
+        auth.scope.audit("ask.dismiss", str(p.id))
+    return _plan_row(p)

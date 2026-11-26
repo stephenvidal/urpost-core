@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, can, type AskResult } from '../api'
+import { api, can, type AskPlan, type AskResult, type AskView } from '../api'
 import type { Open, Tab } from '../store'
 import { useStore } from '../store'
-import { Icon, Sheet } from '../ui'
+import { Icon, Notice, Sheet, useDo } from '../ui'
 
 type Page = { title: string; tab: Tab; words: string; perm?: string; open?: Open }
 
@@ -31,6 +31,15 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
   const [res, setRes] = useState<AskResult | null>(null)
   const [err, setErr] = useState('')
   const term = q.trim().toLowerCase()
+  const [ai, setAi] = useState<AskView | null>(null)
+  const [plan, setPlan] = useState<AskPlan | null>(null)
+  const { busy, run } = useDo()
+  const mayPlan = can(me, 'library.write')
+  useEffect(() => { if (mayPlan) api.askAi().then(setAi).catch(() => setAi(null)) }, [mayPlan])
+  const ask = async () => {
+    const r = await run(() => api.askPlan(q.trim()), '')
+    if (r) { setPlan(r); setAi(r) }
+  }
 
   useEffect(() => {
     if (term.length < 2) { setRes(null); setErr(''); return }
@@ -47,7 +56,9 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
   const empty = term.length >= 2 && res?.q === q.trim() && !groups.length && !pages.length
 
   return (
-    <Sheet title="Ask urPost" eyebrow="Search" onClose={onClose}>
+    <Sheet title="Ask urPost" eyebrow={plan ? 'Plan' : 'Search'} onClose={onClose}>
+      {plan && <PlanView plan={plan} onChange={setPlan} onBack={() => { setPlan(null) }} />}
+      {!plan && <>
       <label className="ask-box">
         <Icon name="search" size={20} />
         <input className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a post, file, schedule, channel or page" aria-label="Search" />
@@ -74,6 +85,53 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
         </section>
       ))}
       {empty && <p className="muted">Nothing matches "{q.trim()}".</p>}
+      {mayPlan && ai?.configured && q.trim().split(/\s+/).length >= 3 && (
+        <div className="ask-do">
+          <p className="muted">Or ask for it in your own words. urPost proposes a plan; nothing happens until you tap Do it, and you can undo it.</p>
+          <button className="btn primary" disabled={busy} onClick={() => void ask()}>{busy ? 'Thinking…' : 'Make a plan'}</button>
+          <span className="faint">${ai.spent.toFixed(2)} of ${ai.monthly_cap.toFixed(2)} used this month</span>
+        </div>
+      )}
+      {mayPlan && ai && !ai.configured && term.split(/\s+/).length >= 3 && can(me, 'library.settings') && (
+        <p className="faint">To ask in your own words, add an AI key in Settings › Ask urPost.</p>
+      )}
+      </>}
     </Sheet>
+  )
+}
+
+const DONE_WORD: Record<string, string> = { done: 'Done', undone: 'Undone', failed: 'Didn\'t work', skipped: 'Not done', proposed: '' }
+
+function PlanView({ plan, onChange, onBack }: { plan: AskPlan; onChange: (p: AskPlan) => void; onBack: () => void }) {
+  const { busy, run } = useDo()
+  const doable = plan.steps.filter((s) => s.ok).length
+  return (
+    <>
+      <p className="muted">“{plan.text}”</p>
+      {plan.say && <p>{plan.say}</p>}
+      {plan.steps.length > 0 && (
+        <div className="list">
+          {plan.steps.map((s, i) => (
+            <div className="row" key={i} style={{ cursor: 'default' }}>
+              <span className="row-main">
+                <span className="row-title">{s.label}</span>
+                {!s.ok && <span className="faint">Can't do this: {s.why}</span>}
+                {s.error && <span className="faint">{s.error}</span>}
+              </span>
+              {DONE_WORD[s.status] && <span className={`pill ${s.status === 'done' ? 'ok' : s.status === 'failed' ? 'bad' : ''}`}>{DONE_WORD[s.status]}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {plan.ignored > 0 && <Notice>{plan.ignored === 1 ? 'One thing it suggested isn\'t' : `${plan.ignored} things it suggested aren't`} something Ask can do. Ask never approves, goes live, ends a stream, removes people or channels, or deletes for good.</Notice>}
+      {plan.steps.length === 0 && <Notice>No steps. Try asking for something like “skip next Saturday” or “pause the Bible study schedule”.</Notice>}
+      <div className="cluster">
+        {plan.status === 'proposed' && doable > 0 && <button className="btn primary" disabled={busy} onClick={async () => { const r = await run(() => api.doPlan(plan.id), 'Done'); if (r) onChange(r) }}>Do it</button>}
+        {plan.status === 'proposed' && <button className="btn" disabled={busy} onClick={async () => { await run(() => api.dismissPlan(plan.id), ''); onBack() }}>Not now</button>}
+        {plan.status === 'done' && plan.steps.some((s) => s.status === 'done') && <button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.undoPlan(plan.id), 'Undone'); if (r) onChange(r) }}>Undo</button>}
+        {plan.status !== 'proposed' && <button className="btn quiet" onClick={onBack}>Close</button>}
+      </div>
+      {plan.status === 'done' && <span className="faint">Recorded in the activity log. Undo puts everything back as it was.</span>}
+    </>
   )
 }
