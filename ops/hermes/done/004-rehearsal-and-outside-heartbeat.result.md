@@ -29,7 +29,7 @@ Rehearsal
 Missed heartbeat
 - [ ] 🟡 3 misses flip the state to alerted, no further writes (19-21) — the flip happened (fails 1 → 2 → 3 with `alerted: true` at 19:27:19Z, ~2 m 40 s after the wrong secret), **but `fails` kept rising**: two minutes later the key read `{"fails":5,"alerted":true}`. `decide()` increments `fails` on every miss and the state differs each minute, so KV is written every minute while down — about 1,440 writes a day against the free plan's 1,000. No second message was sent (the state never asked for one), but the task's "fails stays 3, no further writes" did not hold.
 - [x] 🟢 Recovery flips it back (22) — real `HEARTBEAT_TOKEN` restored at 19:29:19Z; next reads `{"fails":5,"alerted":true}`, then `{"fails":0,"alerted":false}` at 19:30:50Z; `GET /api/heartbeat` with the key returned 200
-- [ ] 🟡 Telegram: exactly one down message and one up message (23, Stephen confirms) — the Worker's state asked for exactly one `down` and one `up`; please confirm in the chat that you saw "urPost isn't answering (HTTP 401)… Plan B…" once and "urPost is answering again." once, and nothing during 18:45–19:24Z
+- [x] 🟢 Telegram: exactly one down message and one up message (23, Stephen confirms) — confirmed from Stephen's screenshot of the `urpost_core_bot` chat: one "urPost isn't answering (HTTP 401). If a service is due, start Plan B…" at **2:26 PM** local (19:26Z) and one "urPost is answering again." at **2:29 PM** (19:29Z). Nothing else arrived between the setup check at 1:42 PM and the 401 apart from Core's own lifecycle alerts (Ready to go ×2, Live now, Finished) — no Worker message during the quiet period or the rehearsal.
 
 ## Deployment note (a deviation worth knowing)
 
@@ -41,7 +41,6 @@ Missed heartbeat
 
 ## What I did not verify
 
-- That the two Telegram messages are actually in the chat — only the Worker state that drives them; step 23 needs your eyes.
 - Real YouTube/Facebook comment reading, R2, or any church platform path — out of scope here and untouched.
 - The receipt's per-destination `summary` wording for a real platform (Test channels leave it empty).
 
@@ -51,5 +50,4 @@ Content 45 `Rehearsal 004` (approved, entry 7 published), recording 22 `rehearsa
 
 ## Questions for Stephen or Claude
 
-1. Stephen: confirm the two Telegram messages (one down, one up) and that nothing arrived during the quiet period or the rehearsal.
-2. Claude: the KV write-on-every-miss behaviour contradicts both the Worker's own comment and step 21 of this task. Either `decide()` should stop writing once `alerted` is true (keep `fails` counting away from KV), or the task should expect rising `fails`. On the free plan a long outage would burn the 1,000 daily writes after about 17 hours.
+1. Claude: the KV write-on-every-miss behaviour contradicts both the Worker's own comment and step 21 of this task. Either `decide()` should stop writing once `alerted` is true (keep `fails` counting away from KV), or the task should expect rising `fails`. On the free plan a long outage would burn the 1,000 daily writes after about 17 hours.
