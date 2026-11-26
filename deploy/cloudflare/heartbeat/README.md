@@ -9,3 +9,12 @@ messages the team on Telegram after 3 misses in a row (and again when core is ba
 
 The endpoint answers 200 when the app is up and, if a service is on air, its broadcaster is running and has saved its health in the last
 2 minutes; 503 otherwise. It names no person, channel or title. The Worker holds no church data and writes to KV only when the state changes.
+
+**Writes:** once the team has been told, a still-failing check changes nothing and writes nothing (found in the first real run, Nov 26: it wrote
+every minute, which would pass the free plan's 1,000 KV writes a day after about 17 hours of outage). `node --test worker.test.mjs` checks it.
+
+**Deploying on this account:** the account had no workers.dev subdomain, and a Worker that has only a cron trigger can't be published
+(`wrangler deploy` refuses; the schedules API answers error 10063) until one exists. Hermes registered the subdomain `nlivesystems`
+(Nov 26; all other Workers on the account have `workers_dev: false`, so nothing became public; this one is `workers_dev: false` too) and
+deployed through the Workers API with the same bindings, vars, secrets and cron. On a fresh account either register a subdomain first or
+use that API path. Do not put a `workers_dev` line in `wrangler.toml`.

@@ -8,10 +8,13 @@
 
 export function decide(prev, ok, failAfter) {
   // prev: {fails, alerted}. Returns {state, tell: 'down' | 'up' | null}.
+  // Once the team has been told, a still-failing check changes nothing, so nothing is written (a write a minute would
+  // pass the free plan's 1,000 a day after about 17 hours of outage).
+  if (!ok && prev.alerted) return { state: prev, tell: null }
   const fails = ok ? 0 : (prev.fails || 0) + 1
   if (!ok && fails >= failAfter && !prev.alerted) return { state: { fails, alerted: true }, tell: 'down' }
   if (ok && prev.alerted) return { state: { fails: 0, alerted: false }, tell: 'up' }
-  return { state: { fails, alerted: prev.alerted && !ok }, tell: null }
+  return { state: { fails, alerted: false }, tell: null }
 }
 
 async function check(env) {
