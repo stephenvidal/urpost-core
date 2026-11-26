@@ -14,6 +14,7 @@ import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { StreamboxScreen } from './screens/Streambox'
 import { PicturesScreen } from './screens/Pictures'
+import { AskAiScreen } from './screens/AskAi'
 import { AskSheet } from './screens/Ask'
 import { StoreCtx, type Store, type Tab } from './store'
 import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
@@ -25,9 +26,9 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'alerts', 'appearance', 'bin'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'appearance', 'bin'] },
 ]
-const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings' }
+const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings' }
 
 function useTheme() {
   const [choice, setChoice] = useState<Choice>(loadChoice)
@@ -163,6 +164,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'alerts' && <AlertsScreen />}
           {active === 'streambox' && <StreamboxScreen />}
           {active === 'pictures' && <PicturesScreen />}
+          {active === 'askai' && <AskAiScreen />}
         </div></main>
         {asking && <AskSheet onClose={() => setAsking(false)} />}
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
@@ -180,6 +182,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           ))}
           <div className="rail-foot">
             <div className="who"><Avatar name={who} /><span className="stack-s" style={{ minWidth: 0 }}><strong className="clip">{who}</strong><span className="faint">{me.role}</span></span></div>
+            <button className="btn sm quiet" style={{ justifyContent: 'flex-start' }} onClick={() => setAsking(true)}><Icon name="search" size={18} />Ask<span className="faint" style={{ marginLeft: 'auto' }}>Ctrl K</span></button>
             <button className="btn sm quiet" style={{ justifyContent: 'flex-start' }} aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" size={18} />Alerts</button>
             <div className="cluster">
               <button className="btn sm quiet" onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} size={18} />{theme.dark ? 'Light' : 'Dark'}</button>

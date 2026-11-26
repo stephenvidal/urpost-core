@@ -17,6 +17,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { tab: 'alerts', icon: 'bell', title: 'Alerts', blurb: 'What urPost tells you, and where' },
   ] },
   { title: 'AI and storage', items: [
+    { tab: 'askai', icon: 'search', title: 'Ask urPost', blurb: 'The AI key, a monthly spending limit, and what it has used', perm: 'library.settings' },
     { tab: 'pictures', icon: 'image', title: 'AI pictures', blurb: 'The picture service key, a limit, and no faces', perm: 'library.settings' },
     { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips and the NAS', perm: 'addons.manage' },
   ] },

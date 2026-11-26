@@ -97,6 +97,9 @@ export type Streambox = {
 export type R2View = { account_id: string; bucket: string; prefix: string; key_id_tail: string; secret_set: boolean; configured: boolean }
 export type SbNewKey = { id: number; secret: string; stream_key: string; address: string | null; url: string | null; label: string }
 export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
+export type AskView = { configured: boolean; key_tail: string; provider: string; base_url: string; model: string; monthly_cap: number; rate_in: number; rate_out: number; spent: number; calls: number }
+export type AskStep = { action: string; label: string; ok: boolean; why: string; status: string; error: string }
+export type AskPlan = { id: number; text: string; say: string; status: 'proposed' | 'done' | 'undone' | 'dismissed'; ignored: number; steps: AskStep[]; created_at: string; done_at: string | null }
 export type AskItem = { id: number; title: string; detail: string; go: { tab: string; open: Record<string, unknown> | null } }
 export type AskResult = { q: string; groups: { name: string; items: AskItem[] }[] }
 
@@ -317,6 +320,13 @@ export const api = {
   renameMedia: (id: number, title: string) => call<Media>('PATCH', `/api/library/${id}`, { title }),
   setAlt: (id: number, alt: string) => call<Media>('PATCH', `/api/library/${id}`, { alt }),
   ask: (q: string) => call<AskResult>('GET', `/api/ask/search?q=${encodeURIComponent(q)}`),
+  askAi: () => call<AskView>('GET', '/api/ask/ai'),
+  saveAskAi: (b: { provider?: string; api_key?: string; base_url?: string; model?: string; monthly_cap?: number; rate_in?: number; rate_out?: number }) => call<AskView>('PUT', '/api/ask/ai', b),
+  removeAskKey: () => call<AskView>('DELETE', '/api/ask/ai/key'),
+  askPlan: (text: string) => call<AskPlan & AskView>('POST', '/api/ask/plan', { text }),
+  doPlan: (id: number) => call<AskPlan>('POST', `/api/ask/plans/${id}/do`),
+  undoPlan: (id: number) => call<AskPlan>('POST', `/api/ask/plans/${id}/undo`),
+  dismissPlan: (id: number) => call<AskPlan>('POST', `/api/ask/plans/${id}/dismiss`),
   pictures: () => call<PictureView>('GET', '/api/studio/images'),
   savePictures: (b: { api_key?: string; base_url?: string; model?: string; no_faces?: boolean; monthly_cap?: number }) => call<PictureView>('PUT', '/api/studio/images', b),
   removePictureKey: () => call<PictureView>('DELETE', '/api/studio/images/key'),

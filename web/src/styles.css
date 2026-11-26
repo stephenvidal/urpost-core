@@ -586,3 +586,7 @@ body:has(.studio) .build-badge { display: none; }
 
 .ask-box { display: flex; align-items: center; gap: 10px; color: var(--ink3); }
 .ask-box .input { flex: 1; }
+
+.ask-do { display: grid; gap: 8px; justify-items: start; }
+.meter { height: 8px; border-radius: 999px; background: var(--surface2); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--brand); border-radius: inherit; }

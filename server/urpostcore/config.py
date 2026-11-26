@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     image_api_key: str | None = None
     image_base_url: str | None = None
     image_model: str | None = None
+    # Ask urPost's text AI (M4): fallback values; a key saved in Settings › Ask urPost wins.
+    ai_provider: str | None = None  # anthropic | openai | compatible
+    ai_api_key: str | None = None
+    ai_base_url: str | None = None
+    ai_model: str | None = None
     # Cloudflare R2 (a second copy of streambox recordings). Fallback values: a login saved in the app wins.
     r2_account_id: str | None = None
     r2_bucket: str | None = None

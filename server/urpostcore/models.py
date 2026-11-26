@@ -467,6 +467,22 @@ class Alert(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class AskPlan(Base):
+    """What Ask urPost proposed for one sentence. "Do it" runs exactly these checked steps, never anything a browser sends."""
+
+    __tablename__ = "ask_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String(600))
+    say: Mapped[str] = mapped_column(Text, default="")
+    steps: Mapped[list] = mapped_column(JSON, default=list)  # {action, params, label, ok, why, status, error, undo}
+    ignored: Mapped[int] = mapped_column(Integer, default=0)  # asked for, but not something Ask may do
+    status: Mapped[str] = mapped_column(String(12), default="proposed")  # proposed | done | undone | dismissed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Design(Base):
     """A picture made in the designer (a thumbnail, a title card). The layout is kept so it can be opened and
     changed; each save renders a new library image, and the design points at the newest one."""
@@ -568,5 +584,5 @@ class ServerState(Base):
 ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
-    AlertSetting, Alert, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed,
+    AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed,
 )
