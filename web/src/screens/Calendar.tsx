@@ -189,7 +189,7 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
           e.preventDefault()
           const [id, rev] = f.key.split(':').map(Number)
           let warn: string | undefined
-          if (await run(async () => { const r = await api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(askPrivacy ? { privacy: f.privacy } : {}) }); warn = r.warnings?.[0] }, 'Scheduled')) { if (warn) toast(warn, 'bad'); await refresh(); onClose() }
+          if (await run(async () => { const r = await api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(askPrivacy ? { privacy: f.privacy } : {}) }); warn = r.warnings?.[0]; return true }, 'Scheduled')) { if (warn) toast(warn, 'bad'); await refresh(); onClose() }
         }}>
           <Field label="What"><select className="select" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} required>
             <option value="" disabled>Choose…</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
