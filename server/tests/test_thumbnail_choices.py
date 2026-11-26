@@ -257,13 +257,13 @@ def test_setting_default_cannot_race_image_deletion(live, monkeypatch):
     from urpostcore.api import library
     art = image(live)
     entered, release = Event(), Event()
-    original = library.in_use
+    original = library.locks
     def paused(scope, media_id):
         result = original(scope, media_id)
         entered.set()
         assert release.wait(10)
         return result
-    monkeypatch.setattr(library, 'in_use', paused)
+    monkeypatch.setattr(library, 'locks', paused)
     with ThreadPoolExecutor(max_workers=2) as pool:
         delete = pool.submit(live.delete, f'/api/library/{art}')
         assert entered.wait(10)

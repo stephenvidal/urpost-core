@@ -95,7 +95,7 @@ def test_a_picture_another_design_draws_cannot_be_deleted(owner):
     bg = owner.post("/api/library", files={"file": ("speaker.jpg", JPEG, "image/jpeg")}, data={"kind": "image"}).json()
     new_design(owner, doc=layout(bg={"media_id": bg["id"], "color": "#000"}))
     r = owner.delete(f"/api/library/{bg['id']}")
-    assert r.status_code == 409 and "design" in r.json()["detail"]
+    assert r.status_code == 409 and "design" in r.json()["detail"]["message"]
 
 
 def test_who_can_make_and_delete_designs(owner, app):

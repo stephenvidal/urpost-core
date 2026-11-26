@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import addons, offload, uploads
 from ..deps import Auth, current, get_db, require
-from ..models import BrandKit, Broadcast, CalendarEntry, ContentItem, Design, DesignTemplate, Job, MediaItem, Organization, Revision, Upload
+from ..models import BrandKit, Broadcast, CalendarEntry, ContentItem, Delivery, Design, DesignTemplate, Job, MediaItem, Organization, Revision, Upload
 from ..scope import Scope
 from ..storage import media_path
 
@@ -310,9 +310,13 @@ def locks(scope: Scope, media_id: int) -> list[dict]:
     for r in scope.all(Revision, (Revision.media_id == media_id) | (Revision.thumbnail_id == media_id)
                        | (Revision.replay_thumbnail_id == media_id)):
         cids.add(r.content_id)
+    thumb_cids = {r.content_id for r in scope.all(Revision, (Revision.thumbnail_id == media_id) | (Revision.replay_thumbnail_id == media_id))}
     for cid in sorted(cids):
         c = scope.get(ContentItem, cid)
         if c is None or c.archived_at:
+            continue
+        if cid in thumb_cids and not _sent(scope, cid):  # a picture a not-yet-sent post shows would leave it without one
+            out.append({"text": f"“{c.title or f'Post {cid}'}” uses it as its thumbnail", "go": {"tab": "content", "open": {"content": cid}}})
             continue
         entries = scope.all(CalendarEntry, CalendarEntry.content_id == cid, CalendarEntry.status != "cancelled")
         queued = [e for e in entries if e.status in PENDING_ENTRY]
@@ -340,6 +344,12 @@ def locks(scope: Scope, media_id: int) -> list[dict]:
         if media_id in media_refs(t.doc or {}):
             out.append({"text": f"The template “{t.name}” uses this picture", "go": {"tab": "library", "open": None}})
     return out
+
+
+def _sent(scope: Scope, content_id: int) -> bool:
+    ids = [e.id for e in scope.all(CalendarEntry, CalendarEntry.content_id == content_id)]
+    return bool(ids and (scope.one(Delivery, Delivery.entry_id.in_(ids))
+                         or scope.one(Broadcast, Broadcast.entry_id.in_(ids), Broadcast.status == "completed")))
 
 
 def _history(scope: Scope, media_id: int) -> bool:
