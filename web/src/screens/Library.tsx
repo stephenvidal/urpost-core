@@ -375,11 +375,14 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
           )}
         </div>
       ) : open ? (
-        <Pill tone="gold">{job.status === 'leased' ? `Transcribing ${Math.round(job.progress * 100)}%` : 'Waiting to be transcribed'}</Pill>
+        <div className="stack-s">
+          <Pill tone="gold">{job.status === 'leased' ? `Transcribing ${Math.round(job.progress * 100)}%${job.attempts > 1 ? ` (try ${job.attempts})` : ''}` : job.attempts > 0 ? `Trying again (try ${job.attempts + 1})` : 'Waiting to be transcribed'}</Pill>
+          {job.status === 'queued' && job.attempts > 0 && job.error && <p className="muted">The last try stopped: {job.error}</p>}
+        </div>
       ) : (
         <div className="stack-s">
-          {job?.status === 'failed' && <p className="muted">The last try failed{job.error ? `: ${job.error}` : ''}.</p>}
-          <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.createJob('transcribe', { media_id: media.id }); onChanged() }, 'Queued')}>Transcribe</button>
+          {job?.status === 'failed' && <p className="muted"><Pill tone="bad">Failed</Pill>{' '}{job.error || 'No reason was given.'}</p>}
+          <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.createJob('transcribe', { media_id: media.id }); onChanged() }, 'Queued')}>{job?.status === 'failed' ? 'Try again' : 'Transcribe'}</button>
         </div>
       )}
     </Section>
