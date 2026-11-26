@@ -80,8 +80,8 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
               const doc = withKit(t.make(s.w, s.h), kit)
               return (
                 <button key={t.key + s.key} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(doc, name.trim())}>
-                  <Preview doc={doc} />
-                  <span className="row-title">{t.label}</span>
+                  <Preview doc={t.key === 'blank' || t.photo === false ? doc : { ...doc, bg: { ...doc.bg, media_id: SAMPLE_ID } }} images={sampleImages()} />
+                  <span className="stack-s"><span className="row-title">{t.label}</span><span className="faint" style={{ fontSize: ".78rem" }}>{t.blurb}</span></span>
                 </button>
               )
             })}
@@ -96,6 +96,20 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
       </div>
     </div>
   )
+}
+
+/** A stand-in photo so the built-in templates show how a picture sits in them. It is only ever drawn in the gallery. */
+const SAMPLE_ID = -1
+let sample: Images | null = null
+function sampleImages(): Images {
+  if (sample) return sample
+  const c = document.createElement('canvas'); c.width = c.height = 800
+  const x = c.getContext('2d')!
+  const g = x.createLinearGradient(0, 0, 800, 800); g.addColorStop(0, '#b98a58'); g.addColorStop(0.5, '#6d8ca8'); g.addColorStop(1, '#2d4b3c')
+  x.fillStyle = g; x.fillRect(0, 0, 800, 800)
+  x.fillStyle = '#2a1f1a'; x.beginPath(); x.ellipse(560, 340, 115, 140, 0, 0, Math.PI * 2); x.fill(); x.fillRect(400, 470, 300, 330)
+  const img = new Image(); img.src = c.toDataURL()
+  return (sample = new Map([[SAMPLE_ID, img]]))
 }
 
 /** A small drawing of a design (template previews). */
@@ -115,6 +129,7 @@ function Preview({ doc, images }: { doc: Doc; images?: Images }) {
     }
     draw()
     void loadFonts(doc).then(draw)
+    for (const im of images?.values() ?? []) if (!im.complete) im.addEventListener('load', draw, { once: true })
     return () => { live = false }
   }, [doc, images])
   return <canvas ref={ref} className="tpl-canvas" style={{ aspectRatio: `${doc.w} / ${doc.h}` }} />

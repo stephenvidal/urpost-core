@@ -96,63 +96,7 @@ export function withKit(d: Doc, kit: Kit | null): Doc {
   return out
 }
 
-/** Starting points. Everything is placed relative to the size, so each one works on any shape. */
-export const TEMPLATES: { key: string; label: string; make: (w: number, h: number) => Doc }[] = [
-  { key: 'blank', label: 'Blank', make: (w, h) => ({ w, h, bg: { color: '#15264d' }, layers: [] }) },
-  { key: 'core', label: 'Core Build', make: (w, h) => {
-    const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.15 }, layers: [] }
-    d.layers = [
-      shapeLayer(d, 'fade', { w: w * 0.78, h, fill: '#0d1630', dir: 'left', opacity: 0.98 }),
-      textLayer(d, { x: w * 0.07, y: h * 0.22, w: w * 0.58, font: 'bricolage', size: Math.min(w, h) * 0.14, weight: 800, text: 'Your title here', align: 'left', color: '#f6ecd6', line: 1.04 }),
-      shapeLayer(d, 'rect', { x: w * 0.07, y: h * 0.68, w: w * 0.08, h: Math.max(4, h * 0.008), fill: '#e2b45c' }),
-    ]
-    return d
-  } },
-  {
-    key: 'title', label: 'Title card', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#15264d', dim: 0.35 }, layers: [] }
-      const u = Math.min(w, h), tall = h > w
-      d.layers = [
-        textLayer(d, { y: h * (tall ? 0.36 : 0.26), size: Math.round(u * 0.045), weight: 700, color: '#e2b45c', spacing: 0.25, upper: true, text: 'Sunday service', line: 1.2 }),
-        textLayer(d, { y: h * (tall ? 0.41 : 0.36), size: Math.round(u * 0.12), weight: 800, font: 'bricolage', text: 'Walking in the Spirit', shadow: true, line: 1.02 }),
-        shapeLayer(d, 'rect', { x: w / 2 - u * 0.06, y: h * (tall ? 0.6 : 0.72), w: u * 0.12, h: Math.max(4, u * 0.008), radius: u * 0.004, fill: '#e2b45c' }),
-        textLayer(d, { y: h * (tall ? 0.63 : 0.76), size: Math.round(u * 0.04), weight: 400, font: 'instrument', color: '#dfe5f5', text: 'Bishop Curtis', line: 1.2 }),
-      ]
-      return d
-    },
-  },
-  {
-    key: 'speaker', label: 'Speaker', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#2b3550', fx: 0.75 }, layers: [] }
-      const u = Math.min(w, h), tall = h > w
-      d.layers = tall ? [
-        shapeLayer(d, 'fade', { x: 0, y: h * 0.4, w, h: h * 0.6, dir: 'down', fill: '#0d1630', opacity: 0.95 }),
-        textLayer(d, { x: w * 0.08, y: h * 0.62, w: w * 0.84, align: 'left', size: Math.round(u * 0.045), color: '#e2b45c', upper: true, spacing: 0.2, text: 'This Sunday', line: 1.2 }),
-        textLayer(d, { x: w * 0.08, y: h * 0.67, w: w * 0.84, align: 'left', size: Math.round(u * 0.11), weight: 900, text: 'Walking in the Spirit', line: 1.02 }),
-      ] : [
-        shapeLayer(d, 'fade', { w: w * 0.68, dir: 'left', fill: '#0d1630', opacity: 0.95 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.3, w: w * 0.5, align: 'left', size: Math.round(u * 0.045), color: '#e2b45c', upper: true, spacing: 0.2, text: 'This Sunday', line: 1.2 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.39, w: w * 0.5, align: 'left', size: Math.round(u * 0.105), weight: 900, text: 'Walking in the Spirit', line: 1.02 }),
-        textLayer(d, { x: w * 0.06, y: h * 0.74, w: w * 0.5, align: 'left', size: Math.round(u * 0.038), weight: 400, font: 'instrument', color: '#c9d1e6', text: 'Bishop Curtis', line: 1.2 }),
-      ]
-      return d
-    },
-  },
-  {
-    key: 'bold', label: 'Bold', make: (w, h) => {
-      const d: Doc = { w, h, bg: { color: '#0d1630', dim: 0.45 }, layers: [] }
-      const u = Math.min(w, h)
-      const label = textLayer(d, { y: h * 0.22, size: Math.round(u * 0.045), font: 'oswald', weight: 600, upper: true, spacing: 0.12, text: 'Live 11 AM', line: 1.25 })
-      const lw = u * 0.36, lh = label.size * 1.7
-      d.layers = [
-        shapeLayer(d, 'rect', { x: (w - lw) / 2, y: label.y - (lh - label.size * 1.25) / 2, w: lw, h: lh, fill: '#e0281c', radius: u * 0.01 }),
-        label,
-        textLayer(d, { y: h * 0.36, size: Math.round(u * 0.17), font: 'anton', weight: 400, upper: true, text: 'Faith that moves', shadow: true, line: 1.0 }),
-      ]
-      return d
-    },
-  },
-]
+export { TEMPLATES } from './templates'
 
 // ---- Drawing --------------------------------------------------------------------------------------------
 export type Images = Map<number, HTMLImageElement>
