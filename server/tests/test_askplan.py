@@ -160,3 +160,23 @@ def test_permissions_and_ownership(app, owner):
     assert owner.post(f"/api/ask/plans/{plan['id']}/do").status_code == 403  # only the asker runs it
     assert v.post(f"/api/ask/plans/{plan['id']}/undo").status_code == 404
     assert p.post(f"/api/ask/plans/{plan['id']}/do").json()["status"] == "done"
+
+
+def test_openai_requests_say_json_and_use_current_token_field(app, owner):
+    seen = []
+
+    def handler(req: httpx.Request):
+        body = json.loads(req.content)
+        seen.append(body)
+        text = " ".join(m["content"] for m in body["messages"]).lower()
+        if body.get("response_format", {}).get("type") == "json_object" and "json" not in text:
+            return httpx.Response(400, json={"error": {"message": "'messages' must contain the word 'json' in some form, to use 'response_format' of type 'json_object'."}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": true}'}}], "usage": {"prompt_tokens": 5, "completion_tokens": 5}})
+
+    app.state.ai_transport = httpx.MockTransport(handler)
+    t = owner.post("/api/ask/ai/test", json={"provider": "openai", "api_key": KEY, "model": "gpt-5"}).json()
+    assert t["ok"], t
+    assert "max_completion_tokens" in seen[-1] and "max_tokens" not in seen[-1] and "temperature" not in seen[-1]
+    from urpostcore import askai
+    askai.chat({"provider": "openai", "api_key": KEY, "model": "gpt-4o"}, "No keyword here.", "Nothing either.", app.state.ai_transport)
+    assert "json" in " ".join(m["content"] for m in seen[-1]["messages"]).lower()

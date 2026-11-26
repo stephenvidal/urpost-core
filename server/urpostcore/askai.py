@@ -134,11 +134,18 @@ def chat(cfg: dict, system: str, user: str, transport: httpx.BaseTransport | Non
                 text = "".join(b.get("text", "") for b in j.get("content", []) if b.get("type") == "text")
                 u = j.get("usage") or {}
                 return text, int(u.get("input_tokens", 0)), int(u.get("output_tokens", 0))
+            # OpenAI refuses response_format json_object unless the words say "json".
+            if "json" not in f"{system} {user}".lower():
+                user = f"{user}\n\nReply as JSON."
             body = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                     "response_format": {"type": "json_object"}}
-            if max_tokens != 1500:
-                body["max_completion_tokens"] = max_tokens
+            # Newer OpenAI models (gpt-5, o-series) take max_completion_tokens, and their hidden reasoning counts against it.
+            reasoning = bool(re.match(r"(gpt-5|o\d)", model))
+            body["max_completion_tokens"] = max_tokens + (4000 if reasoning else 0)
             r = c.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {cfg['api_key']}"}, json=body)
+            if r.status_code == 400 and "max_completion_tokens" in r.text:  # older or compatible servers
+                body["max_tokens"] = body.pop("max_completion_tokens")
+                r = c.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {cfg['api_key']}"}, json=body)
             if r.status_code >= 400:
                 raise AIError(_explain(r, cfg["api_key"]))
             j = r.json()
