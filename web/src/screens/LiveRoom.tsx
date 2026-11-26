@@ -3,6 +3,7 @@ import { api, can, type LiveDest, type LiveRoomData } from '../api'
 import { useStore } from '../store'
 import { ChannelTag, Empty, Icon, Pill, Section, Skeleton, useDo, type Tone } from '../ui'
 import { PlanBSheet } from './PlanB'
+import { LiveCommentsCard } from './LiveComments'
 import './LiveRoom.css'
 
 /** The control room's one read. Polls every few seconds while a service is on air, slowly otherwise. */
@@ -94,6 +95,8 @@ export function LiveRoomScreen() {
             onRejoin={() => act(() => api.rejoinDestination(room.entry_id, d.channel_id), `${d.channel} rejoining`)} />)}
         </div>
       </Section>
+
+      <LiveCommentsCard onAir={!room.ended} />
 
       <Section title="What happened" count={room.log.length || undefined}>
         {room.log.length === 0 ? <p className="muted">Nothing yet. Drops, recoveries and what people do show here in plain words.</p> : (

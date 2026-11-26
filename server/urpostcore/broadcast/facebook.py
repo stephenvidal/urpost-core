@@ -97,6 +97,14 @@ def instagram_account(page_id: str, page_token: str) -> dict[str, Any] | None:
     return data.get("instagram_business_account")
 
 
+def live_comments(video_id: str, ptok: str) -> list[dict[str, Any]]:
+    """Recent comments on a live video, oldest first."""
+    r = _get(f"{video_id}/comments", {"filter": "stream", "live_filter": "no_filter", "order": "chronological", "limit": 100,
+                                      "fields": "id,message,from{name},created_time", "access_token": ptok})
+    return [{"id": c["id"], "author": (c.get("from") or {}).get("name", ""), "text": c.get("message", ""), "at": c.get("created_time")}
+            for c in r.get("data", []) if c.get("message")]
+
+
 class FacebookProvider(Provider):
     key, label = "facebook", "Facebook Page"
     primes_early = False  # created minutes before go-live; see module notes

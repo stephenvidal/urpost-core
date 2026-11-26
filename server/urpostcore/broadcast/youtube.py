@@ -66,6 +66,29 @@ def call(method: str, path: str, token: str, *, params: dict | None = None, body
     return r.json() if r.content else {}  # DELETE answers 204 with no body
 
 
+def chat_id(token: str, broadcast_id: str) -> str | None:
+    """The live chat of a broadcast (1 quota unit)."""
+    r = call("GET", "liveBroadcasts", token, params={"part": "snippet", "id": broadcast_id})
+    return ((r.get("items") or [{}])[0].get("snippet") or {}).get("liveChatId")
+
+
+def chat_messages(token: str, live_chat_id: str, page_token: str | None) -> dict[str, Any]:
+    """One page of chat (5 quota units). Returns messages, the token for the next page and how long YouTube asks to wait."""
+    params = {"liveChatId": live_chat_id, "part": "snippet,authorDetails", "maxResults": 200}
+    if page_token:
+        params["pageToken"] = page_token
+    r = call("GET", "liveChat/messages", token, params=params)
+    msgs = []
+    for it in r.get("items", []):
+        sn = it.get("snippet") or {}
+        if sn.get("type") != "textMessageEvent" or sn.get("hasDisplayContent") is False:
+            continue
+        msgs.append({"id": it.get("id"), "author": (it.get("authorDetails") or {}).get("displayName", ""),
+                     "text": (sn.get("textMessageDetails") or {}).get("messageText") or sn.get("displayMessage") or "",
+                     "at": sn.get("publishedAt")})
+    return {"messages": msgs, "next": r.get("nextPageToken"), "wait_s": (r.get("pollingIntervalMillis") or 0) / 1000}
+
+
 def my_channel(token: str) -> dict[str, Any]:
     ch = call("GET", "channels", token, params={"part": "snippet,statistics", "mine": "true"})
     items = ch.get("items") or []

@@ -5,9 +5,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from sqlalchemy import update
 
+from .. import alerts, comments
 from ..deps import Auth, current, require
-from ..models import AuditEvent, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, User, as_utc, now as utcnow
+from ..models import AuditEvent, LiveComment, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, User, as_utc, now as utcnow
 
 router = APIRouter(prefix="/api/live", tags=["live"])
 SHOW_ENDED_FOR = timedelta(hours=3)  # a finished service stays in the control room this long
@@ -138,3 +141,88 @@ def stop_one(entry_id: int, channel_id: int, request: Request, auth: Auth = Depe
 def rejoin_one(entry_id: int, channel_id: int, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     """Put a stopped destination back on air at the service clock."""
     return _push(request, auth, entry_id, channel_id, "rejoin")
+
+
+# ---- Live comments and prayer requests ----------------------------------------------------------------------
+def _comment_row(c: LiveComment, channel: str) -> dict:
+    return {"id": c.id, "channel_id": c.channel_id, "channel": channel, "platform": c.platform, "author": c.author, "text": c.text,
+            "at": c.posted_at.isoformat() if c.posted_at else c.created_at.isoformat(), "prayer": c.prayer,
+            "prayer_sent": bool(c.prayer_sent_at)}
+
+
+@router.get("/comments")
+def read_comments(after: int = 0, auth: Auth = Depends(current)):
+    """Comments for the service in the control room (newest first). Reading them is off until a person turns it on."""
+    b = pick(auth)
+    st = comments.get_settings(auth.scope.db, auth.scope.org_id)
+    out = {"on": st["on"], "prayer_chat_set": bool(st["prayer_chat_id"]), "units_used": comments.units_used(auth.scope.db, auth.scope.org_id),
+           "units_cap": comments.DAILY_UNITS, "comments": []}
+    if b is None:
+        return out
+    names = {ch.id: ch.name for ch in auth.scope.all(Channel)}
+    rows = auth.scope.all(LiveComment, LiveComment.broadcast_id == b.id, LiveComment.id > after, order_by=LiveComment.id.desc())
+    out["comments"] = [_comment_row(c, names.get(c.channel_id, "")) for c in rows[:150]]
+    return out
+
+
+class CommentSettingsIn(BaseModel):
+    on: bool | None = None
+    prayer_chat_id: str | None = None
+
+
+@router.put("/comments/settings")
+def comment_settings(body: CommentSettingsIn, auth: Auth = Depends(require("schedule.edit"))):
+    if body.prayer_chat_id is not None and not auth_can(auth, "alerts.manage"):
+        raise HTTPException(403, "Your role can't do that")
+    st = comments.save_settings(auth.scope.db, auth.scope.org_id, on=body.on, prayer_chat_id=body.prayer_chat_id)
+    auth.scope.audit("live.comments", "", on=st["on"], prayer_chat_set=bool(st["prayer_chat_id"]))
+    return {"on": st["on"], "prayer_chat_set": bool(st["prayer_chat_id"])}
+
+
+def auth_can(auth: Auth, permission: str) -> bool:
+    from .. import security
+
+    return security.can(auth.role, permission)
+
+
+class PrayerIn(BaseModel):
+    on: bool
+
+
+def _comment(auth: Auth, comment_id: int) -> LiveComment:
+    c = auth.scope.get(LiveComment, comment_id)
+    if c is None:
+        raise HTTPException(404, "Not found")
+    return c
+
+
+@router.put("/comments/{comment_id}/prayer")
+def mark_prayer(comment_id: int, body: PrayerIn, auth: Auth = Depends(require("schedule.edit"))):
+    """A person marks (or unmarks) a comment as a prayer request. The words only suggest; this decides."""
+    c = _comment(auth, comment_id)
+    c.prayer = body.on
+    return {"ok": True, "prayer": c.prayer}
+
+
+@router.post("/comments/{comment_id}/send-prayer")
+def send_prayer(comment_id: int, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    """Send one prayer request to the prayer team on Telegram, first name only. Claimed first (a conditional update),
+    so two taps can't send it twice; a failed send releases the claim so a person can try again."""
+    c = _comment(auth, comment_id)
+    st = comments.get_settings(auth.scope.db, auth.scope.org_id)
+    cfg, sec = alerts.get_config(auth.scope.db, request.app.state.box, auth.org_id)
+    if not st["prayer_chat_id"] or not sec.get("telegram_token"):
+        raise HTTPException(409, "Set the prayer team's Telegram chat first (and the Telegram bot in Alerts)")
+    claimed = auth.scope.db.execute(update(LiveComment).where(LiveComment.id == c.id, LiveComment.prayer_sent_at.is_(None))
+                                    .values(prayer_sent_at=utcnow())).rowcount == 1
+    auth.scope.db.commit()
+    if not claimed:
+        raise HTTPException(409, "Already sent to the prayer team")
+    text = f"Prayer request from {comments.first_name(c.author)}:\n{c.text}"
+    result = alerts.send_telegram(sec["telegram_token"], st["prayer_chat_id"], text)
+    if result != "sent":
+        auth.scope.db.execute(update(LiveComment).where(LiveComment.id == c.id).values(prayer_sent_at=None))
+        auth.scope.db.commit()
+        raise HTTPException(502, f"Telegram didn't take it: {result.removeprefix('failed: ')}")
+    auth.scope.audit("live.prayer_sent", str(c.broadcast_id), comment_id=c.id)  # who sent it; never the words
+    return {"ok": True}
