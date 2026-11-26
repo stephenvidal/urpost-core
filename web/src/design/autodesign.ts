@@ -52,15 +52,29 @@ export function fitWords(d: Doc): Doc {
   return { ...d, layers }
 }
 
+/** Puts a service's words and picture into any layout with slots: a template or a design used before.
+ *  A slot the service has nothing for is hidden, never left showing old or sample words. */
+export function refill(d: Doc, words: ServiceWords, photo: number | null, keepPicture = false): Doc {
+  const values = { title: words.title.trim(), subtitle: (words.series || words.subtitle || '').trim(), speaker: (words.speaker ?? '').trim(), date: (words.date ?? '').trim(), photo }
+  let out = fillSlots(d, values)
+  out = { ...out, layers: out.layers.map((l) => (l.type === 'text' && l.slot && l.slot !== 'title' && !values[l.slot as 'subtitle' | 'speaker' | 'date'] ? { ...l, hidden: true } : l.type === 'text' && l.slot ? { ...l, hidden: false } : l)) }
+  if (photo === null && !keepPicture) out = { ...out, bg: { ...out.bg, media_id: null } }
+  return fitWords(out)
+}
+
 /** One finished candidate: the template filled with the service's words and picture, in the church's kit. */
 export function candidate(t: Template, w: number, h: number, words: ServiceWords, kit: Kit | null, photo: number | null): Doc {
-  const values = { title: words.title.trim(), subtitle: (words.series || words.subtitle || '').trim(), speaker: (words.speaker ?? '').trim(), date: (words.date ?? '').trim(), photo }
-  let d = withKit(fillSlots(t.make(w, h), values), kit)
-  // A slot the service has nothing for is hidden, never left showing the template's sample words.
-  d = { ...d, layers: d.layers.map((l) => (l.type === 'text' && l.slot && l.slot !== 'title' && !values[l.slot as 'subtitle' | 'speaker' | 'date'] ? { ...l, hidden: true } : l)) }
-  if (photo === null) d = { ...d, bg: { ...d.bg, media_id: null } }
-  return fitWords(d)
+  return refill(withKit(t.make(w, h), kit), words, photo)
 }
+
+/** A design used before, ready for this week: same look, this week's words, and this week's picture when one is chosen. */
+export function reuse(d: Doc, words: ServiceWords, photo: number | null): Doc {
+  const sized = { ...d, layers: d.layers.map((l) => l) }
+  return refill(sized, words, photo, true)
+}
+
+/** True when a saved layout has words that fill in from a service, so it can be reused week to week. */
+export const hasSlots = (d: Doc) => d.layers.some((l) => l.type === 'text' && l.slot === 'title')
 
 /** Three candidates, starting at `page` (0, 1, 2…) along the lineup; fonts are loaded first so fitting measures true widths. */
 export async function threeLooks(words: ServiceWords, kit: Kit | null, photo: number | null, page = 0, w = 1280, h = 720): Promise<{ key: string; label: string; doc: Doc }[]> {

@@ -5,7 +5,7 @@ import { dateShort, Icon, Notice, Skeleton, timeOf, useLoad } from '../ui'
 import { CoverPicker, type CoverItem } from './CoverPicker'
 
 // The builder is supplied by the sibling phase. A missing module leaves the rest usable.
-type BuilderProps = { title: string; seriesName?: string; speaker?: string; date?: string; mediaId: number | null; onClose: () => void; onAttach: (imageId: number) => Promise<void> }
+type BuilderProps = { title: string; seriesName?: string; seriesId?: number | null; seriesLook?: number | null; speaker?: string; date?: string; mediaId: number | null; onClose: () => void; onAttach: (imageId: number) => Promise<void> }
 const builders = import.meta.glob<{ default: ComponentType<BuilderProps> }>('./ThumbnailBuilder.tsx')
 const loader = builders['./ThumbnailBuilder.tsx']
 const Builder = loader ? lazy(loader) : null
@@ -25,7 +25,7 @@ function BuilderWithSeries({ seriesId, contentId, ...props }: BuilderProps & { s
   const s = series.data?.find(x => x.id === seriesId)
   const next = calendar.data.filter(e => e.content_id === contentId && e.status !== 'cancelled').sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)).at(-1)
   const tz = me?.org.timezone ?? 'UTC'
-  return <Builder {...props} seriesName={s?.name} speaker={props.speaker ?? s?.default_speaker ?? undefined} date={props.date ?? (next ? `${dateShort(next.scheduled_at, tz)} · ${timeOf(next.scheduled_at, tz)}` : undefined)} />
+  return <Builder {...props} seriesId={s?.id ?? null} seriesLook={s?.look_design_id ?? null} seriesName={s?.name} speaker={props.speaker ?? s?.default_speaker ?? undefined} date={props.date ?? (next ? `${dateShort(next.scheduled_at, tz)} · ${timeOf(next.scheduled_at, tz)}` : undefined)} />
 }
 
 export function CoverPanel({ c }: { c: Content }) {

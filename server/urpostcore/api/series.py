@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from .. import series as svc
 from ..streambox import CADENCES
 from ..deps import Auth, current, require
-from ..models import CalendarEntry, Channel, ContentItem, Series, Slot, as_utc, now
+from ..models import CalendarEntry, Channel, ContentItem, Design, Series, Slot, as_utc, now
 
 router = APIRouter(prefix="/api/series", tags=["series"])
 
@@ -41,6 +41,7 @@ class SeriesPatch(BaseModel):
     default_speaker: str | None = Field(default=None, max_length=200)
     default_description: str | None = Field(default=None, max_length=4000)
     recording_cadence: str | None = None
+    look_design_id: int | None = None
 
 
 KINDS = ("service", "study", "special")
@@ -108,6 +109,8 @@ def _row(auth: Auth, s: Series, with_slots: bool = True) -> dict:
         "privacy": s.privacy, "active": s.active, "kind": s.kind, "one_date": s.one_date,
         "default_title": s.default_title, "default_speaker": s.default_speaker, "default_description": s.default_description,
         "recording_cadence": s.recording_cadence or "off",
+        # A look whose design was deleted is simply gone; nothing else changes.
+        "look_design_id": s.look_design_id if s.look_design_id and auth.scope.get(Design, s.look_design_id) else None,
         "tagged": [c.id for c in tagged],
         "slots": [_slot_row(auth, x) for x in slots],
     }
@@ -170,6 +173,14 @@ def change(series_id: int, body: SeriesPatch, request: Request, auth: Auth = Dep
     if body.recording_cadence is not None:
         _check_cadence(body.recording_cadence)
         s.recording_cadence = body.recording_cadence
+    if "look_design_id" in body.model_fields_set:
+        if body.look_design_id is not None:
+            d = auth.scope.get(Design, body.look_design_id)
+            if not d:
+                raise HTTPException(422, "No such design")
+            if (d.width, d.height) != (1280, 720):
+                raise HTTPException(422, "A schedule's look must be a YouTube-size design (1280 × 720)")
+        s.look_design_id = body.look_design_id
     for field in ("default_title", "default_speaker", "default_description"):
         if field in body.model_fields_set:
             setattr(s, field, (getattr(body, field) or None))

@@ -134,11 +134,13 @@ function SeriesForm({ series, onDone }: { series: Series | null; onDone: () => v
   const live = new Set((providers.data ?? []).filter((p) => p.live).map((p) => p.key))
   const channels = all.filter((c) => !c.removed && live.has(c.provider))
   const { busy, run } = useDo()
-  const [f, setF] = useState({ kind: (series?.kind ?? 'service') as ScheduleKind, oneDate: series?.one_date ?? '', repeat: !series?.one_date, title: series?.default_title ?? '', speaker: series?.default_speaker ?? '', desc: series?.default_description ?? '', name: series?.name ?? '', weekday: series?.weekday ?? 5, time: series?.time ?? '11:00', privacy: (series?.privacy ?? 'public') as string, dest: series?.destinations ?? ([] as number[]), cadence: (series?.recording_cadence ?? 'off') as Cadence })
+  const [f, setF] = useState({ kind: (series?.kind ?? 'service') as ScheduleKind, oneDate: series?.one_date ?? '', repeat: !series?.one_date, title: series?.default_title ?? '', speaker: series?.default_speaker ?? '', desc: series?.default_description ?? '', name: series?.name ?? '', weekday: series?.weekday ?? 5, time: series?.time ?? '11:00', privacy: (series?.privacy ?? 'public') as string, dest: series?.destinations ?? ([] as number[]), cadence: (series?.recording_cadence ?? 'off') as Cadence, look: series?.look_design_id ?? null as number | null })
+  const designs = useLoad(() => api.designs())
+  const wide = (designs.data ?? []).filter((d) => d.width === 1280 && d.height === 720)
   return (
     <form className="stack" onSubmit={async (e) => {
       e.preventDefault()
-      const body = { name: f.name, weekday: f.weekday, time: f.time, privacy: f.privacy, destinations: f.dest, kind: f.kind, default_title: f.title, default_speaker: f.speaker, default_description: f.desc, recording_cadence: f.cadence, ...(series ? {} : { one_date: f.repeat ? null : f.oneDate }) }
+      const body = { name: f.name, weekday: f.weekday, time: f.time, privacy: f.privacy, destinations: f.dest, kind: f.kind, default_title: f.title, default_speaker: f.speaker, default_description: f.desc, recording_cadence: f.cadence, look_design_id: f.look, ...(series ? {} : { one_date: f.repeat ? null : f.oneDate }) }
       if (await run(() => (series ? api.changeSeries(series.id, body) : api.createSeries(body)), series ? 'Saved' : 'Schedule added')) { await refresh(); onDone() }
     }}>
       <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Saturday service" maxLength={200} required /></Field>
@@ -160,6 +162,13 @@ function SeriesForm({ series, onDone }: { series: Series | null; onDone: () => v
       <Field label="Recorded by the streambox">
         <select className="select" value={f.cadence} onChange={(e) => setF({ ...f, cadence: e.target.value as Cadence })}>{CADENCE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       </Field>
+      <Field label="Thumbnail look (optional)">
+        <select className="select" value={f.look ?? ''} onChange={(e) => setF({ ...f, look: e.target.value ? Number(e.target.value) : null })}>
+          <option value="">None: pick each week</option>
+          {wide.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </Field>
+      <p className="faint">Each week's Build thumbnail starts from this design with that week's title, speaker, date and picture.</p>
       <Field label="Default title (optional)"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={200} /></Field>
       <Field label="Speaker (optional)"><input className="input" value={f.speaker} onChange={(e) => setF({ ...f, speaker: e.target.value })} maxLength={200} /></Field>
       <Field label="Description (optional, {date} becomes each date)"><textarea className="input" rows={3} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} maxLength={4000} /></Field>

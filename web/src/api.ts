@@ -65,12 +65,13 @@ export type Series = {
   default_speaker: string | null
   default_description: string | null
   recording_cadence: Cadence
+  look_design_id?: number | null
   tagged: number[]
   slots: Slot[]
 }
 export type SeriesBody = {
   name: string; weekday: number; time: string; destinations: number[]; privacy: string
-  kind?: ScheduleKind; one_date?: string | null; default_title?: string | null; default_speaker?: string | null; default_description?: string | null; recording_cadence?: Cadence
+  kind?: ScheduleKind; one_date?: string | null; default_title?: string | null; default_speaker?: string | null; default_description?: string | null; recording_cadence?: Cadence; look_design_id?: number | null
 }
 export type SbSlot = { id: number; series_id: number; series: string; status: string; scheduled_at: string }
 export type SbFeed = {
