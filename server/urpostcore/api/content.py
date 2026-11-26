@@ -81,6 +81,9 @@ def detail(auth: Auth, c: ContentItem) -> dict:
         "id": c.id, "kind": c.kind, "title": c.title, "media_id": c.media_id, "series_id": c.series_id,
         "created_at": c.created_at.isoformat(), "archived_at": as_utc(c.archived_at).isoformat() if c.archived_at else None, "latest_rev": rows[-1]["rev"] if rows else 0,
         "latest_approved_rev": max(approved) if approved else None, "revisions": rows,
+        # what the schedule's post plan suggests for this draft (a suggestion only; a person schedules it)
+        "plan": {"purpose": c.plan_purpose, "at": as_utc(c.suggest_at).isoformat() if c.suggest_at else None,
+                 "channels": c.suggest_channels or []} if c.plan_purpose else None,
     }
 
 

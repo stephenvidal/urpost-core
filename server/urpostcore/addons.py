@@ -192,6 +192,10 @@ def complete(scope: Scope, job: Job, result: dict) -> None:
     emit(scope, "job.succeeded", job_id=job.id, job_kind=job.kind, **job.subject)
     if job.kind in FOLLOW_UPS:
         queue_if_taken(scope, FOLLOW_UPS[job.kind], dict(job.subject), {"after_job": job.id, **(result or {})})
+    if (job.payload or {}).get("plan_broadcast_id"):  # work a schedule's post plan asked for: see postplan.py
+        from . import postplan
+
+        postplan.after_job(scope, job, result or {})
 
 
 def fail(scope: Scope, job: Job, error: str, retry: bool = True) -> None:

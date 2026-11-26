@@ -175,11 +175,14 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
 
 /** What the AI drafts add-on kept beside a draft: the moment a clip comes from, or the other title ideas. */
 function AIDetails({ c }: { c: Content }) {
+  const { me, channels } = useStore()
   const ai = aiOf(c.revisions[0])
   if (!ai) return null
   const first = c.revisions[0]
+  const plan = c.plan?.at ? c.plan : null
   return (
     <div className="ai-box stack-s">
+      {plan && <Notice>The post plan suggests {dateShort(plan.at!, me.org.timezone)}, {timeOf(plan.at!, me.org.timezone)}{plan.channels.length ? ` on ${plan.channels.map((id) => channels.find((x) => x.id === id)?.name ?? `channel ${id}`).join(' and ')}` : ''}. It is only a suggestion; nothing goes out until an Admin approves it and it is scheduled.</Notice>}
       <span className="eyebrow"><Icon name="spark" size={14} /> {first.author_name ?? 'AI drafts'} wrote the first draft</span>
       {ai.part === 'clip' && (
         <>

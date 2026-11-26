@@ -122,6 +122,11 @@ class ContentItem(Base):
     series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # A recording from the streambox airs no sooner than this (its recording cadence): the series skips it for earlier slots.
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Post plans (M4): a draft made by a schedule's plan carries the day, time and channels the plan suggests.
+    # Only a suggestion; a person approves and schedules it.
+    suggest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    suggest_channels: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    plan_purpose: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class Revision(Base):
@@ -206,6 +211,8 @@ class Series(Base):
     recording_cadence: Mapped[str] = mapped_column(String(10), default="off")
     # Studio (M3): the saved design this schedule's thumbnails start from (its words are refilled each week).
     look_design_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Posts (M4): what to draft after a service airs, see postplan.py. None = nothing is drafted by itself.
+    post_plan: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class Slot(Base):

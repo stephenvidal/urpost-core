@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .. import postplan
 from .. import series as svc
 from ..streambox import CADENCES
 from ..deps import Auth, current, require
@@ -111,6 +112,7 @@ def _row(auth: Auth, s: Series, with_slots: bool = True) -> dict:
         "recording_cadence": s.recording_cadence or "off",
         # A look whose design was deleted is simply gone; nothing else changes.
         "look_design_id": s.look_design_id if s.look_design_id and auth.scope.get(Design, s.look_design_id) else None,
+        "post_plan": s.post_plan,
         "tagged": [c.id for c in tagged],
         "slots": [_slot_row(auth, x) for x in slots],
     }
@@ -198,6 +200,31 @@ def change(series_id: int, body: SeriesPatch, request: Request, auth: Auth = Dep
         svc.reschedule(auth.scope, s, datetime.now(timezone.utc))
     auth.scope.audit("series.change", str(s.id))
     _work(request, auth)
+    return _row(auth, s)
+
+
+class PlanLine(BaseModel):
+    purpose: str
+    weekday: int
+    time: str
+    channels: list[int] = Field(default_factory=list)
+
+
+class PlanIn(BaseModel):
+    enabled: bool = True
+    lines: list[PlanLine] = Field(default_factory=list)
+
+
+@router.put("/{series_id}/post-plan")
+def set_post_plan(series_id: int, body: PlanIn, auth: Auth = Depends(require("schedule.edit"))):
+    """What to draft after each service of this schedule airs. No lines clears the plan. Drafts only: nothing here
+    approves or sends anything, and the day, time and channels of each line are suggestions on the drafts."""
+    s = _own(auth, series_id)
+    try:
+        s.post_plan = postplan.clean(auth.scope, body.model_dump())
+    except postplan.PlanError as err:
+        raise HTTPException(422, str(err)) from err
+    auth.scope.audit("series.post_plan", str(s.id), lines=len((s.post_plan or {}).get("lines", [])))
     return _row(auth, s)
 
 

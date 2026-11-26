@@ -966,6 +966,13 @@ class Broadcaster:
         self._emit(db, bc, "broadcast.status", {"status": "completed", "reason": reason})
         self._record_deliveries(db, bc)
         addons.emit(Scope(db, bc.org_id), "broadcast.ended", broadcast_id=bc.id, reason=reason)
+        try:
+            from .. import postplan
+
+            with db.begin_nested():
+                postplan.on_broadcast_ended(Scope(db, bc.org_id), bc)  # the schedule's post plan, if it has one
+        except Exception:  # noqa: BLE001 - drafting trouble never turns an honest receipt into an error
+            log.exception("post plan did not start for broadcast %s", bid)
         db.commit()
         log.info("broadcast %s completed (%s)", bid, reason)
 
