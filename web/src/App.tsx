@@ -14,6 +14,7 @@ import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { StreamboxScreen } from './screens/Streambox'
 import { PicturesScreen } from './screens/Pictures'
+import { AskSheet } from './screens/Ask'
 import { StoreCtx, type Store, type Tab } from './store'
 import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
 import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
@@ -82,6 +83,12 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
   const [channels, setChannels] = useState<Channel[]>([])
   const [ready, setReady] = useState(false)
   const [pick, setPick] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  useEffect(() => {  // Ctrl K (Cmd K on a Mac) opens Ask anywhere
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setAsking(true) } }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [])
   const toast = useToast()
 
   const refresh = useCallback(async () => {
@@ -134,6 +141,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
         <header className="topbar">
           <Logo />
           <span className="org"><strong className="clip">{me.org.name}</strong><span>{me.role}</span></span>
+          <button className="icon-btn" aria-label="Ask urPost" title="Ask urPost (Ctrl K)" onClick={() => setAsking(true)}><Icon name="search" /></button>
           <button className="icon-btn" aria-label="Alerts" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" /></button>
           <button className="icon-btn" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
         </header>
@@ -156,6 +164,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'streambox' && <StreamboxScreen />}
           {active === 'pictures' && <PicturesScreen />}
         </div></main>
+        {asking && <AskSheet onClose={() => setAsking(false)} />}
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">
           <div className="rail-brand">
