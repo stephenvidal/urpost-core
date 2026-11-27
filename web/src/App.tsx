@@ -8,7 +8,8 @@ import { CutoverScreen } from './screens/Cutover'
 import { BackupsScreen } from './screens/Backups'
 import { BrandScreen } from './screens/BrandVoice'
 import { ServicesScreen } from './screens/Calendar'
-import { AccountScreen, AppearanceScreen, BinScreen, SettingsScreen } from './screens/Settings'
+import { AccountScreen, BinScreen, SettingsScreen } from './screens/Settings'
+import { AppearanceScreen } from './screens/Appearance'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
 import { StudioScreen } from './screens/Studio'
@@ -23,8 +24,8 @@ import { ChurchScreen } from './screens/Church'
 import { setStandIns } from './design/standins'
 import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
 import { StoreCtx, needsPerson, type Store, type Tab } from './store'
-import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
-import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
+import { applyLook, clearLegacy, DEFAULT_ORG, DEFAULT_PREFS, legacyChoice, loadLook, resolveMode, type Look, type OrgLook, type Prefs } from './theme'
+import { Avatar, Icon, type IconName, Logo, OrgMark, Toasts, useToast } from './ui'
 
 /** The five spaces. Pages that belong to a space (the calendar, Channels, Team…) light their space in the bar. */
 const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
@@ -41,25 +42,45 @@ const TITLES: Partial<Record<Tab, string>> = {
 }
 const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings', cutover: 'channels.manage', backups: 'library.settings', church: 'library.settings' }
 
-function useTheme() {
-  const [choice, setChoice] = useState<Choice>(loadChoice)
+/** The look: the church's colour and fonts (from /api/auth/me, so everyone gets them on their next load) plus this person's
+ *  own mode, text size and motion. `preview` shows an unsaved church look on the Appearance page only. */
+function useTheme(me: Me | null | undefined) {
+  const [look, setLook] = useState<Look>(loadLook)
+  const [preview, setPreview] = useState<OrgLook | null>(null)
+  const tz = me?.org.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  const served = me?.org.appearance, servedPrefs = me?.prefs
+  useEffect(() => { if (served && servedPrefs) setLook({ org: { ...DEFAULT_ORG, ...served }, prefs: { ...DEFAULT_PREFS, ...servedPrefs } }) }, [served, servedPrefs])
+  // An earlier per-device mode (before the style guide) is carried over once, then forgotten.
   useEffect(() => {
-    applyTheme(choice)
-    if (choice.mode !== 'auto') return
+    if (!servedPrefs) return
+    const old = legacyChoice()
+    if (!old) return
+    clearLegacy()
+    if (old.mode !== 'auto' && servedPrefs.mode === 'auto') void api.savePrefs({ mode: old.mode }).then((p) => setLook((l) => ({ ...l, prefs: p }))).catch(() => undefined)
+  }, [servedPrefs])
+  const shown: Look = { org: preview ?? look.org, prefs: look.prefs }
+  useEffect(() => {
+    applyLook(shown, tz)
+    if (shown.prefs.mode !== 'auto') return
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const on = () => applyTheme(choice)
+    const on = () => applyLook(shown, tz)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
-  }, [choice])
-  const dark = resolveMode(choice.mode) === 'dark'
-  return { choice, set: setChoice, dark, toggle: () => setChoice({ ...choice, mode: dark ? 'light' : 'dark' }) }
+  }, [shown.org, shown.prefs, tz])  // eslint-disable-line react-hooks/exhaustive-deps
+  const dark = resolveMode(look.prefs.mode) === 'dark'
+  /** A person's own look: shown at once, then saved to their account (nobody else's changes). */
+  const setPrefs = (patch: Partial<Prefs>) => {
+    setLook((l) => ({ ...l, prefs: { ...l.prefs, ...patch } }))
+    if (me) void api.savePrefs(patch).catch(() => undefined)
+  }
+  return { look, shown, dark, setPrefs, preview, setPreview, toggle: () => setPrefs({ mode: dark ? 'light' : 'dark' }) }
 }
 export type ThemeCtl = ReturnType<typeof useTheme>
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined)
   const [needsSetup, setNeedsSetup] = useState(false)
-  const theme = useTheme()
+  const theme = useTheme(me)
 
   const load = useCallback(async () => {
     if (new URLSearchParams(window.location.search).get('invite')) { setMe(null); return }  // an invite link opens the join page
@@ -216,7 +237,7 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
     <StoreCtx.Provider value={store}>
       <div className="app">
         <header className="topbar">
-          <Logo />
+          <OrgMark logoId={(me.org.appearance ?? DEFAULT_ORG).logo_media_id} name={me.org.name} />
           <span className="org"><strong className="clip">{me.org.name}</strong><span>{roleLabel(me.role)}</span></span>
           <button className="icon-btn" aria-label="Ask urPost" title="Ask urPost (Ctrl K)" onClick={() => setAsking(true)}><Icon name="search" /></button>
           <button className="icon-btn" aria-label="Alerts" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" /></button>
@@ -256,8 +277,8 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">
           <div className="rail-brand">
-            <Logo />
-            <span className="org"><strong className="clip">{me.org.name}</strong><span>urPost</span></span>
+            <OrgMark logoId={(me.org.appearance ?? DEFAULT_ORG).logo_media_id} name={me.org.name} />
+            <span className="org"><strong className="clip">{me.org.name}</strong><span>{(me.org.appearance ?? DEFAULT_ORG).app_name || 'urPost'}</span></span>
           </div>
           {SPACES.map((t) => (
             <button key={t.id} aria-current={lit === t.id ? 'page' : undefined} onClick={() => store.go(t.id)}>

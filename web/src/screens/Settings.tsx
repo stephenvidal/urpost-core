@@ -2,10 +2,8 @@ import { BUILD } from '../build'
 import { useState } from 'react'
 import { api, can, roleLabel, ROLE_INFO, type BinItem } from '../api'
 import { PasswordInput } from './Auth'
-import type { ThemeCtl } from '../App'
 import { useStore, type Tab } from '../store'
-import { THEMES, themeVars, type Mode } from '../theme'
-import { Avatar, DeleteAll, Empty, Field, Glyph, Icon, PageHead, Pill, Skeleton, dateShort, useDo, useLoad, useToast, type IconName } from '../ui'
+import { Avatar, DeleteAll, Empty, Field, Glyph, Icon, PageHead, Skeleton, dateShort, useDo, useLoad, useToast, type IconName } from '../ui'
 
 type Item = { tab: Tab; icon: IconName; title: string; blurb: string; perm?: string }
 const GROUPS: { title: string; items: Item[] }[] = [
@@ -68,7 +66,6 @@ export function SettingsScreen() {
   )
 }
 
-const MODES: { id: Mode; label: string }[] = [{ id: 'auto', label: 'Match device' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
 
 /** The signed-in person's own account: their name, their password, and signing out. */
 export function AccountScreen({ onSignOut }: { onSignOut: () => void }) {
@@ -111,36 +108,6 @@ export function AccountScreen({ onSignOut }: { onSignOut: () => void }) {
         <p className="muted">{ROLE_INFO[me.role]?.does ?? ''} An owner or admin can change your role under Settings › Team.</p>
       </section>
       <div><button className="btn" onClick={onSignOut}><Icon name="out" size={18} />Sign out</button></div>
-    </>
-  )
-}
-
-export function AppearanceScreen({ theme }: { theme: ThemeCtl }) {
-  const { choice, set } = theme
-  return (
-    <>
-      <PageHead eyebrow="Settings" title="Appearance" />
-      <p className="lede">Pick the look you like. It is saved on this device only, so everyone on the team can choose their own. Thumbnails and posts keep the church's colors.</p>
-      <div><div className="seg" role="group" aria-label="Light or dark">
-        {MODES.map((m) => <button key={m.id} aria-pressed={choice.mode === m.id} onClick={() => set({ ...choice, mode: m.id })}>{m.label}</button>)}
-      </div></div>
-      <div className="theme-grid">
-        {THEMES.map((t) => {
-          const dark = theme.dark
-          const v = themeVars(t, dark ? 'dark' : 'light')
-          const on = choice.id === t.id
-          return (
-            <button key={t.id} className="theme-card" aria-pressed={on} onClick={() => set({ ...choice, id: t.id })}>
-              <span className="theme-swatch" style={{ background: v['--bg'], borderColor: v['--line'] }} aria-hidden="true">
-                <span style={{ background: v['--chrome'], borderColor: v['--chrome-line'] }} />
-                <span><i style={{ background: v['--brand'] }} /><i style={{ background: v['--gold'] }} /><i style={{ background: v['--surface'], borderColor: v['--line'] }} /></span>
-              </span>
-              <span className="row-main"><span className="row-title">{t.name}{t.id === 'hub' && ' (main)'}</span><span className="faint">{t.note}</span></span>
-              {on && <Pill tone="ok">In use</Pill>}
-            </button>
-          )
-        })}
-      </div>
     </>
   )
 }

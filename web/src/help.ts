@@ -139,8 +139,10 @@ export const HELP: Record<string, Topic> = {
   },
   appearance: {
     title: 'Appearance',
-    what: 'How urPost looks on this device.',
-    how: ['Pick a theme and Light, Dark or Match device.', 'It is saved in this browser only; it does not change anyone else\'s view.'],
+    what: 'How urPost looks: your own light or dark and text size, and the church\'s colour, fonts, name and logo.',
+    how: ['Pick Light, Dark or Match device, and a text size from 90 to 140 percent. These are saved to your account and nobody else sees them.', 'Owners and admins choose the brand colour (follow the church year, a season or their own), the title and text fonts, the app name and the logo.', 'The whole app shows the church look while you choose. Nothing changes for anyone else until you press Save for everyone.'],
+    admin: 'The church look reaches everyone on their next load. Colours for live, done and a warning never change, so red always means on air.',
+    limited: 'You change your own look. An owner or admin sets the church\'s colour and fonts.',
   },
   bin: {
     title: 'Recently removed',

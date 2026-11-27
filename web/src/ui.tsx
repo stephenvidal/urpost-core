@@ -85,6 +85,13 @@ export function Logo({ size = 36 }: { size?: number }) {
   )
 }
 
+/** The church's own logo (a library picture) when white label has one, else the urPost mark. */
+export function OrgMark({ logoId, size = 36, name = '' }: { logoId: number | null; size?: number; name?: string }) {
+  const [bad, setBad] = useState(false)
+  if (!logoId || bad) return <Logo size={size} />
+  return <img className="logo org-logo" src={`/api/library/${logoId}/file`} width={size} height={size} alt={name ? `${name} logo` : ''} onError={() => setBad(true)} />
+}
+
 /** The mark without its tile, in the text colour: for faint watermarks. */
 export function LogoGlyph({ size = 120, className = '' }: { size?: number; className?: string }) {
   return (
