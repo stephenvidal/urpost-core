@@ -302,6 +302,23 @@ def delete_for_good(content_id: int, request: Request, auth: Auth = Depends(requ
     return {"ok": True, "files_removed": removed, "files_kept": kept}
 
 
+@router.post("/delete-archived")
+def delete_all_archived(request: Request, auth: Auth = Depends(require("content.delete"))):
+    """Delete for good every archived item that can be: one that never went out and isn't being sent. The rest stays
+    archived (its receipts are history) and is counted. Each item is its own savepoint, so one refusal changes nothing."""
+    deleted, kept, files = 0, 0, 0
+    for c in auth.scope.all(ContentItem, ContentItem.archived_at.is_not(None)):
+        try:
+            with auth.scope.db.begin_nested():
+                r = delete_for_good(c.id, request, auth)
+        except HTTPException:
+            kept += 1
+            continue
+        deleted += 1
+        files += r["files_removed"]
+    return {"ok": True, "deleted": deleted, "kept": kept, "files_removed": files}
+
+
 def _open(auth: Auth, content_id: int) -> ContentItem:
     c = auth.scope.get(ContentItem, content_id)
     if not c:

@@ -385,6 +385,7 @@ export const api = {
   series: () => call<Series[]>('GET', '/api/series'),
   createSeries: (b: SeriesBody) => call<Series>('POST', '/api/series', b),
   changeSeries: (id: number, b: Partial<SeriesBody> & { active?: boolean }) => call<Series>('PATCH', `/api/series/${id}`, b),
+  deleteAllArchived: () => call<{ ok: boolean; deleted: number; kept: number; files_removed: number }>('POST', '/api/content/delete-archived'),
   bin: () => call<BinItem[]>('GET', '/api/bin'),
   restoreFromBin: (kind: BinItem['kind'], id: number) => call('POST', `/api/bin/${kind}/${id}/restore`),
   planServices: () => call<PlanService[]>('GET', '/api/postplan/services'),

@@ -120,3 +120,25 @@ def test_a_feed_whose_recording_is_gone_is_not_waiting_for_a_date(app, owner):
     failed = next(f for f in owner.get("/api/streambox").json()["feeds"] if f["status"] == "failed")
     assert owner.delete(f"/api/streambox/feeds/{failed['id']}").json()["ok"]
     assert owner.delete(f"/api/streambox/feeds/{f['id']}").status_code == 409  # a filed one stays
+
+
+def test_delete_all_archived_erases_what_can_go_and_keeps_what_went_out(app, owner):
+    ch = owner.post("/api/channels", json={"provider": "test", "name": "T", "token": "x"}).json()["id"]
+    a, b, sent, live = post(owner, "A"), post(owner, "B"), post(owner, "Sent"), post(owner, "Live")
+    owner.post(f"/api/content/{sent['id']}/revisions/1/approve")
+    e = owner.post("/api/calendar", json={"content_id": sent["id"], "rev": 1, "scheduled_at": WHEN, "destinations": [ch]}).json()
+    with app.state.session_factory() as db:
+        from urpostcore.models import CalendarEntry
+        db.add(Delivery(org_id=1, entry_id=e["id"], channel_id=ch, revision_id=db.scalars(select(Revision).where(Revision.content_id == sent["id"])).first().id, status="sent"))
+        db.get(CalendarEntry, e["id"]).status = "published"
+        db.commit()
+    for c in (a, b, sent):
+        owner.post(f"/api/content/{c['id']}/archive")
+    # Not archived: untouched.
+    r = owner.post("/api/content/delete-archived")
+    assert r.json()["deleted"] == 2 and r.json()["kept"] == 1
+    assert owner.get(f"/api/content/{a['id']}").status_code == 404
+    assert owner.get(f"/api/content/{sent['id']}").status_code == 200
+    assert owner.get(f"/api/content/{live['id']}").status_code == 200
+    add_person(owner, "p@example.org", "producer")
+    assert signed_in(app, "p@example.org").post("/api/content/delete-archived").status_code == 403

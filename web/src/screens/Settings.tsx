@@ -5,7 +5,7 @@ import { PasswordInput } from './Auth'
 import type { ThemeCtl } from '../App'
 import { useStore, type Tab } from '../store'
 import { THEMES, themeVars, type Mode } from '../theme'
-import { Avatar, Empty, Field, Glyph, Icon, PageHead, Pill, Skeleton, dateShort, useDo, useLoad, type IconName } from '../ui'
+import { Avatar, DeleteAll, Empty, Field, Glyph, Icon, PageHead, Pill, Skeleton, dateShort, useDo, useLoad, useToast, type IconName } from '../ui'
 
 type Item = { tab: Tab; icon: IconName; title: string; blurb: string; perm?: string }
 const GROUPS: { title: string; items: Item[] }[] = [
@@ -148,6 +148,7 @@ const daysLeft = (iso: string) => Math.max(0, Math.ceil((+new Date(iso) - Date.n
 
 export function BinScreen() {
   const { me, refresh } = useStore()
+  const toast = useToast()
   const list = useLoad(() => api.bin())
   const { busy, run } = useDo()
   const edit = can(me, 'schedule.edit')
@@ -160,6 +161,10 @@ export function BinScreen() {
     <>
       <PageHead eyebrow="Settings" title="Recently removed" />
       <p className="lede">Removed items wait here for 30 days, then they are kept archived under Posts. Owners and admins can delete a post for good, as long as it never went out: anything with a receipt or an airing keeps its history, so what went out stays true.</p>
+      {can(me, 'content.delete') && !!list.data?.some((b) => b.kind === 'content') && (
+        <DeleteAll count={list.data.filter((b) => b.kind === 'content').length} what={<>Every removed post here is erased with its revisions, approvals and the files only it used. Schedules stay in the list. Anything that was sent or aired is kept archived, because its receipts are history.</>}
+          onDelete={async () => { const r = await api.deleteAllArchived(); await refresh(); await list.reload(); toast(`${r.deleted} deleted${r.kept ? `, ${r.kept} kept because they went out` : ''}`) }} />
+      )}
       {!list.data ? <Skeleton rows={2} /> : list.data.length === 0 ? (
         <Empty icon="bin" title="Nothing was removed lately">Schedules and posts you remove show up here, with a Restore button.</Empty>
       ) : (
