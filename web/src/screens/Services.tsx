@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, can, type Cadence, type PlanLine, type PostPlan, type ScheduleKind, type Series, type Slot } from '../api'
 import { useStore } from '../store'
+import { clockLabel } from '../design/standins'
 import { ChannelTag, Empty, Field, Icon, Notice, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
 
 export const CADENCE_OPTIONS: [Cadence, string][] = [['off', 'No, not recorded'], ['week1', 'Yes, air it a week later'], ['week2', 'Yes, air it two weeks later'], ['week3', 'Yes, air it three weeks later'], ['hold', 'Yes, hold it and ask me']]
@@ -57,6 +58,7 @@ export function SchedulesPanel() {
   const { me } = useStore()
   const list = useLoad(() => api.series())
   const [form, setForm] = useState<Series | 'new' | null>(null)
+  const ch = me.org.church
   const edit = can(me, 'schedule.edit')
   const reload = () => void list.reload()
   return (
@@ -64,7 +66,7 @@ export function SchedulesPanel() {
       <p className="muted">A schedule puts its coming dates on the calendar with the details already filled in. Open a date to change what is different that week. Nothing goes live unless an Admin approved it.</p>
       {!list.data ? <Skeleton rows={2} /> : (
         <>
-          {list.data.length === 0 && <Empty icon="calendar" title="No schedule yet">Add one, for example a service every Saturday at 11:00 AM, and its coming dates appear on the calendar.</Empty>}
+          {list.data.length === 0 && <Empty icon="calendar" title="No schedule yet">Add one for your usual service ({DAYS[ch.service_day]} at {clockLabel(ch.service_time)} is what Church details says now) and its coming dates appear on the calendar.</Empty>}
           {list.data.map((s) => <SeriesBlock key={s.id} s={s} edit={edit} onEdit={() => setForm(s)} onChanged={reload} />)}
           {edit && <div><button className="btn primary" onClick={() => setForm('new')}><Icon name="plus" size={18} />New schedule</button></div>}
         </>
@@ -190,7 +192,7 @@ function SeriesForm({ series, onDone }: { series: Series | null; onDone: () => v
   const live = new Set((providers.data ?? []).filter((p) => p.live).map((p) => p.key))
   const channels = all.filter((c) => !c.removed && live.has(c.provider))
   const { busy, run } = useDo()
-  const [f, setF] = useState({ kind: (series?.kind ?? 'service') as ScheduleKind, oneDate: series?.one_date ?? '', repeat: !series?.one_date, title: series?.default_title ?? '', speaker: series?.default_speaker ?? '', desc: series?.default_description ?? '', name: series?.name ?? '', weekday: series?.weekday ?? 5, time: series?.time ?? '11:00', privacy: (series?.privacy ?? 'public') as string, dest: series?.destinations ?? ([] as number[]), cadence: (series?.recording_cadence ?? 'off') as Cadence, look: series?.look_design_id ?? null as number | null })
+  const [f, setF] = useState({ kind: (series?.kind ?? 'service') as ScheduleKind, oneDate: series?.one_date ?? '', repeat: !series?.one_date, title: series?.default_title ?? '', speaker: series?.default_speaker ?? '', desc: series?.default_description ?? '', name: series?.name ?? '', weekday: series?.weekday ?? me.org.church.service_day, time: series?.time ?? me.org.church.service_time, privacy: (series?.privacy ?? me.org.church.default_privacy) as string, dest: series?.destinations ?? ([] as number[]), cadence: (series?.recording_cadence ?? 'off') as Cadence, look: series?.look_design_id ?? null as number | null })
   const designs = useLoad(() => api.designs())
   const wide = (designs.data ?? []).filter((d) => d.width === 1280 && d.height === 720)
   return (
@@ -199,8 +201,8 @@ function SeriesForm({ series, onDone }: { series: Series | null; onDone: () => v
       const body = { name: f.name, weekday: f.weekday, time: f.time, privacy: f.privacy, destinations: f.dest, kind: f.kind, default_title: f.title, default_speaker: f.speaker, default_description: f.desc, recording_cadence: f.cadence, look_design_id: f.look, ...(series ? {} : { one_date: f.repeat ? null : f.oneDate }) }
       if (await run(() => (series ? api.changeSeries(series.id, body) : api.createSeries(body)), series ? 'Saved' : 'Schedule added')) { await refresh(); onDone() }
     }}>
-      <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Saturday service" maxLength={200} required /></Field>
-      <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as ScheduleKind })}><option value="service">Service</option><option value="study">Study</option><option value="special">Special (a one-off event)</option></select></Field>
+      <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={f.kind === 'study' ? me.org.church.study_name : me.org.church.service_name} maxLength={200} required /></Field>
+      <Field label="Type"><select className="select" value={f.kind} onChange={(e) => { const kind = e.target.value as ScheduleKind; const c = me.org.church; setF(series || kind === 'special' ? { ...f, kind } : { ...f, kind, weekday: kind === 'study' ? c.study_day : c.service_day, time: kind === 'study' ? c.study_time : c.service_time }) }}><option value="service">Service</option><option value="study">Study</option><option value="special">Special (a one-off event)</option></select></Field>
       {!series && <Field label="Repeats"><select className="select" value={f.repeat ? 'weekly' : 'once'} onChange={(e) => setF({ ...f, repeat: e.target.value === 'weekly' })}><option value="weekly">Every week</option><option value="once">One date only</option></select></Field>}
       {f.repeat && !series?.one_date
         ? <Field label="Day"><select className="select" value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></Field>

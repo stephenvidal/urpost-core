@@ -10,6 +10,7 @@ import { Avatar, DeleteAll, Empty, Field, Glyph, Icon, PageHead, Pill, Skeleton,
 type Item = { tab: Tab; icon: IconName; title: string; blurb: string; perm?: string }
 const GROUPS: { title: string; items: Item[] }[] = [
   { title: 'Church', items: [
+    { tab: 'church', icon: 'home', title: 'Church details', blurb: 'Name, time zone, service day and time, and the wording the app uses', perm: 'library.settings' },
     { tab: 'brand', icon: 'brush', title: 'Brand voice', blurb: 'How posts should sound, and the words to avoid' },
     { tab: 'people', icon: 'people', title: 'Team', blurb: 'Who can sign in and what they can do', perm: 'people.manage' },
     { tab: 'channels', icon: 'channels', title: 'Channels', blurb: 'YouTube, Facebook and Instagram logins and the website player', perm: 'channels.manage' },

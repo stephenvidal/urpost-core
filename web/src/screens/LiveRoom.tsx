@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, can, type LiveDest, type LiveRoomData } from '../api'
 import { useStore } from '../store'
-import { ChannelTag, Empty, Icon, Pill, Section, Skeleton, useDo, type Tone } from '../ui'
+import { TitleHelp, ChannelTag, Empty, Icon, Pill, Section, Skeleton, useDo, type Tone } from '../ui'
 import { PlanBSheet } from './PlanB'
 import { LiveCommentsCard } from './LiveComments'
 import './LiveRoom.css'
@@ -63,7 +63,7 @@ export function LiveRoomScreen() {
   if (room === null) {
     return (
       <>
-        <h1 className="h-page">Control room</h1>
+        <h1 className="h-page"><TitleHelp text="Control room" topic="live" /></h1>
         <Empty icon="video" title="Nothing is on air">When a service goes live, health for each platform, a running log and an End early button show here. It opens on its own from Home.</Empty>
       </>
     )

@@ -35,7 +35,7 @@ export function ContentScreen() {
 
   return (
     <>
-      <PageHead eyebrow={me.org.name} title="Posts">
+      <PageHead eyebrow={me.org.name} title="Posts" help={`posts.${view}`}>
         {can(me, 'jobs.create') && <button className="btn" onClick={() => setMaking(true)}><Icon name="spark" size={18} />Make posts from a service</button>}
         {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New post</button>}
       </PageHead>

@@ -43,7 +43,7 @@ export function ServicesScreen() {
 
   return (
     <>
-      <PageHead eyebrow={me.org.name} title="Services">
+      <PageHead eyebrow={me.org.name} title="Services" help={`services.${view}`}>
         {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule a service</button>}
       </PageHead>
       <div><div className="seg" role="group" aria-label="View">

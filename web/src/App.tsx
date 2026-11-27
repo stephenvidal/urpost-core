@@ -19,6 +19,8 @@ import { StreamboxScreen } from './screens/Streambox'
 import { PicturesScreen } from './screens/Pictures'
 import { AskAiScreen } from './screens/AskAi'
 import { AskSheet } from './screens/Ask'
+import { ChurchScreen } from './screens/Church'
+import { setStandIns } from './design/standins'
 import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
 import { StoreCtx, type Store, type Tab } from './store'
 import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
@@ -30,14 +32,14 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin', 'church'] },
 ]
 const TITLES: Partial<Record<Tab, string>> = {
   today: 'Home', services: 'Services', calendar: 'Services', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
-  account: 'Your account', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
+  account: 'Your account', church: 'Church details', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
   askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed',
 }
-const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings', cutover: 'channels.manage', backups: 'library.settings' }
+const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings', cutover: 'channels.manage', backups: 'library.settings', church: 'library.settings' }
 
 function useTheme() {
   const [choice, setChoice] = useState<Choice>(loadChoice)
@@ -76,7 +78,7 @@ export function App() {
     <Toasts>
       {me === null
         ? <Auth onDone={load} needsSetup={needsSetup} />
-        : <Shell me={me} theme={theme} onSignOut={async () => { await api.logout(); setMe(null) }} />}
+        : <Shell me={me} reloadMe={load} theme={theme} onSignOut={async () => { await api.logout(); setMe(null) }} />}
       <span className="build-badge" aria-label="App version">{BUILD}</span>
     </Toasts>
   )
@@ -108,7 +110,8 @@ function LeaveDialog({ kind, onStay, onLeave }: { kind: 'exit' | 'unsaved'; onSt
 
 // The commit this build was made from (set by the image build; "dev" when built by hand). Shown on every page.
 
-function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: () => void }) {
+function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Promise<void>; theme: ThemeCtl; onSignOut: () => void }) {
+  setStandIns(me.org.church)  // template stand-in words follow the church's own service name, speaker and time
   // Back walks the app's own pages (see nav.ts); the first page of a visit is the one used last time.
   const [start] = useState<Route>(() => {
     let tab = 'today'
@@ -203,7 +206,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
   }, [me, content, entries, channels])
 
   const store: Store = {
-    me, content, entries, channels, ready, refresh, open,
+    me, content, entries, channels, ready, refresh, reloadMe, open,
     go,
     clearOpen: () => { shown.current = { tab: shown.current.tab, open: null }; replaceRoute(shown.current); setOpen(null) },
   }
@@ -242,6 +245,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'streambox' && <StreamboxScreen />}
           {active === 'pictures' && <PicturesScreen />}
           {active === 'askai' && <AskAiScreen />}
+          {active === 'church' && <ChurchScreen />}
         </div></main>
         {prompt && <LeaveDialog kind={prompt} onStay={() => setPrompt(null)} onLeave={() => {
           const k = prompt

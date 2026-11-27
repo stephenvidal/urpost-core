@@ -1,3 +1,4 @@
+import { standIns } from './standins'
 import { newId, shapeLayer, textLayer, type Doc, type ImageLayer, type Layer, type ShapeLayer, type Slot, type TextLayer } from './doc'
 
 /** The built-in starting points. Every one is laid out for the four sizes (wide, square, portrait, story), uses only the
@@ -27,18 +28,18 @@ const hero: Template = { key: 'hero', label: 'Sermon hero', blurb: 'Photo, title
   const pad = wide ? w * 0.06 : w * 0.08
   d.layers = wide ? [
     shapeLayer(d, 'fade', { w: w * 0.74, fill: DARK, dir: 'left', opacity: 0.97 }),
-    text(d, 'subtitle', { x: pad, y: h * 0.17, w: w * 0.52, align: 'left', font: 'instrument', weight: 700, size: u * 0.042, color: GOLD, upper: true, spacing: 0.22, text: 'Sunday service', line: 1.2 }),
+    text(d, 'subtitle', { x: pad, y: h * 0.17, w: w * 0.52, align: 'left', font: 'instrument', weight: 700, size: u * 0.042, color: GOLD, upper: true, spacing: 0.22, text: standIns.service, line: 1.2 }),
     text(d, 'title', { x: pad, y: h * 0.25, w: w * 0.54, align: 'left', font: 'bricolage', weight: 800, size: u * 0.118, color: LIGHT, text: 'Walking in the Spirit', line: 1.02 }),
     rule(d, pad, h * 0.69),
-    text(d, 'speaker', { x: pad, y: h * 0.74, w: w * 0.5, align: 'left', font: 'instrument', weight: 600, size: u * 0.052, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
-    text(d, 'date', { x: pad, y: h * 0.82, w: w * 0.5, align: 'left', font: 'instrument', weight: 400, size: u * 0.038, color: GOLD, text: 'Nov 30 · 11 AM', line: 1.2 }),
+    text(d, 'speaker', { x: pad, y: h * 0.74, w: w * 0.5, align: 'left', font: 'instrument', weight: 600, size: u * 0.052, color: MIST, text: standIns.speaker, line: 1.2 }),
+    text(d, 'date', { x: pad, y: h * 0.82, w: w * 0.5, align: 'left', font: 'instrument', weight: 400, size: u * 0.038, color: GOLD, text: standIns.when, line: 1.2 }),
   ] : [
     shapeLayer(d, 'fade', { x: 0, y: h * (tall ? 0.38 : 0.32), w, h: h * (tall ? 0.62 : 0.68), fill: DARK, dir: 'down', opacity: 0.97 }),
-    text(d, 'subtitle', { x: pad, y: h * (tall ? 0.6 : 0.5), w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.22, text: 'Sunday service', line: 1.2 }),
+    text(d, 'subtitle', { x: pad, y: h * (tall ? 0.6 : 0.5), w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.22, text: standIns.service, line: 1.2 }),
     text(d, 'title', { x: pad, y: h * (tall ? 0.65 : 0.56), w: w - pad * 2, align: 'left', font: 'bricolage', weight: 800, size: u * 0.105, color: LIGHT, text: 'Walking in the Spirit', line: 1.02 }),
     rule(d, pad, h * (tall ? 0.855 : 0.81)),
-    text(d, 'speaker', { x: pad, y: h * (tall ? 0.88 : 0.86), w: w * 0.55, align: 'left', font: 'instrument', weight: 600, size: u * 0.045, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
-    text(d, 'date', { x: w * 0.5, y: h * (tall ? 0.88 : 0.86), w: w * 0.42, align: 'right', font: 'instrument', weight: 400, size: u * 0.04, color: GOLD, text: 'Nov 30 · 11 AM', line: 1.2 }),
+    text(d, 'speaker', { x: pad, y: h * (tall ? 0.88 : 0.86), w: w * 0.55, align: 'left', font: 'instrument', weight: 600, size: u * 0.045, color: MIST, text: standIns.speaker, line: 1.2 }),
+    text(d, 'date', { x: w * 0.5, y: h * (tall ? 0.88 : 0.86), w: w * 0.42, align: 'right', font: 'instrument', weight: 400, size: u * 0.04, color: GOLD, text: standIns.when, line: 1.2 }),
   ]
   return d
 } }
@@ -48,11 +49,11 @@ const centered: Template = { key: 'centered', label: 'Centred title', blurb: 'Ti
   const { u, tall } = shape(w, h), d = doc(w, h, NAVY, 0.42)
   d.layers = [
     glow(d, w / 2, h * 0.5, u * 0.4, GOLD, 0.05),
-    text(d, 'subtitle', { y: h * (tall ? 0.34 : 0.24), size: u * 0.042, font: 'instrument', weight: 700, color: GOLD, upper: true, spacing: 0.3, text: 'Sunday service', line: 1.2 }),
+    text(d, 'subtitle', { y: h * (tall ? 0.34 : 0.24), size: u * 0.042, font: 'instrument', weight: 700, color: GOLD, upper: true, spacing: 0.3, text: standIns.service, line: 1.2 }),
     text(d, 'title', { x: w * 0.08, w: w * 0.84, y: h * (tall ? 0.39 : 0.32), size: u * (tall ? 0.115 : 0.125), font: 'bricolage', weight: 800, color: LIGHT, shadow: true, text: 'Walking in the Spirit', line: 1.02 }),
     rule(d, w / 2 - w * 0.045, h * (tall ? 0.63 : 0.7)),
-    text(d, 'speaker', { y: h * (tall ? 0.66 : 0.75), size: u * 0.048, font: 'instrument', weight: 600, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
-    text(d, 'date', { y: h * (tall ? 0.71 : 0.83), size: u * 0.036, font: 'instrument', weight: 400, color: GOLD, upper: true, spacing: 0.18, text: 'Nov 30 · 11 AM', line: 1.2 }),
+    text(d, 'speaker', { y: h * (tall ? 0.66 : 0.75), size: u * 0.048, font: 'instrument', weight: 600, color: MIST, text: standIns.speaker, line: 1.2 }),
+    text(d, 'date', { y: h * (tall ? 0.71 : 0.83), size: u * 0.036, font: 'instrument', weight: 400, color: GOLD, upper: true, spacing: 0.18, text: standIns.when, line: 1.2 }),
   ]
   return d
 } }
@@ -82,7 +83,7 @@ const quote: Template = { key: 'quote', label: 'Quote card', blurb: 'A pull quot
     text(d, undefined, { x: pad, y: h * (wide ? 0.06 : 0.12), w: u * 0.3, align: 'left', font: 'playfair', weight: 900, size: u * (wide ? 0.42 : 0.3), color: GOLD, text: '“', line: 1, name: 'Quote mark', opacity: 0.9 }),
     text(d, 'title', { x: pad, y: h * (wide ? 0.3 : tall ? 0.3 : 0.32), w: w - pad * 2, align: 'left', font: 'playfair', weight: 700, size: u * (wide ? 0.075 : 0.07), color: LIGHT, text: 'God is not finished with you yet.', line: 1.2 }),
     rule(d, pad, h * (wide ? 0.76 : tall ? 0.7 : 0.74)),
-    text(d, 'speaker', { x: pad, y: h * (wide ? 0.8 : tall ? 0.74 : 0.79), w: w * 0.6, align: 'left', font: 'instrument', weight: 700, size: u * 0.042, color: GOLD, upper: true, spacing: 0.18, text: 'Bishop Curtis', line: 1.2 }),
+    text(d, 'speaker', { x: pad, y: h * (wide ? 0.8 : tall ? 0.74 : 0.79), w: w * 0.6, align: 'left', font: 'instrument', weight: 700, size: u * 0.042, color: GOLD, upper: true, spacing: 0.18, text: standIns.speaker, line: 1.2 }),
     text(d, 'subtitle', { x: pad, y: h * (wide ? 0.87 : tall ? 0.78 : 0.86), w: w * 0.7, align: 'left', font: 'instrument', weight: 400, size: u * 0.034, color: MIST, text: 'Walking in the Spirit', line: 1.2 }),
   ]
   return d
@@ -98,8 +99,8 @@ const live: Template = { key: 'live', label: 'Live now', blurb: 'Red LIVE chip, 
     shapeLayer(d, 'ellipse', { x: w * 0.07 + chipH * 0.35, y: cy + chipH * 0.3, w: chipH * 0.4, h: chipH * 0.4, fill: '#ffffff' }),
     text(d, undefined, { x: w * 0.07 + chipH * 0.8, y: cy, w: chipW - chipH, align: 'center', font: 'oswald', weight: 700, size: chipH * 0.55, color: '#ffffff', upper: true, spacing: 0.12, text: 'Live', line: 1.8, name: 'Live label' }),
     text(d, 'title', { x: w * 0.07, y: h * (wide ? 0.4 : tall ? 0.46 : 0.45), w: w * 0.86, align: 'left', font: 'anton', weight: 400, size: u * (wide ? 0.2 : 0.16), color: '#ffffff', upper: true, shadow: true, text: 'Faith that moves', line: 1.0 }),
-    text(d, 'date', { x: w * 0.07, y: h * (wide ? 0.82 : tall ? 0.78 : 0.82), w: w * 0.7, align: 'left', font: 'oswald', weight: 600, size: u * 0.06, color: GOLD, upper: true, spacing: 0.1, text: 'Today · 11 AM', line: 1.2 }),
-    text(d, 'speaker', { x: w * 0.07, y: h * (wide ? 0.9 : tall ? 0.83 : 0.9), w: w * 0.7, align: 'left', font: 'instrument', weight: 600, size: u * 0.04, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
+    text(d, 'date', { x: w * 0.07, y: h * (wide ? 0.82 : tall ? 0.78 : 0.82), w: w * 0.7, align: 'left', font: 'oswald', weight: 600, size: u * 0.06, color: GOLD, upper: true, spacing: 0.1, text: standIns.today, line: 1.2 }),
+    text(d, 'speaker', { x: w * 0.07, y: h * (wide ? 0.9 : tall ? 0.83 : 0.9), w: w * 0.7, align: 'left', font: 'instrument', weight: 600, size: u * 0.04, color: MIST, text: standIns.speaker, line: 1.2 }),
   ]
   return d
 } }
@@ -111,19 +112,19 @@ const split: Template = { key: 'split', label: 'Split panel', blurb: 'Photo on o
     d.layers = [
       shapeLayer(d, 'rect', { x: 0, y: 0, w: w * 0.5, h, fill: NAVY, radius: 0 }),
       shapeLayer(d, 'rect', { x: w * 0.5 - 6, y: 0, w: 12, h, fill: GOLD, radius: 0 }),
-      text(d, 'subtitle', { x: w * 0.06, y: h * 0.2, w: w * 0.38, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.22, text: 'Sunday service', line: 1.2 }),
+      text(d, 'subtitle', { x: w * 0.06, y: h * 0.2, w: w * 0.38, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.22, text: standIns.service, line: 1.2 }),
       text(d, 'title', { x: w * 0.06, y: h * 0.28, w: w * 0.4, align: 'left', font: 'bricolage', weight: 800, size: u * 0.104, color: LIGHT, text: 'Walking in the Spirit', line: 1.04 }),
-      text(d, 'speaker', { x: w * 0.06, y: h * 0.76, w: w * 0.4, align: 'left', font: 'instrument', weight: 600, size: u * 0.05, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
-      text(d, 'date', { x: w * 0.06, y: h * 0.84, w: w * 0.4, align: 'left', font: 'instrument', weight: 400, size: u * 0.036, color: GOLD, text: 'Nov 30 · 11 AM', line: 1.2 }),
+      text(d, 'speaker', { x: w * 0.06, y: h * 0.76, w: w * 0.4, align: 'left', font: 'instrument', weight: 600, size: u * 0.05, color: MIST, text: standIns.speaker, line: 1.2 }),
+      text(d, 'date', { x: w * 0.06, y: h * 0.84, w: w * 0.4, align: 'left', font: 'instrument', weight: 400, size: u * 0.036, color: GOLD, text: standIns.when, line: 1.2 }),
     ]
   } else {
     const ph = h * (tall ? 0.52 : 0.55)
     d.layers = [
       shapeLayer(d, 'rect', { x: 0, y: ph, w, h: h - ph, fill: NAVY, radius: 0 }),
       shapeLayer(d, 'rect', { x: 0, y: ph - 6, w, h: 12, fill: GOLD, radius: 0 }),
-      text(d, 'subtitle', { x: w * 0.08, y: ph + h * 0.04, w: w * 0.84, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.22, text: 'Sunday service', line: 1.2 }),
+      text(d, 'subtitle', { x: w * 0.08, y: ph + h * 0.04, w: w * 0.84, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.22, text: standIns.service, line: 1.2 }),
       text(d, 'title', { x: w * 0.08, y: ph + h * 0.085, w: w * 0.84, align: 'left', font: 'bricolage', weight: 800, size: u * 0.085, color: LIGHT, text: 'Walking in the Spirit', line: 1.04 }),
-      text(d, 'speaker', { x: w * 0.08, y: h * (tall ? 0.9 : 0.9), w: w * 0.5, align: 'left', font: 'instrument', weight: 600, size: u * 0.04, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
+      text(d, 'speaker', { x: w * 0.08, y: h * (tall ? 0.9 : 0.9), w: w * 0.5, align: 'left', font: 'instrument', weight: 600, size: u * 0.04, color: MIST, text: standIns.speaker, line: 1.2 }),
       text(d, 'date', { x: w * 0.5, y: h * (tall ? 0.9 : 0.9), w: w * 0.42, align: 'right', font: 'instrument', weight: 400, size: u * 0.036, color: GOLD, text: 'Nov 30', line: 1.2 }),
     ]
   }
@@ -175,9 +176,9 @@ const lower: Template = { key: 'lower', label: 'Lower third', blurb: 'Full photo
     shapeLayer(d, 'fade', { x: 0, y: h * 0.45, w, h: h * 0.55, fill: DARK, dir: 'down', opacity: 0.75 }),
     shapeLayer(d, 'rect', { x: pad, y: y0, w: w - pad * 2, h: sh, fill: NAVY, radius: u * 0.012, opacity: 0.94 }),
     shapeLayer(d, 'rect', { x: pad, y: y0, w: Math.max(8, u * 0.014), h: sh, fill: GOLD, radius: 0 }),
-    text(d, 'subtitle', { x: pad * 2, y: y0 + sh * 0.1, w: w - pad * 4, align: 'left', font: 'instrument', weight: 700, size: u * 0.032, color: GOLD, upper: true, spacing: 0.2, text: 'Sunday service · Nov 30', line: 1.2 }),
+    text(d, 'subtitle', { x: pad * 2, y: y0 + sh * 0.1, w: w - pad * 4, align: 'left', font: 'instrument', weight: 700, size: u * 0.032, color: GOLD, upper: true, spacing: 0.2, text: `${standIns.service} · ${standIns.whenShort}`, line: 1.2 }),
     text(d, 'title', { x: pad * 2, y: y0 + sh * 0.3, w: w - pad * 4, align: 'left', font: 'bricolage', weight: 800, size: u * (wide ? 0.07 : 0.062), color: LIGHT, text: 'Walking in the Spirit', line: 1.04 }),
-    text(d, 'speaker', { x: pad * 2, y: y0 + sh * 0.72, w: w - pad * 4, align: 'left', font: 'instrument', weight: 600, size: u * 0.037, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
+    text(d, 'speaker', { x: pad * 2, y: y0 + sh * 0.72, w: w - pad * 4, align: 'left', font: 'instrument', weight: 600, size: u * 0.037, color: MIST, text: standIns.speaker, line: 1.2 }),
   ]
   return d
 } }
@@ -211,23 +212,23 @@ const editorial: Template = { key: 'editorial', label: 'Editorial', group: 'arti
   if (wide) {
     d.layers = [
       ...frame(d, w * 0.55, pad, w * 0.45 - pad, h - pad * 2),
-      text(d, 'subtitle', { x: pad, y: pad, w: w * 0.44, align: 'left', font: 'instrument', weight: 700, size: u * 0.034, color: NAVY, upper: true, spacing: 0.24, text: 'Sunday service', line: 1.2 }),
+      text(d, 'subtitle', { x: pad, y: pad, w: w * 0.44, align: 'left', font: 'instrument', weight: 700, size: u * 0.034, color: NAVY, upper: true, spacing: 0.24, text: standIns.service, line: 1.2 }),
       shapeLayer(d, 'rect', { x: pad, y: pad + u * 0.065, w: w * 0.44, h: hair, fill: NAVY, radius: 0 }),
       text(d, 'title', { x: pad, y: h * 0.22, w: w * 0.44, align: 'left', font: 'playfair', weight: 900, size: u * 0.15, color: NAVY, text: 'Walking in the Spirit', line: 1.0 }),
       shapeLayer(d, 'rect', { x: pad, y: h * 0.76, w: w * 0.44, h: hair, fill: NAVY, radius: 0 }),
-      text(d, 'speaker', { x: pad, y: h * 0.79, w: w * 0.3, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: NAVY, upper: true, spacing: 0.16, text: 'Bishop Curtis', line: 1.2 }),
+      text(d, 'speaker', { x: pad, y: h * 0.79, w: w * 0.3, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: NAVY, upper: true, spacing: 0.16, text: standIns.speaker, line: 1.2 }),
       text(d, 'date', { x: pad + w * 0.24, y: h * 0.79, w: w * 0.2, align: 'right', font: 'playfair', weight: 700, size: u * 0.036, color: GOLD, text: 'Nov 30', line: 1.2 }),
     ]
   } else {
     const ph = h * (tall ? 0.56 : 0.38)
     d.layers = [
-      text(d, 'subtitle', { x: pad, y: pad, w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.032, color: NAVY, upper: true, spacing: 0.24, text: 'Sunday service', line: 1.2 }),
+      text(d, 'subtitle', { x: pad, y: pad, w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.032, color: NAVY, upper: true, spacing: 0.24, text: standIns.service, line: 1.2 }),
       text(d, 'date', { x: pad, y: pad, w: w - pad * 2, align: 'right', font: 'playfair', weight: 700, size: u * 0.034, color: GOLD, text: 'Nov 30', line: 1.2 }),
       shapeLayer(d, 'rect', { x: pad, y: pad + u * 0.06, w: w - pad * 2, h: hair, fill: NAVY, radius: 0 }),
       ...frame(d, pad, pad + u * 0.1, w - pad * 2, ph),
       text(d, 'title', { x: pad, y: pad + u * 0.1 + ph + u * 0.05, w: w - pad * 2, align: 'left', font: 'playfair', weight: 900, size: u * (tall ? 0.13 : 0.105), color: NAVY, text: 'Walking in the Spirit', line: 1.0 }),
       shapeLayer(d, 'rect', { x: pad, y: h - pad - u * 0.075, w: w - pad * 2, h: hair, fill: NAVY, radius: 0 }),
-      text(d, 'speaker', { x: pad, y: h - pad - u * 0.05, w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.034, color: NAVY, upper: true, spacing: 0.16, text: 'Bishop Curtis', line: 1.2 }),
+      text(d, 'speaker', { x: pad, y: h - pad - u * 0.05, w: w - pad * 2, align: 'left', font: 'instrument', weight: 700, size: u * 0.034, color: NAVY, upper: true, spacing: 0.16, text: standIns.speaker, line: 1.2 }),
     ]
   }
   return d
@@ -239,10 +240,10 @@ const script: Template = { key: 'script', label: 'Script & serif', group: 'artis
   const mid = h * (wide ? 0.42 : tall ? 0.44 : 0.4)
   d.layers = [
     ...border(d, u * 0.04, Math.max(2, u * 0.003), GOLD, 0.7),
-    text(d, 'subtitle', { x: w * 0.03, w: w * 0.94, y: mid - u * (tall ? 0.24 : 0.2), font: 'vibes', weight: 400, size: u * (tall ? 0.16 : 0.15), color: GOLD, text: 'Sunday Service', line: 1.1 }),
+    text(d, 'subtitle', { x: w * 0.03, w: w * 0.94, y: mid - u * (tall ? 0.24 : 0.2), font: 'vibes', weight: 400, size: u * (tall ? 0.16 : 0.15), color: GOLD, text: standIns.service, line: 1.1 }),
     text(d, 'title', { x: w * 0.08, w: w * 0.84, y: mid - u * 0.01, font: 'playfair', weight: 700, size: u * (wide ? 0.085 : tall ? 0.1 : 0.08), color: LIGHT, upper: true, spacing: 0.08, text: 'Walking in the Spirit', line: 1.12 }),
     shapeLayer(d, 'rect', { x: w / 2 - u * 0.2, y: mid + u * (wide ? 0.25 : tall ? 0.36 : 0.3), w: u * 0.4, h: Math.max(2, u * 0.003), fill: GOLD, radius: 0 }),
-    text(d, 'speaker', { y: mid + u * (wide ? 0.29 : tall ? 0.41 : 0.34), font: 'instrument', weight: 600, size: u * (tall ? 0.042 : 0.036), color: MIST, upper: true, spacing: 0.3, text: 'Bishop Curtis', line: 1.2 }),
+    text(d, 'speaker', { y: mid + u * (wide ? 0.29 : tall ? 0.41 : 0.34), font: 'instrument', weight: 600, size: u * (tall ? 0.042 : 0.036), color: MIST, upper: true, spacing: 0.3, text: standIns.speaker, line: 1.2 }),
     text(d, 'date', { y: mid + u * (wide ? 0.35 : tall ? 0.48 : 0.4), font: 'playfair', weight: 400, size: u * (tall ? 0.042 : 0.036), color: GOLD, text: 'November 30', line: 1.2 }),
   ]
   return d
@@ -261,7 +262,7 @@ const echo: Template = { key: 'echo', label: 'Echo', group: 'artistic', blurb: '
     copy(base - step, 0.7, false),
     copy(base, 1, true),
     shapeLayer(d, 'rect', { x: w * 0.07, y: base + step + u * 0.04, w: u * 0.1, h: Math.max(5, u * 0.008), fill: GOLD, radius: 0 }),
-    text(d, 'speaker', { x: w * 0.07, y: base + step + u * 0.07, w: w * 0.6, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
+    text(d, 'speaker', { x: w * 0.07, y: base + step + u * 0.07, w: w * 0.6, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: standIns.speaker, line: 1.2 }),
     text(d, 'date', { x: w * 0.53, y: base + step + u * 0.07, w: w * 0.4, align: 'right', font: 'oswald', weight: 600, size: u * 0.042, color: GOLD, upper: true, spacing: 0.1, text: 'Nov 30', line: 1.2 }),
   ]
   return d
@@ -280,9 +281,9 @@ const halo: Template = { key: 'halo', label: 'Halo', group: 'artistic', photo: f
     shapeLayer(d, 'ellipse', { x: cx - r - ring * 2, y: cy - r - ring * 2, w: (r + ring * 2) * 2, h: (r + ring * 2) * 2, fill: GOLD, name: 'Ring' }),
     shapeLayer(d, 'ellipse', { x: cx - r - ring, y: cy - r - ring, w: (r + ring) * 2, h: (r + ring) * 2, fill: DARK, name: 'Ring gap' }),
     ...frame(d, cx - r, cy - r, r * 2, r * 2, { circle: true }),
-    text(d, 'subtitle', { x: tx, y: ty, w: tw, align: al, font: 'instrument', weight: 700, size: u * 0.038, color: GOLD, upper: true, spacing: 0.26, text: 'Sunday service', line: 1.2 }),
+    text(d, 'subtitle', { x: tx, y: ty, w: tw, align: al, font: 'instrument', weight: 700, size: u * 0.038, color: GOLD, upper: true, spacing: 0.26, text: standIns.service, line: 1.2 }),
     text(d, 'title', { x: tx, y: ty + u * 0.07, w: tw, align: al, font: 'bricolage', weight: 800, size: u * (wide ? 0.105 : tall ? 0.115 : 0.095), color: LIGHT, text: 'Walking in the Spirit', line: 1.03 }),
-    text(d, 'speaker', { x: tx, y: ty + u * (wide ? 0.36 : tall ? 0.4 : 0.32), w: tw, align: al, font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: 'Bishop Curtis · Nov 30', line: 1.2 }),
+    text(d, 'speaker', { x: tx, y: ty + u * (wide ? 0.36 : tall ? 0.4 : 0.32), w: tw, align: al, font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: `${standIns.speaker} · ${standIns.whenShort}`, line: 1.2 }),
   ]
   return d
 } }
@@ -296,10 +297,10 @@ const poster: Template = { key: 'poster', label: 'Poster', group: 'artistic', bl
     shapeLayer(d, 'fade', { x: 0, y: h * 0.35, w, h: h * 0.65, fill: DARK, dir: 'down', opacity: 0.95 }),
     ...border(d, inset, Math.max(3, u * 0.004), LIGHT, 0.85),
     shapeLayer(d, 'rect', { x: inset * 2, y: inset * 2, w: u * 0.34, h: pillH, fill: GOLD, radius: pillH / 2 }),
-    text(d, 'subtitle', { x: inset * 2, y: inset * 2 + pillH * 0.18, w: u * 0.34, font: 'oswald', weight: 700, size: pillH * 0.45, color: DARK, upper: true, spacing: 0.14, text: 'Sunday service', line: 1.4 }),
-    text(d, 'date', { x: w * 0.5, y: inset * 2 + pillH * 0.12, w: w * 0.5 - inset * 2, align: 'right', font: 'oswald', weight: 700, size: u * 0.05, color: LIGHT, upper: true, spacing: 0.08, text: 'Nov 30 · 11 AM', line: 1.2 }),
+    text(d, 'subtitle', { x: inset * 2, y: inset * 2 + pillH * 0.18, w: u * 0.34, font: 'oswald', weight: 700, size: pillH * 0.45, color: DARK, upper: true, spacing: 0.14, text: standIns.service, line: 1.4 }),
+    text(d, 'date', { x: w * 0.5, y: inset * 2 + pillH * 0.12, w: w * 0.5 - inset * 2, align: 'right', font: 'oswald', weight: 700, size: u * 0.05, color: LIGHT, upper: true, spacing: 0.08, text: standIns.when, line: 1.2 }),
     text(d, 'title', { x: inset * 2, y: h * (wide ? 0.43 : 0.5), w: w - inset * 4, align: 'left', font: 'anton', weight: 400, size: u * (wide ? 0.19 : 0.17), color: '#ffffff', upper: true, text: 'Faith that moves', line: 0.95 }),
-    text(d, 'speaker', { x: inset * 2, y: h - inset * 2 - u * 0.05, w: w - inset * 4, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.2, text: 'Bishop Curtis', line: 1.2 }),
+    text(d, 'speaker', { x: inset * 2, y: h - inset * 2 - u * 0.05, w: w - inset * 4, align: 'left', font: 'instrument', weight: 700, size: u * 0.04, color: GOLD, upper: true, spacing: 0.2, text: standIns.speaker, line: 1.2 }),
   ]
   return d
 } }
@@ -311,9 +312,9 @@ const blocks: Template = { key: 'blocks', label: 'Colour blocks', group: 'artist
     d.layers = [
       shapeLayer(d, 'rect', { x: 0, y: 0, w: w * 0.56, h, fill: NAVY, radius: 0 }),
       shapeLayer(d, 'rect', { x: w * 0.56, y: h * 0.64, w: w * 0.44, h: h * 0.36, fill: GOLD, radius: 0 }),
-      text(d, 'subtitle', { x: w * 0.06, y: h * 0.12, w: w * 0.46, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.24, text: 'Sunday service', line: 1.2 }),
+      text(d, 'subtitle', { x: w * 0.06, y: h * 0.12, w: w * 0.46, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.24, text: standIns.service, line: 1.2 }),
       text(d, 'title', { x: w * 0.06, y: h * 0.22, w: w * 0.46, align: 'left', font: 'bricolage', weight: 800, size: u * 0.12, color: LIGHT, text: 'Walking in the Spirit', line: 1.0 }),
-      text(d, 'speaker', { x: w * 0.06, y: h * 0.82, w: w * 0.46, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
+      text(d, 'speaker', { x: w * 0.06, y: h * 0.82, w: w * 0.46, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: standIns.speaker, line: 1.2 }),
       text(d, 'date', { x: w * 0.6, y: h * 0.69, w: w * 0.36, align: 'left', font: 'anton', weight: 400, size: u * 0.15, color: DARK, upper: true, text: 'Nov 30', line: 1.0 }),
     ]
   } else {
@@ -322,9 +323,9 @@ const blocks: Template = { key: 'blocks', label: 'Colour blocks', group: 'artist
       shapeLayer(d, 'rect', { x: 0, y: top, w, h: h - top, fill: NAVY, radius: 0 }),
       shapeLayer(d, 'rect', { x: 0, y: top - u * 0.16, w: w * 0.5, h: u * 0.16, fill: GOLD, radius: 0 }),
       text(d, 'date', { x: w * 0.06, y: top - u * 0.145, w: w * 0.42, align: 'left', font: 'anton', weight: 400, size: u * 0.12, color: DARK, upper: true, text: 'Nov 30', line: 1.0 }),
-      text(d, 'subtitle', { x: w * 0.07, y: top + u * 0.07, w: w * 0.86, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.24, text: 'Sunday service', line: 1.2 }),
+      text(d, 'subtitle', { x: w * 0.07, y: top + u * 0.07, w: w * 0.86, align: 'left', font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.24, text: standIns.service, line: 1.2 }),
       text(d, 'title', { x: w * 0.07, y: top + u * 0.14, w: w * 0.86, align: 'left', font: 'bricolage', weight: 800, size: u * (tall ? 0.14 : 0.12), color: LIGHT, text: 'Walking in the Spirit', line: 1.0 }),
-      text(d, 'speaker', { x: w * 0.07, y: h - u * 0.12, w: w * 0.86, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: 'Bishop Curtis', line: 1.2 }),
+      text(d, 'speaker', { x: w * 0.07, y: h - u * 0.12, w: w * 0.86, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: standIns.speaker, line: 1.2 }),
     ]
   }
   return d
@@ -338,9 +339,9 @@ const sunrise: Template = { key: 'sunrise', label: 'Sunrise', group: 'artistic',
     ...Array.from({ length: 14 }, (_, i) => glow(d, cx, cy, u * (1.15 - i * 0.075), i < 5 ? NAVY : GOLD, i < 5 ? 0.22 : 0.075)),
     glow(d, cx, cy, u * 0.16, LIGHT, 0.35),
     glow(d, cx, cy, u * 0.1, '#ffffff', 0.35),
-    text(d, 'subtitle', { y: h * (wide ? 0.14 : tall ? 0.2 : 0.14), font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.34, text: 'Sunday service', line: 1.2 }),
+    text(d, 'subtitle', { y: h * (wide ? 0.14 : tall ? 0.2 : 0.14), font: 'instrument', weight: 700, size: u * 0.036, color: GOLD, upper: true, spacing: 0.34, text: standIns.service, line: 1.2 }),
     text(d, 'title', { x: w * 0.1, w: w * 0.8, y: h * (wide ? 0.22 : tall ? 0.25 : 0.2), font: 'playfair', weight: 700, size: u * (wide ? 0.11 : 0.1), color: LIGHT, text: 'Walking in the Spirit', line: 1.08 }),
-    text(d, 'speaker', { y: h * (wide ? 0.55 : tall ? 0.46 : 0.5), font: 'instrument', weight: 600, size: u * 0.04, color: MIST, text: 'Bishop Curtis · Nov 30', line: 1.2 }),
+    text(d, 'speaker', { y: h * (wide ? 0.55 : tall ? 0.46 : 0.5), font: 'instrument', weight: 600, size: u * 0.04, color: MIST, text: `${standIns.speaker} · ${standIns.whenShort}`, line: 1.2 }),
   ]
   return d
 } }
@@ -351,10 +352,10 @@ const bigword: Template = { key: 'bigword', label: 'Big word', group: 'artistic'
   d.layers = [
     shapeLayer(d, 'fade', { w: w * (wide ? 0.85 : 1), h, fill: DARK, dir: wide ? 'left' : 'up', opacity: 0.85, ...(wide ? {} : { y: 0 }) }),
     text(d, 'subtitle', { x: -w * 0.04, y: h * (wide ? 0.02 : tall ? 0.1 : 0.04), w: w * 1.3, align: 'left', font: 'anton', weight: 400, size: u * (wide ? 0.62 : 0.5), color: LIGHT, upper: true, text: 'Faith', line: 0.9, opacity: 0.1, name: 'Big word' }),
-    text(d, undefined, { x: w * 0.07, y: h * (wide ? 0.3 : tall ? 0.42 : 0.38), w: w * 0.6, align: 'left', font: 'instrument', weight: 700, size: u * 0.038, color: GOLD, upper: true, spacing: 0.24, text: 'Sunday service', line: 1.2, name: 'Label' }),
+    text(d, undefined, { x: w * 0.07, y: h * (wide ? 0.3 : tall ? 0.42 : 0.38), w: w * 0.6, align: 'left', font: 'instrument', weight: 700, size: u * 0.038, color: GOLD, upper: true, spacing: 0.24, text: standIns.service, line: 1.2, name: 'Label' }),
     text(d, 'title', { x: w * 0.07, y: h * (wide ? 0.38 : tall ? 0.46 : 0.45), w: w * (wide ? 0.6 : 0.86), align: 'left', font: 'bricolage', weight: 800, size: u * 0.11, color: '#ffffff', text: 'Faith that moves mountains', line: 1.02 }),
     rule(d, w * 0.07, h * (wide ? 0.78 : tall ? 0.72 : 0.84)),
-    text(d, 'speaker', { x: w * 0.07, y: h * (wide ? 0.82 : tall ? 0.75 : 0.87), w: w * 0.6, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: 'Bishop Curtis · Nov 30', line: 1.2 }),
+    text(d, 'speaker', { x: w * 0.07, y: h * (wide ? 0.82 : tall ? 0.75 : 0.87), w: w * 0.6, align: 'left', font: 'instrument', weight: 600, size: u * 0.042, color: MIST, text: `${standIns.speaker} · ${standIns.whenShort}`, line: 1.2 }),
   ]
   return d
 } }

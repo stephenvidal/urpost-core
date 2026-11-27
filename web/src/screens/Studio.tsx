@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
 import { type Doc, FONTS, loadFonts, render } from '../design/doc'
+import { standIns } from '../design/standins'
 import { useStore } from '../store'
 import { Empty, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 import { LibraryScreen } from './Library'
@@ -17,7 +18,7 @@ export function StudioScreen() {
   useEffect(() => { try { localStorage.setItem('studio-tab', tab) } catch { /* optional */ } }, [tab])
   return (
     <>
-      <PageHead eyebrow={me.org.name} title="Studio" />
+      <PageHead eyebrow={me.org.name} title="Studio" help={`studio.${tab}`} />
       <div className="tabs-row">
         <div className="seg" role="group" aria-label="Studio">
           {([['files', 'Files'], ['templates', 'Templates'], ['brand', 'Brand kit']] as [Tab, string][]).map(([k, l]) => (
@@ -98,7 +99,7 @@ function KitForm({ kit, images, designs, edit, onSaved }: { kit: BrandKit; image
           <div>
             <div style={{ fontFamily: fam(heading), fontSize: '1.7rem', fontWeight: 800, lineHeight: 1.1 }}>Walking in the Spirit</div>
             <div style={{ height: 4, width: 48, background: c.accent, margin: '.5rem 0' }} />
-            <div style={{ fontFamily: fam(body), color: c.light }}>Bishop Curtis · Sunday 11 AM</div>
+            <div style={{ fontFamily: fam(body), color: c.light }}>{standIns.speaker} · {standIns.when}</div>
           </div>
         </div>
       </Section>

@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 
-from .. import accounts, alerts, images, security
+from .. import accounts, alerts, church, images, security
 from ..deps import Auth, current
-from ..models import BrandKit, Channel, MediaItem, ProfileVersion, Series
+from ..models import BrandKit, Channel, Organization, MediaItem, ProfileVersion, Series
 from .alerts import _public
 
 router = APIRouter(prefix="/api/getstarted", tags=["get started"])
@@ -32,6 +32,8 @@ def checklist(request: Request, auth: Auth = Depends(current)):
     alerts_on = bool(pub["telegram"]["ready"] or pub["email"]["ready"])
     pictures = bool(images.load(app.settings, db, app.box, auth.org_id).get("api_key"))
     steps = [
+        _step(auth, "church", "Tell urPost about your church", "Your service day and time, time zone and speaker, so nothing is guessed.",
+              church.view(db.get(Organization, auth.org_id))["saved"], "library.settings", "church", "Open church details"),
         _step(auth, "channels", "Connect where you go live", "Sign in to the church's YouTube channel or Facebook Page.",
               bool(live), "channels.manage", "channels", "Connect a channel"),
         _step(auth, "team", "Invite your team", "Send each person a link to set their own password.",

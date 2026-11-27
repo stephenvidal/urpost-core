@@ -153,10 +153,10 @@ function DraftEditor({ state, onChanged }: { state: BrandState; onChanged: () =>
         {speakers.map((s, i) => (
           <div key={i} className="ai-box stack-s">
             <div className="two">
-              <Text label="Title" hint="Bishop" value={s.title} onChange={(title) => setSpeaker(i, { title })} disabled={!editable} />
+              <Text label="Title" hint="Pastor" value={s.title} onChange={(title) => setSpeaker(i, { title })} disabled={!editable} />
               <Text label="Name" hint="Marlon Curtis" value={s.name} onChange={(name) => setSpeaker(i, { name })} disabled={!editable} />
             </div>
-            <Text label="Called" hint={[s.title, s.name].filter(Boolean).join(' ') || 'Bishop Marlon Curtis'} value={s.refer_as} onChange={(refer_as) => setSpeaker(i, { refer_as })} disabled={!editable} />
+            <Text label="Called" hint={[s.title, s.name].filter(Boolean).join(' ') || 'Pastor Jane Smith'} value={s.refer_as} onChange={(refer_as) => setSpeaker(i, { refer_as })} disabled={!editable} />
             <div className="spread">
               <label className="check" style={{ flex: 1 }}><input type="checkbox" checked={s.usual} disabled={!editable} onChange={() => setSpeaker(i, { usual: !s.usual })} />Usually preaches</label>
               {editable && <button className="btn sm quiet danger" onClick={() => set({ speakers: speakers.filter((_, j) => j !== i) })}>Remove</button>}

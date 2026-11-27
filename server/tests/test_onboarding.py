@@ -93,7 +93,7 @@ def test_your_account_name_and_password(app, owner):
 def test_get_set_up_list_follows_what_exists_and_who_can_do_it(app, owner):
     first = owner.get("/api/getstarted").json()
     keys = [s["key"] for s in first["steps"]]
-    assert keys[:4] == ["channels", "team", "alerts", "schedule"] and first["done"] == 0
+    assert keys[:5] == ["church", "channels", "team", "alerts", "schedule"] and first["done"] == 0
     assert all(s["can"] for s in first["steps"])
 
     add_person(owner, "prod@example.org", "producer")
