@@ -10,7 +10,7 @@ import {
   shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, ARTISTIC, type TextLayer, textLayer, withKit, SLOTS, type Slot,
 } from '../design/doc'
 import { SAMPLE_ID, sampleImages } from '../design/sample'
-import { Icon, Skeleton, useDo, useToast } from '../ui'
+import { BackLayer, Icon, Skeleton, useDo, useToast } from '../ui'
 
 type Props = { designId?: number; preset?: (typeof SIZES)[number]['key']; onClose: () => void; onSaved?: (d: DesignFull) => void }
 type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'e'
@@ -39,6 +39,7 @@ export default function Designer({ designId, preset, onClose, onSaved }: Props) 
   if (designId && !loaded) {
     return (
       <div className="studio" role="dialog" aria-modal="true" aria-label="Designer">
+        <BackLayer onBack={onClose} />
         <div className="studio-top"><button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button><strong>Designer</strong></div>
         <div className="studio-start">{failed ? <p className="muted">{failed}</p> : <Skeleton rows={2} height={180} />}</div>
       </div>
@@ -59,6 +60,7 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
   useEffect(() => { api.brandKit().then((k) => setKit(k.saved ? k : null)).catch(() => undefined) }, [])
   return (
     <div className="studio" role="dialog" aria-modal="true" aria-label="New design">
+      <BackLayer onBack={onClose} />
       <div className="studio-top">
         <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
         <span className="studio-title"><span className="eyebrow">New design</span><strong>Pick a size and a start</strong></span>
@@ -324,6 +326,7 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
   const selBox = layer ? box(layer) : null
   return (
     <div className="studio" role="dialog" aria-modal="true" aria-label="Designer">
+      <BackLayer onBack={() => (dirty ? setLeaving(true) : onClose())} />
       <div className="studio-top">
         <button className="icon-btn" aria-label="Close" onClick={() => (dirty ? setLeaving(true) : onClose())}><Icon name="x" /></button>
         <input className="studio-name" value={meta.name} aria-label="Design name" onChange={(e) => setMeta({ ...meta, name: e.target.value })} />
@@ -423,6 +426,7 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
       )}
       {leaving && (
         <div className="studio-confirm" role="alertdialog" aria-label="Unsaved changes">
+          <BackLayer onBack={() => setLeaving(false)} />
           <div className="card pad stack">
             <strong className="h-card">Leave without saving?</strong>
             <p className="muted" style={{ margin: 0 }}>Your changes to this design will be lost.</p>
@@ -586,6 +590,7 @@ function PicturePicker({ onClose, onPick }: { onClose: () => void; onPick: (m: M
   }
   return (
     <div className="studio-picker" role="dialog" aria-modal="true" aria-label="Choose a picture">
+      <BackLayer onBack={onClose} />
       <button className="scrim" aria-label="Close" onClick={onClose} tabIndex={-1} />
       <div className="sheet">
         <span className="grip" />

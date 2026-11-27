@@ -8,6 +8,7 @@ import '@fontsource/great-vibes'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
 import { useStore } from '../store'
+import { BackLayer } from '../ui'
 import { hasSlots, reuse, threeLooks } from '../design/autodesign'
 import { exportJpeg, loadFonts, render, type Doc, type Images } from '../design/doc'
 import { initialStyle, makeCoreDoc, styleFromDoc, type BuilderStyle } from '../design/coreBuilder'
@@ -154,6 +155,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
   const pictures = (media ?? []).filter(m => ['image/jpeg', 'image/png'].includes(m.content_type) && !m.offloaded)
   const activeSaved = saved?.signature === signature ? saved : null
   return <div className="tb" ref={dialog} role="dialog" aria-modal="true" aria-label="Build thumbnail" aria-busy={busy}>
+    <BackLayer onBack={() => { if (!busyRef.current) onClose() }} />
     <header className="tb-head"><div><span className="tb-kicker">Core Build</span><h1>Build thumbnail</h1></div><button className="tb-close" type="button" onClick={onClose} disabled={busy} aria-label="Close thumbnail builder">×</button></header>
     <main className="tb-body" inert={busy}><section className="tb-preview"><div className="tb-preview-head"><div><span className="tb-kicker">Your preview</span><h2>Make the message visible.</h2></div><span>1280 × 720</span></div><canvas ref={canvas} width="1280" height="720" aria-label="Thumbnail preview" hidden={designerPreview?.signature === signature} />{designerPreview?.signature === signature && <img className="tb-rendered" src={`/api/library/${designerPreview.id}/file`} alt="Saved Designer thumbnail preview" />}<div className="tb-looks" role="group" aria-label="Looks">
         <span className="tb-kicker">Looks{kit ? ' · in your brand kit' : ''}</span>

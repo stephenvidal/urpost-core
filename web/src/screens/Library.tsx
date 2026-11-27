@@ -2,7 +2,8 @@ import { createPortal } from 'react-dom'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, type Blocker, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
+import { useUnsaved } from '../nav'
+import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, BackLayer, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
 import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
 import { FileManager } from './FileManager'
 import { FormatPicker, TranscriptSheet, type TranscriptSet } from './TranscriptSheet'
@@ -48,6 +49,7 @@ function Preview({ m }: { m: Media }) {
       </button>
       {big && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label={m.title}>
+          <BackLayer onBack={() => setBig(false)} />
           <button className="scrim" aria-label="Close picture" onClick={() => setBig(false)} />
           <img src={src} alt={m.title} />
           <button className="icon-btn close" aria-label="Close picture" onClick={() => setBig(false)}><Icon name="x" /></button>
@@ -136,12 +138,7 @@ export function LibraryScreen() {
 
   // Leaving the page mid-upload would lose it; the browser asks first.
   const active = queue.some((s) => s.state === 'sending' || s.state === 'waiting')
-  useEffect(() => {
-    if (!active) return
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault() }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [active])
+  useUnsaved(active)
 
   const kidsOf = (id: number) => (lib.data ?? []).filter((m) => m.parent_id === id)
   const reloadAll = async () => { await Promise.all([lib.reload(), jobs.reload()]) }

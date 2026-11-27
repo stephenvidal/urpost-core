@@ -1,3 +1,4 @@
+import { useBackLayer } from './nav'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 
 // ---- Icons: one stroke set, so every screen shares weight and corners -----------------------------------
@@ -210,8 +211,15 @@ export function Path({ steps }: { steps: { label: string; done: boolean }[] }) {
 }
 
 // ---- Sheet ------------------------------------------------------------------------------------------------
+/** Renders nothing; while mounted, the browser's Back calls `onBack` (close this overlay) instead of leaving the page. */
+export function BackLayer({ onBack }: { onBack: () => void }) {
+  useBackLayer(true, onBack)
+  return null
+}
+
 export function Sheet({ title, eyebrow, onClose, children }: { title: string; eyebrow?: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
+  useBackLayer(true, onClose)
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     ref.current?.focus()

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, can, roleLabel, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
@@ -19,6 +19,7 @@ import { StreamboxScreen } from './screens/Streambox'
 import { PicturesScreen } from './screens/Pictures'
 import { AskAiScreen } from './screens/AskAi'
 import { AskSheet } from './screens/Ask'
+import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
 import { StoreCtx, type Store, type Tab } from './store'
 import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
 import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
@@ -81,13 +82,46 @@ export function App() {
   )
 }
 
+/** Back reached the end of the app's own pages, or a page with unsaved work: ask instead of leaving. */
+function LeaveDialog({ kind, onStay, onLeave }: { kind: 'exit' | 'unsaved'; onStay: () => void; onLeave: () => void }) {
+  const stay = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    stay.current?.focus()
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onStay()
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [onStay])
+  const exit = kind === 'exit'
+  return (
+    <div className="studio-confirm leave" role="alertdialog" aria-modal="true" aria-label={exit ? 'Leave urPost?' : 'Unsaved changes'}>
+      <div className="card pad stack">
+        <strong className="h-card">{exit ? 'Leave urPost?' : 'Leave without saving?'}</strong>
+        <p className="muted" style={{ margin: 0 }}>{exit ? 'You are at the first page. Going back again leaves the app.' : 'You have changes that are not saved. They will be lost.'}</p>
+        <div className="cluster">
+          <button className="btn primary" ref={stay} onClick={onStay}>{exit ? 'Stay in urPost' : 'Keep editing'}</button>
+          <button className="btn" onClick={onLeave}>{exit ? 'Leave' : 'Leave without saving'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // The commit this build was made from (set by the image build; "dev" when built by hand). Shown on every page.
 
 function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: () => void }) {
-  const [tab, setTab] = useState<Tab>(() => {
-    try { return (localStorage.getItem('tab') as Tab) || 'today' } catch { return 'today' }
+  // Back walks the app's own pages (see nav.ts); the first page of a visit is the one used last time.
+  const [start] = useState<Route>(() => {
+    let tab = 'today'
+    try { tab = localStorage.getItem('tab') || 'today' } catch { /* optional */ }
+    return initHistory({ tab, open: null })
   })
-  const [open, setOpen] = useState<Store['open']>(null)
+  const [tab, setTab] = useState<Tab>(start.tab as Tab)
+  const [open, setOpen] = useState<Store['open']>(start.open as Store['open'])
+  const [prompt, setPrompt] = useState<'exit' | 'unsaved' | null>(null)
+  const shown = useRef<Route>(start)       // the page on screen now
+  const promptRef = useRef(prompt); promptRef.current = prompt
+  const exiting = useRef(false), discard = useRef(false)
+  const show = useCallback((t: Tab, o: Store['open']) => { shown.current = { tab: t, open: o }; setTab(t); setOpen(o) }, [])
   const [content, setContent] = useState<Content[]>([])
   const [entries, setEntries] = useState<Entry[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
@@ -111,19 +145,45 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
     return () => window.clearInterval(t)
   }, [refresh])
 
+  const go = useCallback((t: Tab, o?: Store['open']) => {
+    const next: Route = { tab: t, open: o ?? null }
+    const same = shown.current.tab === t && !o && !shown.current.open
+    if (!same) pushRoute(next)
+    show(t, o ?? null)
+  }, [show])
+
+  useEffect(() => onRoute((e) => {
+    const here = shown.current
+    if ('guard' in e) {
+      if (exiting.current) {  // the person said Leave: step off the guard too, or tell them how to finish on a phone
+        exiting.current = false
+        back()
+        window.setTimeout(() => { if (!document.hidden) { try { window.close() } catch { /* not ours to close */ } toast('Press back once more to close urPost') } }, 500)
+        return
+      }
+      pushRoute(here)  // stay on this page; the guard stays underneath
+      setPrompt('exit')
+      return
+    }
+    if (promptRef.current) { pushRoute(here); return }  // a question is open: Back again changes nothing
+    if (hasUnsaved() && !discard.current) { pushRoute(here); setPrompt('unsaved'); return }
+    discard.current = false
+    show(e.route.tab as Tab, e.route.open as Store['open'])
+  }), [show, toast])
+
   // Google and Facebook send the person back here with the outcome in the address; show it once and clear it.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
     const connected = q.get('connected'), error = q.get('error'), fbpick = q.get('fbpick'), entry = Number(q.get('entry'))
     if (!connected && !error && !fbpick && !entry) return
-    window.history.replaceState(null, '', window.location.pathname)
-    if (entry) { setTab('services'); setOpen({ entry }); return }  // an alert's link opens what it is about
-    setTab('channels')
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+    if (entry) { go('services', { entry }); return }  // an alert's link opens what it is about
+    go('channels')
     if (connected) toast(`${connected} connected`)
     if (error) toast(error, 'bad')
     if (fbpick) setPick(fbpick)
     void refresh()
-  }, [toast, refresh])
+  }, [toast, refresh, go])
 
   const known = SPACES.some((sp) => sp.pages.includes(tab)) && (!PAGE_PERM[tab] || can(me, PAGE_PERM[tab]!))
   const active: Tab = known ? tab : 'today'
@@ -144,8 +204,8 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
 
   const store: Store = {
     me, content, entries, channels, ready, refresh, open,
-    go: (t, o) => { setTab(t); setOpen(o ?? null) },
-    clearOpen: () => setOpen(null),
+    go,
+    clearOpen: () => { shown.current = { tab: shown.current.tab, open: null }; replaceRoute(shown.current); setOpen(null) },
   }
   const who = me.name || me.email
 
@@ -183,6 +243,11 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'pictures' && <PicturesScreen />}
           {active === 'askai' && <AskAiScreen />}
         </div></main>
+        {prompt && <LeaveDialog kind={prompt} onStay={() => setPrompt(null)} onLeave={() => {
+          const k = prompt
+          setPrompt(null)
+          if (k === 'exit') { exiting.current = true; back() } else { discard.current = true; back() }
+        }} />}
         {asking && <AskSheet onClose={() => setAsking(false)} />}
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">

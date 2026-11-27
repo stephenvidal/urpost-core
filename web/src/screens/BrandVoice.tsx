@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useUnsaved } from '../nav'
 import { api, type BrandData, type BrandPlatform, type BrandSpeaker, type BrandState } from '../api'
 import { useStore } from '../store'
 import { dateShort, Empty, Glyph, Icon, Notice, PageHead, Pill, Skeleton, timeOf, useDo, useLoad } from '../ui'
@@ -101,12 +102,7 @@ function DraftEditor({ state, onChanged }: { state: BrandState; onChanged: () =>
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const { busy, run } = useDo()
   const editable = state.can.edit
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault() }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useUnsaved(dirty)
 
   const set = (patch: Partial<BrandData>) => { setF((x) => ({ ...x, ...patch })); setDirty(true) }
   const changed = (section: string) => !!base && SECTION_KEYS[section].some((k) => JSON.stringify(f[k]) !== JSON.stringify(base[k]))
