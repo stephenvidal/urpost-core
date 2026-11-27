@@ -207,7 +207,7 @@ export type ConnectApps = {
   redirect_uris: { google: string; facebook: string }
 }
 export type Provider = { key: string; label: string; posts: boolean; live: boolean; fields: string[] }
-export type Person = { user_id: number; email: string; name: string; role: string; active: boolean }
+export type Person = { user_id: number; email: string; name: string; role: string; active: boolean; emailed?: string }
 
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
 export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; progress: number; error: string | null; created_at: string; result?: Record<string, unknown> }
@@ -269,7 +269,7 @@ export const ROLE_INFO: Record<string, { label: string; does: string }> = {
   monitor: { label: 'Monitor', does: 'Reads jobs, add-ons and the activity log for troubleshooting. Changes nothing.' },
 }
 export const roleLabel = (r: string) => ROLE_INFO[r]?.label ?? r
-export type Invite = { id: number; email: string; name: string; role: string; created_at: string; expires_at: string; path?: string; url?: string }
+export type Invite = { id: number; email: string; name: string; role: string; created_at: string; expires_at: string; path?: string; url?: string; emailed?: string }
 export type InviteInfo = { org: string; email: string; name: string; role: string; expires_at: string; has_account: boolean }
 export type SetupStep = { key: string; title: string; detail: string; done: boolean; can: boolean; tab: string; action: string }
 
@@ -486,13 +486,14 @@ export const api = {
   testAlert: (b: { outlet?: 'telegram' | 'email'; samples?: boolean }) => call<{ results: Record<string, string> }>('POST', '/api/alerts/test', b),
   telegramChats: (token: string | null) => call<{ chats: TelegramChat[] }>('POST', '/api/alerts/telegram/chats', { token }),
   people: () => call<Person[]>('GET', '/api/people'),
-  addPerson: (b: { email: string; name: string; password: string; role: string }) =>
+  addPerson: (b: { email: string; name: string; password: string; role: string; send_email?: boolean }) =>
     call<Person>('POST', '/api/people', b),
   setRole: (id: number, role: string) => call<Person>('PATCH', `/api/people/${id}`, { role }),
   editPerson: (id: number, b: { name?: string; role?: string; active?: boolean }) => call<Person>('PATCH', `/api/people/${id}`, b),
   removePerson: (id: number) => call('DELETE', `/api/people/${id}`),
   invites: () => call<Invite[]>('GET', '/api/people/invites'),
-  invite: (b: { email: string; name: string; role: string }) => call<Invite>('POST', '/api/people/invites', b),
+  invite: (b: { email: string; name: string; role: string; send_email?: boolean }) => call<Invite>('POST', '/api/people/invites', b),
+  inviteMail: () => call<{ ready: boolean; why: string; sender: string }>('GET', '/api/people/mail'),
   revokeInvite: (id: number) => call('DELETE', `/api/people/invites/${id}`),
   inviteInfo: (token: string) => call<InviteInfo>('GET', `/api/invites/${encodeURIComponent(token)}`),
   acceptInvite: (token: string, b: { name: string; password: string }) => call('POST', `/api/invites/${encodeURIComponent(token)}/accept`, b),

@@ -301,11 +301,12 @@ def telegram_chats(token: str) -> list[dict[str, str]]:
     return list(seen.values())
 
 
-def send_email(em: dict[str, Any], password: str, subject: str, body: str) -> str:
+def send_email(em: dict[str, Any], password: str, subject: str, body: str, to: list[str] | None = None) -> str:
+    """Sends through the organization's mail login (Alerts › Email). `to` overrides the alert recipients."""
     msg = EmailMessage()
     msg["Subject"] = subject[:200]
     msg["From"] = em.get("sender") or em.get("user")
-    msg["To"] = ", ".join(em["to"])
+    msg["To"] = ", ".join(to if to is not None else em["to"])
     msg.set_content(body or subject)
     port = int(em.get("port") or 587)
     security = em.get("security") or "starttls"

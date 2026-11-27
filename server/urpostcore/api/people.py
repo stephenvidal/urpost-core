@@ -6,9 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import security
+from .. import security, teammail
 from ..deps import Auth, get_db, require
-from ..models import Invite, LoginSession, Membership, User, as_utc, now
+from ..models import Invite, LoginSession, Membership, Organization, User, as_utc, now
 
 router = APIRouter(prefix="/api/people", tags=["people"])
 
@@ -18,6 +18,7 @@ class PersonIn(BaseModel):
     name: str = ""
     password: str = Field(min_length=10, max_length=200)
     role: str
+    send_email: bool = False
 
 
 class RoleIn(BaseModel):
@@ -37,7 +38,7 @@ def list_people(auth: Auth = Depends(require("people.manage")), db: Session = De
 
 
 @router.post("", status_code=201)
-def add_person(body: PersonIn, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
+def add_person(body: PersonIn, request: Request, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
     if body.role not in security.ROLES:
         raise HTTPException(422, "Unknown role")
     if body.role == "owner" and auth.role != "owner":
@@ -51,7 +52,10 @@ def add_person(body: PersonIn, auth: Auth = Depends(require("people.manage")), d
         raise HTTPException(409, "Already a member")
     m = auth.scope.add(Membership(user_id=user.id, role=body.role))
     auth.scope.audit("person.add", user.email, role=body.role)
-    return _row(m, user)
+    row = _row(m, user)
+    if body.send_email:
+        row["emailed"] = _mail(auth, request, db, "welcome", user.email, user.name, body.role, f"{_base(request)}/")
+    return row
 
 
 def _member(auth: Auth, user_id: int) -> Membership:
@@ -122,6 +126,34 @@ class InviteIn(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     name: str = Field("", max_length=200)
     role: str
+    send_email: bool = True
+
+
+def _base(request: Request) -> str:
+    return (request.app.state.settings.public_url or "").rstrip("/")
+
+
+def _mail(auth: Auth, request: Request, db: Session, kind: str, email: str, name: str, role: str, url: str) -> str:
+    """Sends the email after the change is committed, so the link already works when it arrives. Returns "sent",
+    "failed: why" or "not set up: why"; the outcome (never the link) goes in the audit log."""
+    st = teammail.mail_status(db, request.app.state.box, auth.org_id, _base(request))
+    if not st["ready"]:
+        return f"not set up: {st['why']}"
+    db.commit()
+    org = db.get(Organization, auth.org_id)
+    send = teammail.send_invite if kind == "invite" else teammail.send_welcome
+    extra = {"days": INVITE_DAYS} if kind == "invite" else {}
+    out = send(db, request.app.state.box, auth.org_id, org=org.name, to=email, name=name,
+               inviter=auth.user.name or auth.user.email, role=role, url=url, **extra)
+    auth.scope.audit(f"person.{kind}_email", email, outcome="sent" if out == "sent" else "failed")
+    return out
+
+
+@router.get("/mail")
+def mail_status(request: Request, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
+    """Can invites be emailed? Shown on the Invite sheet before anything is made."""
+    st = teammail.mail_status(db, request.app.state.box, auth.org_id, _base(request))
+    return {"ready": st["ready"], "why": st["why"], "sender": st.get("sender", "")}
 
 
 def _invite_row(i: Invite) -> dict:
@@ -159,8 +191,10 @@ def make_invite(body: InviteIn, request: Request, auth: Auth = Depends(require("
                                 created_by=auth.user.id, expires_at=now() + timedelta(days=INVITE_DAYS)))
     db.flush()
     auth.scope.audit("person.invite", email, role=body.role)
-    base = (request.app.state.settings.public_url or "").rstrip("/")
-    return {**_invite_row(inv), "path": f"/?invite={token}", "url": f"{base}/?invite={token}" if base else ""}
+    base = _base(request)
+    url = f"{base}/?invite={token}" if base else ""
+    emailed = _mail(auth, request, db, "invite", email, inv.name, body.role, url) if body.send_email else ""
+    return {**_invite_row(inv), "path": f"/?invite={token}", "url": url, "emailed": emailed}
 
 
 @router.delete("/invites/{invite_id}")
