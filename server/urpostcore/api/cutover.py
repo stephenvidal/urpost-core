@@ -55,8 +55,9 @@ def readiness(request: Request, auth: Auth = Depends(require("channels.manage"))
     rows.append(_row("backup", "A recent backup", "todo" if age is None else "warn" if age > 2 * 86400 else "ok",
                      "No backup has been made." if age is None else f"Newest is {age / 3600:.0f} hours old."))
 
-    nxt = (db.query(Broadcast).filter(Broadcast.org_id == auth.org_id, Broadcast.status.in_(("scheduled", "primed")),
-                                       Broadcast.publish_at > now() - timedelta(minutes=1)).order_by(Broadcast.publish_at).first())
+    soon = [b for b in scope.all(Broadcast, Broadcast.status.in_(("scheduled", "primed")), order_by=Broadcast.publish_at)
+            if as_utc(b.publish_at) > now() - timedelta(minutes=1)]
+    nxt = soon[0] if soon else None
     if nxt is None:
         rows.append(_row("preflight", "Next live service passed its checks", "todo", "No live service is scheduled.", "services"))
     else:
