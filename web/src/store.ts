@@ -40,3 +40,14 @@ export function stageOf(c: Content, entries: Entry[]): Stage {
 }
 export const STAGE_LABEL: Record<Stage, string> = { needs: 'Needs approval', edited: 'Edited, needs approval', approved: 'Approved', scheduled: 'Scheduled', sent: 'Sent' }
 export const STAGE_TONE: Record<Stage, 'warn' | 'ok' | 'gold'> = { needs: 'warn', edited: 'warn', approved: 'ok', scheduled: 'gold', sent: 'ok' }
+
+/** A failed or partly sent service over a week old is history: it stays in Services > Past, not on Home. */
+export const STALE_MS = 7 * 86_400_000
+
+/** Whether an entry is a problem that still waits on a person (Home's "Needs you" and its badge agree on this). */
+export function needsPerson(e: Entry, now: number): boolean {
+  if (e.deliveries.some((d) => d.status === 'unknown')) return true
+  if (e.status === 'held') return true
+  if (e.status === 'failed' || e.status === 'partial') return !e.acknowledged_at && now - +new Date(e.scheduled_at) < STALE_MS
+  return false
+}

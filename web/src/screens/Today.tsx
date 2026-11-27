@@ -4,13 +4,14 @@ import { OnAirBar } from './LiveRoom'
 import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
-import { useStore, type Open, type Tab } from '../store'
+import { needsPerson, useStore, type Open, type Tab } from '../store'
 import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
 
-type Need = { key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
+type Need = { dismiss?: () => void; key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
 export function TodayScreen() {
-  const { me, content, entries, channels, ready, go } = useStore()
+  const { me, content, entries, channels, ready, go, refresh } = useStore()
+  const dismiss = async (id: number) => { try { await api.acknowledgeEntry(id); await refresh() } catch { /* the sheet explains why when it can't */ } }
   const [reviewing, setReviewing] = useState<number | null>(null)
   const [planB, setPlanB] = useState<number | null>(null)
   const now = useNow()
@@ -39,7 +40,7 @@ export function TodayScreen() {
     const unknown = e.deliveries.filter((d) => d.status === 'unknown')
     if (unknown.length) needs.push({ key: `u${e.id}`, tone: 'bad', icon: 'alert', label: 'Check the channel', title: title(e.content_id), detail: `Unsure if it posted to ${unknown.map((d) => channelName(d.channel_id)).join(', ')}.`, onClick: () => go('services', { entry: e.id }) })
     else if (e.status === 'held') needs.push({ key: `h${e.id}`, tone: 'warn', icon: 'clock', label: 'Held, pick a new time', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('services', { entry: e.id }) })
-    else if (e.status === 'failed' || e.status === 'partial') needs.push({ key: `f${e.id}`, tone: 'bad', icon: 'alert', label: e.status === 'partial' ? 'Partly sent' : 'Did not send', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('services', { entry: e.id }) })
+    else if ((e.status === 'failed' || e.status === 'partial') && needsPerson(e, now)) needs.push({ dismiss: can(me, 'schedule.edit') ? () => void dismiss(e.id) : undefined, key: `f${e.id}`, tone: 'bad', icon: 'alert', label: e.status === 'partial' ? 'Partly sent' : 'Did not send', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('services', { entry: e.id }) })
   }
   if (can(me, 'channels.manage')) {
     for (const ch of channels) if (ch.status === 'error') needs.push({ key: `c${ch.id}`, tone: 'bad', icon: 'channels', label: 'Login needs attention', title: ch.name, detail: ch.last_error ?? '', onClick: () => go('channels') })
@@ -109,15 +110,18 @@ export function TodayScreen() {
         ) : (
           <div className="list">
             {needs.map((n) => (
-              <button key={n.key} className="row" onClick={n.onClick}>
+              <div key={n.key} className="row" style={{ padding: 0 }}>
+              <button className="row" style={{ flex: 1, width: 'auto', minWidth: 0 }} onClick={n.onClick}>
                 <Glyph name={n.icon} tone={n.tone} />
                 <span className="row-main">
                   <span className="faint" style={{ fontWeight: 650 }}>{n.label}</span>
                   <span className="row-title">{n.title}</span>
                   {n.detail && <span className="muted clip">{n.detail}</span>}
                 </span>
-                <span className="chev"><Icon name="chevron" size={20} /></span>
+                {!n.dismiss && <span className="chev"><Icon name="chevron" size={20} /></span>}
               </button>
+              {n.dismiss && <button className="btn sm quiet" style={{ flex: 'none', marginRight: 12 }} onClick={n.dismiss}>Dismiss</button>}
+              </div>
             ))}
           </div>
         )}

@@ -22,7 +22,7 @@ import { AskSheet } from './screens/Ask'
 import { ChurchScreen } from './screens/Church'
 import { setStandIns } from './design/standins'
 import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
-import { StoreCtx, type Store, type Tab } from './store'
+import { StoreCtx, needsPerson, type Store, type Tab } from './store'
 import { applyTheme, loadChoice, resolveMode, type Choice } from './theme'
 import { Avatar, Icon, type IconName, Logo, Toasts, useToast } from './ui'
 
@@ -200,7 +200,7 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
   const needsYou = useMemo(() => {
     const canApprove = can(me, 'content.approve')
     const approvals = canApprove ? content.filter((c) => !c.archived_at && !c.revisions[c.revisions.length - 1].approved).length : 0
-    const problems = entries.filter((e) => ['held', 'failed', 'partial'].includes(e.status) || e.deliveries.some((d) => d.status === 'unknown')).length
+    const problems = entries.filter((e) => needsPerson(e, Date.now())).length
     const logins = can(me, 'channels.manage') ? channels.filter((c) => c.status === 'error').length : 0
     return approvals + problems + logins
   }, [me, content, entries, channels])

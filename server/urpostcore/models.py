@@ -207,6 +207,9 @@ class CalendarEntry(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # A person looked at a failed or partly sent entry and put it away. Only hides it from Home's "Needs you";
+    # status, receipts and the audit trail are untouched.
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Series(Base):
