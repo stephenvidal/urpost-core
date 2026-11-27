@@ -84,7 +84,9 @@ img { display: block; max-width: 100%; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* ---- Shell --------------------------------------------------------------------------------- */
-.app { height: 100dvh; display: flex; flex-direction: column; }
+/* Pinned to the viewport edges (not 100dvh, which can come out shorter than the screen in iOS standalone mode and lift the bottom nav off the bottom). */
+.app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+html, body { overscroll-behavior: none; }
 .topbar {
   flex: none; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 12px 8px 16px;
   padding-top: max(8px, env(safe-area-inset-top)); background: var(--bg); border-bottom: 1px solid var(--line);
@@ -99,7 +101,7 @@ img { display: block; max-width: 100%; }
 .topbar .org { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
 .topbar .org strong { font-family: var(--display); font-weight: 650; font-size: 16px; }
 .topbar .org span { font-size: 12px; color: var(--ink3); }
-.main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .page { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 22px; animation: rise .32s var(--ease); }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 

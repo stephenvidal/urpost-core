@@ -398,3 +398,20 @@ export function DeleteForGood({ name, what, onDelete, disabled }: { name: string
     </div>
   )
 }
+
+/** "Delete all" for an archive list: a plain-words confirm first, so a tap never wipes a list by accident. */
+export function DeleteAll({ count, what, onDelete }: { count: number; what: ReactNode; onDelete: () => Promise<unknown> }) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (!confirm) return <div><button className="btn sm quiet danger" onClick={() => setConfirm(true)}><Icon name="bin" size={16} />Delete all ({count})</button></div>
+  return (
+    <div className="danger-zone stack-s">
+      <p className="body-text">{what}</p>
+      <p className="body-text"><strong>This can't be undone.</strong></p>
+      <div className="cluster">
+        <button className="btn danger" disabled={busy} onClick={async () => { setBusy(true); try { await onDelete(); setConfirm(false) } finally { setBusy(false) } }}>Yes, delete all {count}</button>
+        <button className="btn" onClick={() => setConfirm(false)}>Keep them</button>
+      </div>
+    </div>
+  )
+}

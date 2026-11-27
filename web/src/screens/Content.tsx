@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
+import { dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer } from './Library'
 import { Board, MakePostsSheet } from './Board'
@@ -12,6 +12,7 @@ type View = 'board' | 'list'
 
 export function ContentScreen() {
   const { me, content, entries, ready, refresh, go, open, clearOpen } = useStore()
+  const toast = useToast()
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
@@ -49,6 +50,10 @@ export function ContentScreen() {
         ))}
       </div></div>}
 
+      {view === 'list' && filter === 'archived' && shown.length > 0 && can(me, 'content.delete') && (
+        <DeleteAll count={shown.length} what={<>Every archived post is erased with its revisions, approvals and the library files only it used. Anything that was sent or aired is kept archived, because its receipts are history.</>}
+          onDelete={async () => { const r = await api.deleteAllArchived(); await refresh(); toast(`${r.deleted} deleted${r.kept ? `, ${r.kept} kept because they went out` : ''}`) }} />
+      )}
       {view === 'list' && (!ready ? <Skeleton rows={4} /> : shown.length === 0 ? (
         <Empty icon="content" title={content.length ? 'Nothing here' : 'No content yet'} action={can(me, 'content.write') && !content.length ? <button className="btn primary" onClick={() => setCreating(true)}>Write the first one</button> : undefined}>
           {filter === 'archived' ? 'Archived content shows here. Nothing is archived now.' : content.length ? 'Try another filter.' : 'Posts and broadcast descriptions you write appear here, ready for approval.'}
