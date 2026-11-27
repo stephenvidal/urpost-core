@@ -735,3 +735,5 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .check .check-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .check .check-text .faint { overflow-wrap: anywhere; }
 .invite-acts { margin-top: 8px; gap: 8px; }
+
+.studio-confirm.leave { z-index: 90; }
