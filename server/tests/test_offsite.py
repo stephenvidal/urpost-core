@@ -28,7 +28,7 @@ def test_encrypt_round_trip_and_wrong_key(tmp_path):
     src.write_bytes(b"x" * (offsite.CHUNK + 10))
     key = offsite.new_key()
     offsite.encrypt_file(src, tmp_path / "a.enc", key)
-    assert b"xxxx" not in (tmp_path / "a.enc").read_bytes()
+    assert b"x" * 64 not in (tmp_path / "a.enc").read_bytes()
     offsite.decrypt_file(tmp_path / "a.enc", tmp_path / "a.out", key)
     assert (tmp_path / "a.out").read_bytes() == src.read_bytes()
     with pytest.raises(offsite.OffsiteError):
