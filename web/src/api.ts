@@ -420,6 +420,7 @@ export const api = {
   rejoinDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/rejoin`),
   planB: (entryId: number) => call<PlanBKit>('GET', `/api/planb/${entryId}`),
   sentByHand: (entryId: number, channel_ids: number[], url?: string) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null }),
+  cutover: () => call<{ ready: boolean; rows: { key: string; label: string; state: 'ok' | 'todo' | 'warn'; detail: string; fix: string }[] }>('GET', '/api/cutover'),
   heartbeatSettings: () => call<{ token_set: boolean; env_token: boolean }>('GET', '/api/heartbeat/settings'),
   heartbeatMake: () => call<{ token: string }>('POST', '/api/heartbeat/token'),
   heartbeatForget: () => call('DELETE', '/api/heartbeat/token'),

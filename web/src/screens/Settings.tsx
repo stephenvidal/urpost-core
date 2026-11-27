@@ -15,6 +15,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
   { title: 'Going live', items: [
     { tab: 'streambox', icon: 'mic', title: 'Streambox', blurb: 'Record the church box straight into urPost, and where each recording airs' },
     { tab: 'alerts', icon: 'bell', title: 'Alerts', blurb: 'What urPost tells you, and where' },
+    { tab: 'cutover', icon: 'check', title: 'Ready for a real service?', blurb: 'What is set up before a church service goes out from here', perm: 'channels.manage' },
   ] },
   { title: 'AI and storage', items: [
     { tab: 'askai', icon: 'search', title: 'Ask urPost', blurb: 'The AI key, a monthly spending limit, and what it has used', perm: 'library.settings' },

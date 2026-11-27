@@ -4,6 +4,7 @@ import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
 import { BUILD } from './build'
 import { AlertsScreen } from './screens/Alerts'
+import { CutoverScreen } from './screens/Cutover'
 import { BrandScreen } from './screens/BrandVoice'
 import { ServicesScreen } from './screens/Calendar'
 import { AppearanceScreen, BinScreen, SettingsScreen } from './screens/Settings'
@@ -27,7 +28,7 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'appearance', 'bin'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'appearance', 'bin'] },
 ]
 const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings' }
 
@@ -163,6 +164,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {active === 'people' && <PeopleScreen />}
           {active === 'brand' && <BrandScreen />}
           {active === 'alerts' && <AlertsScreen />}
+          {active === 'cutover' && <CutoverScreen />}
           {active === 'live' && <LiveRoomScreen />}
           {active === 'streambox' && <StreamboxScreen />}
           {active === 'pictures' && <PicturesScreen />}
