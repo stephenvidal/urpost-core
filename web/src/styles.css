@@ -746,3 +746,4 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .help-role { border-radius: var(--r-m); background: var(--surface2); padding: 12px 14px; }
 .help-role .eyebrow { margin: 0 0 4px; }
 .seg-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.nowrap { white-space: nowrap; }

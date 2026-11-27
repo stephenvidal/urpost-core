@@ -5,7 +5,7 @@ import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
 import { useStore, type Open, type Tab } from '../store'
-import { HelpButton, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
+import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
 
 type Need = { key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
@@ -53,7 +53,7 @@ export function TodayScreen() {
       <header className="page-head">
         <div className="page-head-text">
           <p className="eyebrow">{dateLong(new Date(now).toISOString(), tz)}</p>
-          <h1 className="h-page">{greeting}, {first}<HelpButton topic="home" /></h1>
+          <h1 className="h-page"><TitleHelp text={`${greeting}, ${first}`} topic="home" /></h1>
         </div>
       </header>
 

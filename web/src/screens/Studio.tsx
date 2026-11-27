@@ -3,7 +3,7 @@ import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
 import { type Doc, FONTS, loadFonts, render } from '../design/doc'
 import { standIns } from '../design/standins'
 import { useStore } from '../store'
-import { Empty, HelpButton, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
+import { Empty, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 import { LibraryScreen } from './Library'
 import { LogoPicker } from './LogoPicker'
 import { WorkspaceCover } from './WorkspaceCover'
@@ -18,14 +18,13 @@ export function StudioScreen() {
   useEffect(() => { try { localStorage.setItem('studio-tab', tab) } catch { /* optional */ } }, [tab])
   return (
     <>
-      <PageHead eyebrow={me.org.name} title="Studio" />
+      <PageHead eyebrow={me.org.name} title="Studio" help={`studio.${tab}`} />
       <div className="tabs-row">
         <div className="seg" role="group" aria-label="Studio">
           {([['files', 'Files'], ['templates', 'Templates'], ['brand', 'Brand kit']] as [Tab, string][]).map(([k, l]) => (
             <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
-        <HelpButton topic={`studio.${tab}`} />
         <div className="toolbar" id="studio-acts" />
       </div>
       {tab === 'files' ? <LibraryScreen /> : tab === 'templates' ? <TemplatesPanel /> : <BrandKitPanel />}

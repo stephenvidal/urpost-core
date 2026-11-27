@@ -146,17 +146,25 @@ export function ChannelTag({ provider, name, label = false, size = 22 }: { provi
 }
 
 /** Every page starts the same way: an optional eyebrow, the title, one optional sentence, and actions on the right. */
-export function PageHead({ eyebrow, title, lede, children }: { eyebrow?: string; title: string; lede?: ReactNode; children?: ReactNode }) {
+export function PageHead({ eyebrow, title, lede, help, children }: { eyebrow?: string; title: string; lede?: ReactNode; help?: string; children?: ReactNode }) {
+  const topic = help ?? TOPIC_BY_TITLE[title]
   return (
     <header className="page-head">
       <div className="page-head-text">
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h1 className="h-page">{title}{TOPIC_BY_TITLE[title] && <HelpButton topic={TOPIC_BY_TITLE[title]} />}</h1>
+        <h1 className="h-page"><TitleHelp text={title} topic={topic} /></h1>
         {lede && <p className="lede">{lede}</p>}
       </div>
       {children && <div className="page-head-acts">{children}</div>}
     </header>
   )
+}
+
+/** A title with its help mark. The last word and the mark never split, so the mark can't end up on a line of its own. */
+export function TitleHelp({ text, topic }: { text: string; topic?: string }) {
+  if (!topic || !HELP[topic]) return <>{text}</>
+  const i = text.lastIndexOf(' ')
+  return <>{text.slice(0, i + 1)}<span className="nowrap">{text.slice(i + 1)}<HelpButton topic={topic} /></span></>
 }
 
 /** A small question mark in a circle. It opens a short explanation of the page or tab it sits beside, worded for the role
