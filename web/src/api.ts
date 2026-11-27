@@ -420,6 +420,11 @@ export const api = {
   rejoinDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/rejoin`),
   planB: (entryId: number) => call<PlanBKit>('GET', `/api/planb/${entryId}`),
   sentByHand: (entryId: number, channel_ids: number[], url?: string) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null }),
+  offsite: () => call<OffsiteState>('GET', '/api/offsite'),
+  offsiteEnable: () => call<OffsiteState & { recovery_key: string }>('POST', '/api/offsite/enable'),
+  offsiteOff: () => call<OffsiteState>('DELETE', '/api/offsite'),
+  offsiteRun: () => call<OffsiteState>('POST', '/api/offsite/run'),
+  offsiteVerify: () => call<OffsiteState & { result: { database: string; organizations: number; key: boolean } }>('POST', '/api/offsite/verify'),
   cutover: () => call<{ ready: boolean; rows: { key: string; label: string; state: 'ok' | 'todo' | 'warn'; detail: string; fix: string }[] }>('GET', '/api/cutover'),
   heartbeatSettings: () => call<{ token_set: boolean; env_token: boolean }>('GET', '/api/heartbeat/settings'),
   heartbeatMake: () => call<{ token: string }>('POST', '/api/heartbeat/token'),
@@ -491,4 +496,9 @@ export interface PlayerInfo {
   watch_url?: string
   hub_address?: string
   snippet?: string
+}
+
+export type OffsiteState = {
+  enabled: boolean; r2_ready: boolean; last_ok_at: string | null; last_name: string | null; last_error: string | null
+  last_verified_at: string | null; local_age_h: number | null; local_count: number
 }

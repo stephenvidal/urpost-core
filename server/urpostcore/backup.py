@@ -96,15 +96,22 @@ def newest_age_s(settings: Settings) -> float | None:
 class Backups:
     """The nightly copy: checks every few minutes and makes one when the newest is older than `backup_every_h`."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, after=None) -> None:  # noqa: ANN001
         self.settings = settings
+        self.after = after  # called with the new zip's path, e.g. to copy it off-site
         self._stop = threading.Event()
 
     def check_once(self) -> Path | None:
         every = self.settings.backup_every_h
         age = newest_age_s(self.settings)
         if every > 0 and self.settings.db_path.exists() and (age is None or age >= every * 3600):
-            return create_backup(self.settings, self.settings.backup_keep)
+            made = create_backup(self.settings, self.settings.backup_keep)
+            if self.after is not None:
+                try:
+                    self.after(made)
+                except Exception as exc:  # noqa: BLE001 - the local backup stands; the next one tries the copy again
+                    print(f"off-site copy failed: {exc}", file=sys.stderr, flush=True)
+            return made
         return None
 
     def run_forever(self) -> None:

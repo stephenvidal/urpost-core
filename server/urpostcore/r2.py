@@ -92,6 +92,28 @@ class R2:
             raise R2Error(f"R2 refused the upload ({r.status_code})")
         return size
 
+    def get_file(self, name: str, dest: Path) -> int:
+        """Downloads one object to `dest`. Raises R2Error if it is missing or refused."""
+        path = "/" + self.bucket + "/" + quote(self._key(name), safe="/-_.~")
+        now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        headers = {"host": self.host, "x-amz-content-sha256": UNSIGNED, "x-amz-date": now}
+        auth = sign("GET", path, "", headers, UNSIGNED, now, self.key_id, self.secret)
+        send = {k: v for k, v in headers.items() if k != "host"} | {"Authorization": auth}
+        try:
+            with self.client.stream("GET", self.base + path, headers=send) as r:
+                if r.status_code == 404:
+                    raise R2Error("That copy isn't in R2 any more")
+                if r.status_code >= 300:
+                    raise R2Error(f"R2 answered {r.status_code}")
+                n = 0
+                with dest.open("wb") as f:
+                    for block in r.iter_bytes(1 << 20):
+                        f.write(block)
+                        n += len(block)
+        except httpx.HTTPError as e:
+            raise R2Error(f"Could not reach R2: {type(e).__name__}") from e
+        return n
+
     def size_of(self, name: str) -> int | None:
         r = self._request("HEAD", name)
         if r.status_code == 404:

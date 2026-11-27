@@ -2,7 +2,7 @@ import { api } from '../api'
 import { useStore, type Tab } from '../store'
 import { Glyph, Icon, Notice, PageHead, Pill, Skeleton, useLoad, type Tone } from '../ui'
 
-const FIX: Record<string, Tab> = { channels: 'channels', alerts: 'alerts', services: 'services' }
+const FIX: Record<string, Tab> = { channels: 'channels', alerts: 'alerts', services: 'services', backups: 'backups' }
 const TONE: Record<string, Tone> = { ok: 'ok', warn: 'warn', todo: 'bad' }
 const WORD: Record<string, string> = { ok: 'Ready', warn: 'Check', todo: 'To do' }
 
