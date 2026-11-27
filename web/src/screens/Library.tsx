@@ -3,6 +3,7 @@ import { aiOf, ApiError, api, type Blocker, can, type DesignRow, getTranscript, 
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
 import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
+import { FileManager } from './FileManager'
 import { WorkspaceCover } from './WorkspaceCover'
 
 type Sending = { key: number; name: string; size: number; kind: string; file?: File; state: 'waiting' | 'sending' | 'done' | 'failed'; p?: Progress; error?: string; ctrl?: AbortController }
@@ -140,10 +141,6 @@ export function LibraryScreen() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [active])
 
-  // Files an add-on made (transcripts, captions) live inside their recording's sheet, not as tiles of their own.
-  const ids = new Set((lib.data ?? []).map((m) => m.id))
-  // A design's picture is shown with its design, not again among the files.
-  const tiles = (lib.data ?? []).filter((m) => (m.parent_id === null || !ids.has(m.parent_id)) && !m.design_id)
   const kidsOf = (id: number) => (lib.data ?? []).filter((m) => m.parent_id === id)
   const reloadAll = async () => { await Promise.all([lib.reload(), jobs.reload()]) }
   const mayDesign = can(me, 'library.write')
@@ -154,28 +151,7 @@ export function LibraryScreen() {
         {mayDesign && <button className="btn sm quiet" onClick={() => setMake(true)}><Icon name="image" size={18} />Make a picture</button>}
         {mayDesign && <button className="btn sm quiet" onClick={() => setStudio({})}><Icon name="brush" size={18} />New design</button>}
       </PageHead>
-      {can(me, 'library.settings') && <WorkspaceCover media={lib.data ?? []} designs={designs.data ?? []} canUpload={can(me, 'library.write')} />}
-      {(mayDesign || (designs.data ?? []).length > 0) && (
-        <Section title="Designs" count={designs.data?.length || ''}>
-          {designs.data === null ? <Skeleton rows={1} height={150} /> : (
-            <div className="design-strip">
-              {mayDesign && (
-                <button className="tile new-design" onClick={() => setStudio({})}>
-                  <span className="thumb wide"><Icon name="brush" size={30} /></span>
-                  <span className="meta"><span className="row-title">New design</span><span className="faint">Thumbnails and title cards</span></span>
-                </button>
-              )}
-              {designs.data.map((d) => (
-                <button className="tile" key={d.id} onClick={() => setDesign(d)}>
-                  <span className="thumb wide">{d.media_id ? <img src={`/api/library/${d.media_id}/file?v=${d.version}`} alt="" loading="lazy" /> : <Icon name="image" size={30} />}</span>
-                  <span className="meta"><span className="row-title clip">{d.name}</span><span className="faint num">{d.width} × {d.height} · {dateShort(d.updated_at, tz)}</span></span>
-                </button>
-              ))}
-            </div>
-          )}
-        </Section>
-      )}
-            <div className="upload-zone">
+      <div className="upload-zone">
         {can(me, 'library.write') && (
           <label className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files) }}>
@@ -198,18 +174,14 @@ export function LibraryScreen() {
           </div>
         )}
       </div>
-      {lib.data === null ? <Skeleton rows={2} height={140} /> : lib.data.length === 0 ? (
+      {lib.data === null || designs.data === null ? <Skeleton rows={2} height={140} /> : lib.data.length === 0 && designs.data.length === 0 ? (
         <Empty icon="library" title="No files yet">Recordings, pictures and documents you add live here and can be attached to content.</Empty>
       ) : (
-        <div className="grid">
-          {tiles.map((m) => (
-            <button className="tile" key={m.id} onClick={() => { setSel(m); setConfirm(false); setBlockers([]) }}>
-              <span className="thumb">{m.content_type.startsWith('image/') ? <img src={`/api/library/${m.id}/file`} alt={m.alt ?? ''} loading="lazy" /> : <Icon name={iconFor(m.kind, m.content_type)} size={32} />}{m.generated && <span className="gen-tag">Generated</span>}</span>
-              <span className="meta"><span className="row-title clip">{m.title}</span><span className="faint">{bytes(m.size)} · {dateShort(m.created_at, tz)}{m.offloaded ? ' · On the NAS' : ''}</span></span>
-            </button>
-          ))}
-        </div>
+        <FileManager media={lib.data} designs={designs.data} tz={tz} canDelete={can(me, 'library.delete')}
+          onOpenMedia={(m) => { setSel(m); setConfirm(false); setBlockers([]) }} onOpenDesign={setDesign}
+          onChanged={async () => { await Promise.all([lib.reload(), designs.reload()]) }} />
       )}
+      {can(me, 'library.settings') && <div style={{ marginTop: '1.5rem' }}><WorkspaceCover media={lib.data ?? []} designs={designs.data ?? []} canUpload={can(me, 'library.write')} /></div>}
       {sel && (
         <Sheet title={sel.title} eyebrow={sel.kind} onClose={() => setSel(null)}>
           {can(me, 'library.write') && <RenameForm m={sel} onSaved={async (m) => { setSel(m); await lib.reload() }} />}
