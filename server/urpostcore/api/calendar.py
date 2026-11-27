@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import offload
+from ..broadcast.tools import find_tool, live_problem, probe_codecs
 from ..deps import Auth, current, require
 from ..models import Approval, Broadcast, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, as_utc
+from ..storage import media_path
 from .content import find_revision
 
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
@@ -119,7 +121,14 @@ def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("sche
     if live:
         bcaster.sync_entry(auth.scope, e).privacy = body.privacy
     auth.scope.audit("calendar.add", str(e.id), content=body.content_id, rev=body.rev, live=live)
-    return _row(auth, e)
+    row = _row(auth, e)
+    if live:
+        # Not a refusal: a person may fix the file before the day. Pre-flight checks it again.
+        m = bcaster.live_media(auth.scope.db, auth.scope.get(ContentItem, body.content_id))
+        problem = live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
+        if problem:
+            row["warnings"] = [f"“{m.title}”: {problem}"]
+    return row
 
 
 @router.patch("/{entry_id}")

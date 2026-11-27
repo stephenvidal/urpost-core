@@ -30,7 +30,7 @@ from ..models import Broadcast, Channel, MediaItem, as_utc
 from ..models import now as utcnow
 from ..platforms.http import mask_stream_urls
 from ..storage import media_path
-from .tools import find_tool
+from .tools import find_tool, live_problem, probe_codecs
 
 if TYPE_CHECKING:
     from .engine import Broadcaster
@@ -136,6 +136,8 @@ def run(pub: "Broadcaster", bid: int, stage: str) -> dict[str, Any] | None:
             size = media.stat().st_size
             same = not rec.size or size == rec.size
             add("The recording is on the server", same, "" if same else f"The file is {size:,} bytes; it was {rec.size:,} when it came in")
+            problem = live_problem(probe_codecs(find_tool("ffprobe", pub.settings.ffprobe), media))
+            add("The recording is H.264 video with AAC audio", not problem, problem)
             if ffmpeg and stage != "final":
                 ok, detail = _read_through(ffmpeg, media)
                 add("The whole recording reads cleanly", ok, detail)

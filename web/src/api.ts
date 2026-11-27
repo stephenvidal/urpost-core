@@ -394,7 +394,7 @@ export const api = {
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
   schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
-    call<Entry>('POST', '/api/calendar', b),
+    call<Entry & { warnings?: string[] }>('POST', '/api/calendar', b),
   retryEntry: (id: number) => call('POST', `/api/calendar/${id}/retry`),
   resolve: (id: number, channel: number, decision: 'sent' | 'resend') =>
     call<Entry>('POST', `/api/calendar/${id}/deliveries/${channel}/resolve`, { decision }),
