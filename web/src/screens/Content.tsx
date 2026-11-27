@@ -34,10 +34,9 @@ export function ContentScreen() {
 
   return (
     <>
-      <PageHead eyebrow="Content" title="What we say">
-        {can(me, 'brand.write') && <button className="btn sm quiet" onClick={() => go('brand')}><Icon name="spark" size={18} />Brand voice</button>}
-        {can(me, 'jobs.create') && <button className="btn sm" onClick={() => setMaking(true)}><Icon name="spark" size={18} />Make posts from a service</button>}
-        {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New</button>}
+      <PageHead eyebrow={me.org.name} title="Posts">
+        {can(me, 'jobs.create') && <button className="btn" onClick={() => setMaking(true)}><Icon name="spark" size={18} />Make posts from a service</button>}
+        {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New post</button>}
       </PageHead>
       <div className="cluster"><div className="seg" role="group" aria-label="View">
         <button aria-pressed={view === 'board'} onClick={() => pick('board')}>Board</button>

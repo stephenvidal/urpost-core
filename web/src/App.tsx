@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, ApiError, can, type Channel, type Content, type Entry, type Me } from './api'
+import { api, ApiError, can, roleLabel, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
 import { BUILD } from './build'
@@ -8,7 +8,7 @@ import { CutoverScreen } from './screens/Cutover'
 import { BackupsScreen } from './screens/Backups'
 import { BrandScreen } from './screens/BrandVoice'
 import { ServicesScreen } from './screens/Calendar'
-import { AppearanceScreen, BinScreen, SettingsScreen } from './screens/Settings'
+import { AccountScreen, AppearanceScreen, BinScreen, SettingsScreen } from './screens/Settings'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
 import { StudioScreen } from './screens/Studio'
@@ -29,9 +29,14 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin'] },
 ]
-const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings' }
+const TITLES: Partial<Record<Tab, string>> = {
+  today: 'Home', services: 'Services', calendar: 'Services', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
+  account: 'Your account', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
+  askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed',
+}
+const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings', cutover: 'channels.manage', backups: 'library.settings' }
 
 function useTheme() {
   const [choice, setChoice] = useState<Choice>(loadChoice)
@@ -54,6 +59,7 @@ export function App() {
   const theme = useTheme()
 
   const load = useCallback(async () => {
+    if (new URLSearchParams(window.location.search).get('invite')) { setMe(null); return }  // an invite link opens the join page
     try {
       setMe(await api.me())
     } catch (e) {
@@ -68,7 +74,7 @@ export function App() {
   return (
     <Toasts>
       {me === null
-        ? <Auth onDone={load} needsSetup={needsSetup} setNeedsSetup={setNeedsSetup} />
+        ? <Auth onDone={load} needsSetup={needsSetup} />
         : <Shell me={me} theme={theme} onSignOut={async () => { await api.logout(); setMe(null) }} />}
       <span className="build-badge" aria-label="App version">{BUILD}</span>
     </Toasts>
@@ -123,6 +129,10 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
   const active: Tab = known ? tab : 'today'
   const lit = SPACES.find((sp) => sp.pages.includes(active))!.id
   useEffect(() => { try { localStorage.setItem('tab', active) } catch { /* optional */ } }, [active])
+  useEffect(() => {  // a new page starts at its top, and the browser tab says where you are
+    document.getElementById('main')?.scrollTo({ top: 0 })
+    document.title = `${TITLES[active] ?? 'urPost'} · ${me.org.name}`
+  }, [active, me.org.name])
 
   const needsYou = useMemo(() => {
     const canApprove = can(me, 'content.approve')
@@ -144,7 +154,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
       <div className="app">
         <header className="topbar">
           <Logo />
-          <span className="org"><strong className="clip">{me.org.name}</strong><span>{me.role}</span></span>
+          <span className="org"><strong className="clip">{me.org.name}</strong><span>{roleLabel(me.role)}</span></span>
           <button className="icon-btn" aria-label="Ask urPost" title="Ask urPost (Ctrl K)" onClick={() => setAsking(true)}><Icon name="search" /></button>
           <button className="icon-btn" aria-label="Alerts" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" /></button>
           <button className="icon-btn" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
@@ -158,6 +168,7 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
           {(active === 'services' || active === 'calendar') && <ServicesScreen />}
           {active === 'settings' && <SettingsScreen />}
           {active === 'appearance' && <AppearanceScreen theme={theme} />}
+          {active === 'account' && <AccountScreen onSignOut={onSignOut} />}
           {active === 'bin' && <BinScreen />}
           {active === 'library' && <StudioScreen />}
           {active === 'channels' && <ChannelsScreen />}
@@ -187,13 +198,13 @@ function Shell({ me, theme, onSignOut }: { me: Me; theme: ThemeCtl; onSignOut: (
             </button>
           ))}
           <div className="rail-foot">
-            <div className="who"><Avatar name={who} /><span className="stack-s" style={{ minWidth: 0 }}><strong className="clip">{who}</strong><span className="faint">{me.role}</span></span></div>
-            <button className="btn sm quiet" style={{ justifyContent: 'flex-start' }} onClick={() => setAsking(true)}><Icon name="search" size={18} />Ask<span className="faint" style={{ marginLeft: 'auto' }}>Ctrl K</span></button>
-            <button className="btn sm quiet" style={{ justifyContent: 'flex-start' }} aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" size={18} />Alerts</button>
-            <div className="cluster">
-              <button className="btn sm quiet" onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} size={18} />{theme.dark ? 'Light' : 'Dark'}</button>
-              <button className="btn sm quiet" onClick={onSignOut}><Icon name="out" size={18} />Sign out</button>
-            </div>
+            <button className="who" aria-current={active === 'account' ? 'page' : undefined} onClick={() => store.go('account')} title="Your account">
+              <Avatar name={who} /><span className="stack-s" style={{ minWidth: 0, gap: 0 }}><strong className="clip">{who}</strong><span className="faint">{roleLabel(me.role)}</span></span>
+            </button>
+            <button className="rail-act" onClick={() => setAsking(true)}><Icon name="search" size={18} />Ask<kbd>Ctrl K</kbd></button>
+            <button className="rail-act" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" size={18} />Alerts</button>
+            <button className="rail-act" onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} size={18} />{theme.dark ? 'Light mode' : 'Dark mode'}</button>
+            <button className="rail-act" onClick={onSignOut}><Icon name="out" size={18} />Sign out</button>
           </div>
         </nav>
       </div>

@@ -1,22 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, can, type BrandKit, type Media } from '../api'
+import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
 import { type Doc, FONTS, loadFonts, render } from '../design/doc'
 import { useStore } from '../store'
 import { Empty, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 import { LibraryScreen } from './Library'
 import { LogoPicker } from './LogoPicker'
+import { WorkspaceCover } from './WorkspaceCover'
 
 type Tab = 'files' | 'templates' | 'brand'
 
 /** Studio: where graphics come from. Files and designs, and the brand kit every template starts from. */
 export function StudioScreen() {
-  const [tab, setTab] = useState<Tab>('files')
+  const { me, open, clearOpen } = useStore()
+  const [tab, setTab] = useState<Tab>(() => { try { return (localStorage.getItem('studio-tab') as Tab) || 'files' } catch { return 'files' } })
+  useEffect(() => { if (open?.studio) { setTab(open.studio); clearOpen() } }, [open, clearOpen])
+  useEffect(() => { try { localStorage.setItem('studio-tab', tab) } catch { /* optional */ } }, [tab])
   return (
     <>
-      <div className="seg" aria-label="Studio" style={{ marginBottom: '1rem' }}>
-        {([['files', 'Files and designs'], ['templates', 'Templates'], ['brand', 'Brand kit']] as [Tab, string][]).map(([k, l]) => (
-          <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
-        ))}
+      <PageHead eyebrow={me.org.name} title="Studio" />
+      <div className="tabs-row">
+        <div className="seg" role="group" aria-label="Studio">
+          {([['files', 'Files'], ['templates', 'Templates'], ['brand', 'Brand kit']] as [Tab, string][]).map(([k, l]) => (
+            <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
+          ))}
+        </div>
+        <div className="toolbar" id="studio-acts" />
       </div>
       {tab === 'files' ? <LibraryScreen /> : tab === 'templates' ? <TemplatesPanel /> : <BrandKitPanel />}
     </>
@@ -32,12 +40,13 @@ function BrandKitPanel() {
   const { me } = useStore()
   const kit = useLoad(() => api.brandKit())
   const lib = useLoad(() => api.library())
+  const designs = useLoad(() => api.designs())
   if (!kit.data) return <Skeleton rows={3} height={90} />
   return <KitForm key={kit.data.updated_at ?? 'new'} kit={kit.data} images={(lib.data ?? []).filter((m) => m.content_type.startsWith('image/') && !m.design_id)}
-    edit={can(me, 'library.settings')} onSaved={kit.reload} />
+    designs={designs.data ?? []} edit={can(me, 'library.settings')} onSaved={kit.reload} />
 }
 
-function KitForm({ kit, images, edit, onSaved }: { kit: BrandKit; images: Media[]; edit: boolean; onSaved: () => void }) {
+function KitForm({ kit, images, designs, edit, onSaved }: { kit: BrandKit; images: Media[]; designs: DesignRow[]; edit: boolean; onSaved: () => void }) {
   const { busy, run } = useDo()
   const [c, setC] = useState(kit.colors)
   const [heading, setHeading] = useState(kit.heading_font)
@@ -53,8 +62,7 @@ function KitForm({ kit, images, edit, onSaved }: { kit: BrandKit; images: Media[
   }, 'Brand kit saved')
   return (
     <>
-      <PageHead eyebrow="Studio" title="Brand kit" />
-      <p className="muted">New designs start from these colours, fonts and logo. Changing them never alters a design you already saved or a thumbnail that's approved.</p>
+      <p className="lede">New designs start from these colours, fonts and logo. Changing them never alters a design you already saved or a thumbnail that's approved.</p>
       {!kit.saved && <Notice>No kit saved yet. Designs use the default look until you save one.</Notice>}
       <Section title="Colours">
         <div className="list">
@@ -95,6 +103,7 @@ function KitForm({ kit, images, edit, onSaved }: { kit: BrandKit; images: Media[
         </div>
       </Section>
       {edit ? <div><button className="btn primary" disabled={busy} onClick={save}>Save brand kit</button></div> : <p className="muted">Only an owner or admin changes the brand kit.</p>}
+      {edit && <Section title="Default thumbnail"><WorkspaceCover media={images} designs={designs} canUpload={upload} /></Section>}
     </>
   )
 }
@@ -128,8 +137,7 @@ function TemplatesPanel() {
   const mayRemove = can(me, 'library.write')  // the server says no to someone else's template unless owner or admin
   return (
     <>
-      <PageHead eyebrow="Studio" title="Templates" />
-      <p className="muted">A template is a saved look. Open a design, choose "Save as template", and it appears when you start a new design. In the designer, mark which text is the title, speaker or date, and which picture is the photo or logo, so each service can fill them in.</p>
+      <p className="lede">A template is a saved look. Open a design, choose "Save as template", and it appears when you start a new design. In the designer, mark which text is the title, speaker or date, and which picture is the photo or logo, so each service can fill them in.</p>
       {list.data === null ? <Skeleton rows={2} height={140} /> : list.data.length === 0 ? <Empty icon="brush" title="No templates yet">Make a design you like, then save it as a template.</Empty> : (
         <div className="tile-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(12rem, 1fr))', gap: '1rem' }}>
           {list.data.map((t) => (

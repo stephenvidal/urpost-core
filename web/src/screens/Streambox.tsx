@@ -61,11 +61,10 @@ export function StreamboxScreen() {
   const copy = async (text: string, what: string) => {
     try { await navigator.clipboard.writeText(text); toast(`${what} copied`) } catch { toast('Select it and copy it by hand', 'bad') }
   }
-  if (!d) return <><PageHead eyebrow="Settings" title="Streambox" /><Skeleton rows={3} /></>
+  if (!d) return <><PageHead title="Streambox" /><Skeleton rows={3} /></>
   return (
     <>
-      <PageHead eyebrow="Settings" title="Streambox" />
-      <p className="lede">The church box pushes its video to urPost. urPost records it as it is, with no re-encoding, files it in the library and sets it up to air by each schedule. Nothing airs until an admin approves it.</p>
+      <PageHead title="Streambox" lede="The church box pushes its video here. urPost records it as it is, files it in Studio and sets it up to air by each schedule. Nothing airs until an Admin approves it." />
       {!d.enabled && <Notice tone="warn">Recording is not switched on for this server yet, so a push would not be accepted. The server needs MediaMTX beside it (see the deploy notes).</Notice>}
 
       {d.missed.length > 0 && (

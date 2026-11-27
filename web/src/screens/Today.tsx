@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { can, type Content, type Entry } from '../api'
+import { api, can, type Content, type Entry } from '../api'
 import { OnAirBar } from './LiveRoom'
 import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
-import { useStore } from '../store'
-import { ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useNow, type IconName, type Tone } from '../ui'
+import { useStore, type Open, type Tab } from '../store'
+import { ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
 
 type Need = { key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
@@ -51,13 +51,15 @@ export function TodayScreen() {
   return (
     <>
       <header className="page-head">
-        <div>
+        <div className="page-head-text">
           <p className="eyebrow">{dateLong(new Date(now).toISOString(), tz)}</p>
           <h1 className="h-page">{greeting}, {first}</h1>
         </div>
       </header>
 
       <OnAirBar />
+
+      <GetStarted />
 
       {!ready ? <Skeleton rows={1} height={190} /> : next && cd ? (
         <section className="hero" aria-label="Next up">
@@ -79,7 +81,7 @@ export function TodayScreen() {
           <p className="eyebrow">Next up</p>
           <h2>Nothing is scheduled</h2>
           <p className="when">Approved content you schedule will count down here.</p>
-          {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('services', { schedule: true })}><Icon name="plus" size={18} />Schedule something</button></div>}
+          {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('services', { schedule: true })}><Icon name="plus" size={18} />Schedule a service</button></div>}
         </section>
       )}
 
@@ -165,5 +167,64 @@ function Readiness({ entry, content, channelCount }: { entry: Entry; content?: C
         ))}
       </div>
     </Section>
+  )
+}
+
+const STEP_OPEN: Record<string, Open> = { schedule: { view: 'schedules' }, kit: { studio: 'brand' }, recording: { studio: 'files' } }
+const STEP_ICON: Record<string, IconName> = { channels: 'channels', team: 'people', alerts: 'bell', schedule: 'calendar', recording: 'video', kit: 'brush', voice: 'spark', pictures: 'image' }
+
+/** The church's first-week list: what is set up once, worked out from what exists. Steps the person can't do say who
+ *  does them instead of offering a button that would be refused. Hidden per browser once someone says so. */
+function GetStarted() {
+  const { me, go, ready, channels, entries } = useStore()
+  const key = `getstarted-hidden:${me.org.id}`
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(key) === '1' } catch { return false } })
+  const [showDone, setShowDone] = useState(false)
+  const list = useLoad(() => api.getStarted())
+  // reload when the shared working set changes, so a step ticks itself off after you come back
+  const sig = `${channels.length}:${entries.length}`
+  const [seen, setSeen] = useState(sig)
+  if (sig !== seen) { setSeen(sig); void list.reload() }
+  if (hidden || !ready || !list.data || list.data.done === list.data.total) return null
+  const { steps, done, total } = list.data
+  const mine = steps.filter((s) => !s.done && s.can)
+  const theirs = steps.filter((s) => !s.done && !s.can)
+  const finished = steps.filter((s) => s.done)
+  const hide = () => { try { localStorage.setItem(key, '1') } catch { /* optional */ } setHidden(true) }
+  return (
+    <section className="card setup" aria-label="Get set up">
+      <div className="setup-head">
+        <div className="stack-s">
+          <p className="eyebrow">Get set up</p>
+          <h2 className="h-card">{done === 0 ? `Welcome to urPost, ${(me.name || me.email).split(/[\s@]/)[0]}` : `${total - done} ${total - done === 1 ? 'step' : 'steps'} left`}</h2>
+          <p className="muted">Do these once and Sunday runs itself. Each one ticks off on its own.</p>
+        </div>
+        <div className="setup-ring" role="img" aria-label={`${done} of ${total} done`} style={{ ['--p' as string]: `${(done / total) * 100}%` }}><span className="num">{done}/{total}</span></div>
+      </div>
+      {mine.length > 0 && (
+        <ol className="setup-steps">
+          {mine.map((st, i) => (
+            <li key={st.key} className={i === 0 ? 'next' : ''}>
+              <Glyph name={STEP_ICON[st.key] ?? 'check'} tone={i === 0 ? 'gold' : ''} />
+              <span className="row-main"><span className="row-title">{st.title}</span><span className="faint">{st.detail}</span></span>
+              <button className={i === 0 ? 'btn sm primary' : 'btn sm'} onClick={() => go(st.tab as Tab, STEP_OPEN[st.key])}>{st.action}</button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {theirs.length > 0 && (
+        <div className="stack-s">
+          <p className="eyebrow">{mine.length ? 'An Admin sets these up' : 'Waiting on an Admin'}</p>
+          <ul className="setup-theirs">{theirs.map((st) => <li key={st.key}><Icon name={STEP_ICON[st.key] ?? 'check'} size={16} /><span><strong>{st.title}.</strong> {st.detail}</span></li>)}</ul>
+        </div>
+      )}
+      {showDone && (
+        <ul className="setup-done">{finished.map((st) => <li key={st.key}><Icon name="check" size={16} />{st.title}</li>)}</ul>
+      )}
+      <div className="setup-foot">
+        {finished.length > 0 ? <button className="link-btn" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} what's done ({finished.length})</button> : <span />}
+        <button className="link-btn quiet" onClick={hide}>Hide this list</button>
+      </div>
+    </section>
   )
 }

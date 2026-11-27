@@ -12,25 +12,22 @@ export function CutoverScreen() {
   const { data, error, reload } = useLoad(() => api.cutover())
   return (
     <>
-      <PageHead eyebrow="Settings" title="Ready for a real service?" />
+      <PageHead title="Ready for a real service?" lede="What must be set up before a church service goes out from here. This page only reads; it never starts or changes anything." />
       {error && <Notice tone="bad">{error}</Notice>}
       {!data && !error && <Skeleton />}
       {data && (
         <>
-          <Notice tone={data.ready ? 'ok' : ''}>{data.ready ? 'Everything here is ready.' : 'Some things are not ready yet. This page only reads; it never starts or changes anything.'}</Notice>
+          <Notice tone={data.ready ? 'ok' : 'warn'}>{data.ready ? 'Everything here is ready.' : `${data.rows.filter((r) => r.state !== 'ok').length} of ${data.rows.length} still need attention.`}</Notice>
           <div className="list">
             {data.rows.map((r) => (
               <div key={r.key} className="row">
-                <Glyph name={r.state === 'ok' ? 'check' : 'alert'} />
-                <span className="row-main"><span className="row-title">{r.label}</span><span className="faint">{r.detail}</span>
-                  <span className="cluster" style={{ marginTop: 6 }}>
-                    <Pill tone={TONE[r.state]}>{WORD[r.state]}</Pill>
-                    {r.state !== 'ok' && FIX[r.fix] && <button className="btn sm" onClick={() => go(FIX[r.fix])}>Open <Icon name="chevron" size={16} /></button>}
-                  </span></span>
+                <Glyph name={r.state === 'ok' ? 'check' : 'alert'} tone={TONE[r.state]} />
+                <span className="row-main"><span className="row-title">{r.label}</span><span className="faint">{r.detail}</span></span>
+                {r.state !== 'ok' && FIX[r.fix] ? <button className="btn sm" onClick={() => go(FIX[r.fix])}>Fix<Icon name="chevron" size={16} /></button> : <Pill tone={TONE[r.state]}>{WORD[r.state]}</Pill>}
               </div>
             ))}
           </div>
-          <button className="btn" onClick={() => void reload()}>Check again</button>
+          <div><button className="btn" onClick={() => void reload()}>Check again</button></div>
         </>
       )}
     </>

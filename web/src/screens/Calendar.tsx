@@ -54,9 +54,13 @@ export function ServicesScreen() {
       {view === 'month' && <MonthView onOpen={setEntryId} />}
 
       {view !== 'schedules' && view !== 'month' && (!ready ? <Skeleton rows={3} /> : days.length === 0 ? (
-        <Empty icon="calendar" title="Nothing here" action={can(me, 'schedule.edit') && view === 'upcoming' ? <button className="btn primary" onClick={() => setScheduling(true)}>Schedule something</button> : undefined}>
-          Services you schedule appear on their day.
-        </Empty>
+        view === 'upcoming' ? (
+          <Empty icon="calendar" title="No services coming up" action={can(me, 'schedule.edit') ? (
+            <div className="cluster"><button className="btn primary" onClick={() => setView('schedules')}><Icon name="plus" size={18} />Add a weekly schedule</button>
+              <button className="btn" onClick={() => setScheduling(true)}>Schedule one service</button></div>) : undefined}>
+            A weekly schedule makes each week's date for you, and an approved recording fills it. For a one-off, schedule a single service.
+          </Empty>
+        ) : <Empty icon="history" title="Nothing has aired yet">Services that went out, with their receipts, show here.</Empty>
       ) : days.map((d) => {
         const [, m, dd] = d.key.split('-')
         const mon = new Date(Date.UTC(2000, Number(m) - 1, 1)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })

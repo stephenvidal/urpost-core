@@ -140,14 +140,16 @@ export function ChannelTag({ provider, name, label = false, size = 22 }: { provi
   )
 }
 
-export function PageHead({ eyebrow, title, children }: { eyebrow?: string; title: string; children?: ReactNode }) {
+/** Every page starts the same way: an optional eyebrow, the title, one optional sentence, and actions on the right. */
+export function PageHead({ eyebrow, title, lede, children }: { eyebrow?: string; title: string; lede?: ReactNode; children?: ReactNode }) {
   return (
     <header className="page-head">
-      <div>
+      <div className="page-head-text">
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
         <h1 className="h-page">{title}</h1>
+        {lede && <p className="lede">{lede}</p>}
       </div>
-      {children}
+      {children && <div className="page-head-acts">{children}</div>}
     </header>
   )
 }

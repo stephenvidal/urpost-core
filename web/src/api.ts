@@ -258,6 +258,20 @@ export type AlertRow = { id: number; kind: AlertKind; title: string; body: strin
 export type TelegramChat = { id: string; name: string; type: string }
 
 export const ROLES = ['owner', 'admin', 'producer', 'reviewer', 'contributor', 'viewer', 'monitor']
+/** How each role reads in the app, and what it lets a person do, in plain words. */
+export const ROLE_INFO: Record<string, { label: string; does: string }> = {
+  owner: { label: 'Owner', does: 'Everything, including other owners and the church\'s logins.' },
+  admin: { label: 'Admin', does: 'Approves posts and services, connects channels and manages the team.' },
+  producer: { label: 'Producer', does: 'Schedules services, uploads recordings, designs thumbnails and writes posts. An Admin approves.' },
+  reviewer: { label: 'Reviewer', does: 'Reads everything and leaves it for an Admin to approve.' },
+  contributor: { label: 'Contributor', does: 'Uploads files and writes drafts. Can\'t schedule.' },
+  viewer: { label: 'Viewer', does: 'Reads only.' },
+  monitor: { label: 'Monitor', does: 'Reads jobs, add-ons and the activity log for troubleshooting. Changes nothing.' },
+}
+export const roleLabel = (r: string) => ROLE_INFO[r]?.label ?? r
+export type Invite = { id: number; email: string; name: string; role: string; created_at: string; expires_at: string; path?: string; url?: string }
+export type InviteInfo = { org: string; email: string; name: string; role: string; expires_at: string; has_account: boolean }
+export type SetupStep = { key: string; title: string; detail: string; done: boolean; can: boolean; tab: string; action: string }
 
 export type Blocker = { text: string; go: { tab: string; open: Record<string, unknown> | null } }
 
@@ -477,6 +491,14 @@ export const api = {
   setRole: (id: number, role: string) => call<Person>('PATCH', `/api/people/${id}`, { role }),
   editPerson: (id: number, b: { name?: string; role?: string; active?: boolean }) => call<Person>('PATCH', `/api/people/${id}`, b),
   removePerson: (id: number) => call('DELETE', `/api/people/${id}`),
+  invites: () => call<Invite[]>('GET', '/api/people/invites'),
+  invite: (b: { email: string; name: string; role: string }) => call<Invite>('POST', '/api/people/invites', b),
+  revokeInvite: (id: number) => call('DELETE', `/api/people/invites/${id}`),
+  inviteInfo: (token: string) => call<InviteInfo>('GET', `/api/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, b: { name: string; password: string }) => call('POST', `/api/invites/${encodeURIComponent(token)}/accept`, b),
+  renameMe: (name: string) => call<{ name: string }>('PATCH', '/api/auth/me', { name }),
+  changePassword: (current: string, next: string) => call('POST', '/api/auth/password', { current, new: next }),
+  getStarted: () => call<{ steps: SetupStep[]; done: number; total: number }>('GET', '/api/getstarted'),
 }
 
 export type Transcript = { language: string; segments: { start: number; end: number; text: string }[] }

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import security
 from ..deps import Auth, get_db, require
-from ..models import LoginSession, Membership, User
+from ..models import Invite, LoginSession, Membership, User, as_utc, now
 
 router = APIRouter(prefix="/api/people", tags=["people"])
 
@@ -109,4 +111,63 @@ def remove(user_id: int, auth: Auth = Depends(require("people.manage")), db: Ses
     db.query(LoginSession).filter_by(user_id=user_id, org_id=auth.org_id).delete()
     db.delete(m)
     auth.scope.audit("person.remove", db.get(User, user_id).email)
+    return {"ok": True}
+
+
+# ---- Invite links: the person sets their own password ------------------------------------------------------------
+INVITE_DAYS = 7
+
+
+class InviteIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    name: str = Field("", max_length=200)
+    role: str
+
+
+def _invite_row(i: Invite) -> dict:
+    return {"id": i.id, "email": i.email, "name": i.name, "role": i.role,
+            "created_at": as_utc(i.created_at).isoformat(), "expires_at": as_utc(i.expires_at).isoformat()}
+
+
+def _open_invites(auth: Auth) -> list[Invite]:
+    t = now()
+    return [i for i in auth.scope.all(Invite, Invite.used_at.is_(None), Invite.revoked_at.is_(None), order_by=Invite.id)
+            if as_utc(i.expires_at) > t]
+
+
+@router.get("/invites")
+def list_invites(auth: Auth = Depends(require("people.manage"))):
+    return [_invite_row(i) for i in _open_invites(auth)]
+
+
+@router.post("/invites", status_code=201)
+def make_invite(body: InviteIn, request: Request, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
+    """A one-time link, shown once. Opening it lets the person choose their own password and join with this role."""
+    if body.role not in security.ROLES:
+        raise HTTPException(422, "Unknown role")
+    if body.role == "owner" and auth.role != "owner":
+        raise HTTPException(403, "Only an owner can invite an owner")
+    email = body.email.strip().lower()
+    user = db.query(User).filter_by(email=email).first()
+    if user and auth.scope.one(Membership, Membership.user_id == user.id):
+        raise HTTPException(409, "Already on the team")
+    for old in _open_invites(auth):  # a new link for the same address replaces the old one
+        if old.email == email:
+            old.revoked_at = now()
+    token = security.new_token()
+    inv = auth.scope.add(Invite(email=email, name=body.name.strip(), role=body.role, token_hash=security.token_hash(token),
+                                created_by=auth.user.id, expires_at=now() + timedelta(days=INVITE_DAYS)))
+    db.flush()
+    auth.scope.audit("person.invite", email, role=body.role)
+    base = (request.app.state.settings.public_url or "").rstrip("/")
+    return {**_invite_row(inv), "path": f"/?invite={token}", "url": f"{base}/?invite={token}" if base else ""}
+
+
+@router.delete("/invites/{invite_id}")
+def revoke_invite(invite_id: int, auth: Auth = Depends(require("people.manage"))):
+    inv = auth.scope.get(Invite, invite_id)
+    if not inv or inv.used_at or inv.revoked_at:
+        raise HTTPException(404, "No open invite")
+    inv.revoked_at = now()
+    auth.scope.audit("person.invite_revoked", inv.email)
     return {"ok": True}

@@ -1,9 +1,11 @@
 import { BUILD } from '../build'
-import { api, can, type BinItem } from '../api'
+import { useState } from 'react'
+import { api, can, roleLabel, ROLE_INFO, type BinItem } from '../api'
+import { PasswordInput } from './Auth'
 import type { ThemeCtl } from '../App'
 import { useStore, type Tab } from '../store'
 import { THEMES, themeVars, type Mode } from '../theme'
-import { Empty, Glyph, Icon, PageHead, Pill, Skeleton, dateShort, useDo, useLoad, type IconName } from '../ui'
+import { Avatar, Empty, Field, Glyph, Icon, PageHead, Pill, Skeleton, dateShort, useDo, useLoad, type IconName } from '../ui'
 
 type Item = { tab: Tab; icon: IconName; title: string; blurb: string; perm?: string }
 const GROUPS: { title: string; items: Item[] }[] = [
@@ -31,9 +33,17 @@ const GROUPS: { title: string; items: Item[] }[] = [
 
 export function SettingsScreen() {
   const { me, go } = useStore()
+  const who = me.name || me.email
   return (
     <>
       <PageHead eyebrow={me.org.name} title="Settings" />
+      <div className="list">
+        <button className="row" onClick={() => go('account')}>
+          <Avatar name={who} />
+          <span className="row-main"><span className="row-title">{who}</span><span className="faint">{roleLabel(me.role)} · Your name, password and sign out</span></span>
+          <span className="chev"><Icon name="chevron" size={20} /></span>
+        </button>
+      </div>
       {GROUPS.map((g) => {
         const items = g.items.filter((i) => !i.perm || can(me, i.perm))
         if (!items.length) return null
@@ -58,6 +68,51 @@ export function SettingsScreen() {
 }
 
 const MODES: { id: Mode; label: string }[] = [{ id: 'auto', label: 'Match device' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
+
+/** The signed-in person's own account: their name, their password, and signing out. */
+export function AccountScreen({ onSignOut }: { onSignOut: () => void }) {
+  const { me } = useStore()
+  const [name, setName] = useState(me.name)
+  const [saved, setSaved] = useState(me.name)
+  const [pw, setPw] = useState({ current: '', next: '', again: '' })
+  const { busy, run } = useDo()
+  const mismatch = pw.again.length > 0 && pw.again !== pw.next
+  return (
+    <>
+      <PageHead title="Your account" lede={`Signed in as ${me.email}, ${roleLabel(me.role)} at ${me.org.name}.`} />
+      <section className="card pad stack">
+        <h2 className="h-card">Your name</h2>
+        <p className="muted">Shown on what you write, approve and schedule, and in the team list.</p>
+        <form className="field-row" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.renameMe(name.trim()), 'Name saved')) setSaved(name.trim()) }}>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} aria-label="Your name" autoComplete="name" />
+          <button className="btn" disabled={busy || name.trim() === saved}>Save</button>
+        </form>
+      </section>
+      <section className="card pad stack">
+        <h2 className="h-card">Password</h2>
+        <p className="muted">Changing it signs you out on every other device. This one stays signed in.</p>
+        <form className="stack" onSubmit={async (e) => {
+          e.preventDefault()
+          if (mismatch) return
+          if (await run(() => api.changePassword(pw.current, pw.next), 'Password changed')) setPw({ current: '', next: '', again: '' })
+        }}>
+          <Field label="Current password"><PasswordInput value={pw.current} onChange={(v) => setPw({ ...pw, current: v })} autoComplete="current-password" label="Current password" /></Field>
+          <div className="two-up">
+            <Field label="New password, 10 or more characters"><PasswordInput value={pw.next} onChange={(v) => setPw({ ...pw, next: v })} minLength={10} autoComplete="new-password" label="New password" /></Field>
+            <Field label="New password again"><PasswordInput value={pw.again} onChange={(v) => setPw({ ...pw, again: v })} minLength={10} autoComplete="new-password" label="New password again" /></Field>
+          </div>
+          {mismatch && <p className="faint bad-ink">The two new passwords don't match yet.</p>}
+          <div><button className="btn primary" disabled={busy || mismatch || !pw.current || pw.next.length < 10}>Change password</button></div>
+        </form>
+      </section>
+      <section className="card pad stack">
+        <h2 className="h-card">What you can do</h2>
+        <p className="muted">{ROLE_INFO[me.role]?.does ?? ''} An owner or admin can change your role under Settings › Team.</p>
+      </section>
+      <div><button className="btn" onClick={onSignOut}><Icon name="out" size={18} />Sign out</button></div>
+    </>
+  )
+}
 
 export function AppearanceScreen({ theme }: { theme: ThemeCtl }) {
   const { choice, set } = theme

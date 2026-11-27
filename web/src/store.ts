@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 import type { Channel, Content, Entry, Me } from './api'
 
-export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups'
+export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account'
 
-export type Open = { content?: number; entry?: number; schedule?: boolean; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean }
+export type Open = { content?: number; entry?: number; schedule?: boolean; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean; studio?: 'files' | 'templates' | 'brand' }
 
 /** What every screen shares: who is signed in and the working set (content, calendar, channels). */
 export interface Store {
