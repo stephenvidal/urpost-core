@@ -22,9 +22,11 @@ export function CutoverScreen() {
             {data.rows.map((r) => (
               <div key={r.key} className="row">
                 <Glyph name={r.state === 'ok' ? 'check' : 'alert'} />
-                <span className="row-main"><span className="row-title">{r.label}</span><span className="faint">{r.detail}</span></span>
-                <Pill tone={TONE[r.state]}>{WORD[r.state]}</Pill>
-                {r.state !== 'ok' && FIX[r.fix] && <button className="btn sm" onClick={() => go(FIX[r.fix])}>Open <Icon name="chevron" size={16} /></button>}
+                <span className="row-main"><span className="row-title">{r.label}</span><span className="faint">{r.detail}</span>
+                  <span className="cluster" style={{ marginTop: 6 }}>
+                    <Pill tone={TONE[r.state]}>{WORD[r.state]}</Pill>
+                    {r.state !== 'ok' && FIX[r.fix] && <button className="btn sm" onClick={() => go(FIX[r.fix])}>Open <Icon name="chevron" size={16} /></button>}
+                  </span></span>
               </div>
             ))}
           </div>
