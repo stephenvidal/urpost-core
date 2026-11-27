@@ -8,7 +8,7 @@ export function AskAiScreen() {
   const { busy, run } = useDo()
   return (
     <>
-      <PageHead eyebrow="Settings" title="Ask urPost" />
+      <PageHead title="Ask urPost" lede="The AI that turns a typed sentence into a plan you approve. Your own key, with a monthly spending limit." />
       {!v.data ? <Skeleton rows={2} height={120} /> : <Form key={v.data.key_tail + v.data.provider + v.data.model + v.data.base_url} d={v.data} busy={busy}
         onSave={(b) => run(async () => { await api.saveAskAi(b); await v.reload() }, 'Saved')}
         onRemove={() => { if (window.confirm('Remove the AI key? Ask will go back to search only.')) void run(async () => { await api.removeAskKey(); await v.reload() }, 'Key removed') }} />}

@@ -19,19 +19,17 @@ export function WorkspaceCover({ media, designs, canUpload }: { media: Media[]; 
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setChoosing(false); setClearing(false); await settings.reload()
-        setError('The workspace default changed. Review the refreshed version before choosing again; nothing was retried.')
+        setError('Someone else changed the default just now. Look at it again before choosing; nothing was changed.')
       } else setError(e instanceof Error ? e.message : String(e))
       throw e
     } finally { setBusy(false) }
   }
-  return <section className="thumb-panel stack-s" aria-label="Workspace default cover">
-    <span className="eyebrow">Workspace upcoming cover</span>
-    <p className="muted">Optional default for new broadcasts. Existing drafts and approvals never change when this changes.</p>
-    {settings.error ? <Notice tone="warn">Could not load workspace default. {settings.error} <button type="button" className="btn sm" onClick={() => void settings.reload()}>Refresh</button></Notice> : !settings.data ? <span className="faint">Loading…</span> : <>
-      {settings.data.upcoming_thumbnail_id ? <div className="thumb-now"><img src={`/api/library/${settings.data.upcoming_thumbnail_id}/file`} alt="Current workspace default" /></div> : <span className="faint">No default selected.</span>}
-      <span className="faint">Version {settings.data.version}</span>
-      <div className="cluster"><button className="btn sm" type="button" disabled={busy} onClick={() => { setChoosing(true); setClearing(false); setError('') }}>Choose default</button>
-        {settings.data.upcoming_thumbnail_id && !clearing && <button className="btn sm quiet" type="button" disabled={busy} onClick={() => { setClearing(true); setChoosing(false) }}>Clear default</button>}
+  return <section className="card pad stack" aria-label="Default thumbnail">
+    <p className="muted">Optional. New services start with this picture until someone designs one for them. Drafts and approved services never change when it changes.</p>
+    {settings.error ? <Notice tone="warn">Could not load the default thumbnail. {settings.error} <button type="button" className="btn sm" onClick={() => void settings.reload()}>Refresh</button></Notice> : !settings.data ? <span className="faint">Loading…</span> : <>
+      {settings.data.upcoming_thumbnail_id ? <div className="thumb-now"><img src={`/api/library/${settings.data.upcoming_thumbnail_id}/file`} alt="Current default thumbnail" /></div> : <span className="faint">No default chosen.</span>}
+      <div className="cluster"><button className="btn sm" type="button" disabled={busy} onClick={() => { setChoosing(true); setClearing(false); setError('') }}>{settings.data.upcoming_thumbnail_id ? 'Change' : 'Choose a picture'}</button>
+        {settings.data.upcoming_thumbnail_id && !clearing && <button className="btn sm quiet" type="button" disabled={busy} onClick={() => { setClearing(true); setChoosing(false) }}>Clear</button>}
         {clearing && <><button className="btn sm danger" type="button" disabled={busy} onClick={() => void save(null).catch(() => {})}>Confirm clear</button><button className="btn sm" type="button" onClick={() => setClearing(false)}>Cancel</button></>}
       </div>
       {choosing && <CoverPicker items={items} canUpload={canUpload} onCancel={() => setChoosing(false)} onUse={save} />}

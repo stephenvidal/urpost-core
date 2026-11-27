@@ -33,7 +33,7 @@ function sampleOf(f: BrandData): string {
 }
 
 export function BrandScreen() {
-  const { me, go } = useStore()
+  const { me } = useStore()
   const state = useLoad(() => api.brand())
   const { busy, run } = useDo()
   const tz = me.org.timezone
@@ -43,12 +43,7 @@ export function BrandScreen() {
 
   return (
     <>
-      <PageHead eyebrow="Brand voice" title="How we sound">
-        <button className="btn sm quiet" onClick={() => go(me.permissions.includes('addons.manage') ? 'addons' : 'content')}>Done</button>
-      </PageHead>
-      <p className="lede" style={{ marginBottom: 4 }}>
-        Written down once. Every AI draft follows the approved version: titles, descriptions and clip captions. AI never approves it, and a draft changes nothing until a person does.
-      </p>
+      <PageHead title="Brand voice" lede="How posts should sound, written down once. Every AI draft follows the approved version. AI never approves it, and a draft changes nothing until a person does." />
       {state.error && <Notice tone="bad">{state.error}</Notice>}
       {!data ? <Skeleton rows={3} /> : (
         <>

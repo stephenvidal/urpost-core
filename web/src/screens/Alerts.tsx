@@ -43,10 +43,7 @@ export function AlertsScreen() {
 
   return (
     <>
-      <PageHead eyebrow="Alerts" title="Who hears when something goes wrong" />
-      <p className="muted" style={{ marginBottom: 16, maxWidth: '62ch' }}>
-        During a broadcast nobody has to watch the screen. If a stream drops, can't start or needs a decision, a message goes straight to your phone, and another when it's back on air.
-      </p>
+      <PageHead title="Alerts" lede="Nobody has to watch the screen during a broadcast. If a stream drops, can't start or needs a decision, a message goes straight to your phone, and another when it's back on air." />
       <Section title="Where alerts go">
         {s === null ? <Skeleton rows={2} /> : (
           <div className="list">

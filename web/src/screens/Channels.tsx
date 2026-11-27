@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, can, type Channel, type ChannelUsage, type ConnectApps, type Provider } from '../api'
 import { useStore } from '../store'
-import { dateShort, Empty, PlatformMark, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
+import { dateShort, Empty, PlatformMark, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
 
 const TONE: Record<Channel['status'], Tone> = { connected: 'ok', error: 'bad', unchecked: 'warn', removed: '' }
 const LABEL: Record<Channel['status'], string> = { connected: 'Connected', error: 'Needs attention', unchecked: 'Not checked', removed: 'Removed' }
@@ -17,12 +17,12 @@ export function ChannelsScreen() {
   const manage = can(me, 'channels.manage')
   return (
     <>
-      <PageHead eyebrow="Channels" title="Where we post">
+      <PageHead title="Channels" lede="The church's YouTube, Facebook and Instagram logins. Nothing is ever sent to a channel until its login has been checked.">
         {manage && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add</button>}
       </PageHead>
       {!ready ? <Skeleton rows={2} /> : channels.length === 0 ? (
-        <Empty icon="channels" title="No channels yet" action={manage ? <button className="btn primary" onClick={() => setAdding(true)}>Add a channel</button> : undefined}>
-          Connect the church's pages here. Nothing is ever sent to a channel until its login has been checked.
+        <Empty icon="channels" title="No channels connected" action={manage ? <button className="btn primary" onClick={() => setAdding(true)}>Add a channel</button> : undefined}>
+          Start with the church's YouTube channel or Facebook Page. Sign in once and urPost checks the login before anything goes out.
         </Empty>
       ) : (
         <div className="list">
@@ -331,10 +331,10 @@ function WebsitePlayer({ canManage }: { canManage: boolean }) {
     try { await navigator.clipboard.writeText(text); toast(`${what} copied`) } catch { toast('Select it and copy by hand', 'bad') }
   }
   return (
-    <section className="card stack" style={{ marginTop: 24 }} aria-label="Website player">
-      <div>
-        <div className="eyebrow">Website player</div>
-        <h2 style={{ margin: '2px 0 4px' }}>Show our services on the church website</h2>
+    <Section title="Website player">
+    <section className="card pad stack" aria-label="Website player">
+      <div className="stack-s">
+        <h2 className="h-card">Show our services on the church website</h2>
         <p className="muted" style={{ margin: 0 }}>Paste one line into your site, the way you would a YouTube video. It shows the service that is on air, or a countdown to the next Public one, and switches by itself. Nothing private is shown.</p>
       </div>
       {info.enabled && info.snippet ? (
@@ -351,11 +351,12 @@ function WebsitePlayer({ canManage }: { canManage: boolean }) {
           </details>
         </>
       ) : (
-        <div className="cluster" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <form className="field-row end" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.setPlayer(true, slug.trim() || undefined), 'Website player is on')) await player.reload() }}>
           <Field label="Name in the address"><input className="input" value={slug} placeholder={info.default_slug} onChange={(e) => setSlug(e.target.value)} /></Field>
-          <button className="btn primary" disabled={busy} onClick={async () => { if (await run(() => api.setPlayer(true, slug.trim() || undefined), 'Website player is on')) await player.reload() }}>Turn on</button>
-        </div>
+          <button className="btn primary" disabled={busy}>Turn on</button>
+        </form>
       )}
     </section>
+    </Section>
   )
 }

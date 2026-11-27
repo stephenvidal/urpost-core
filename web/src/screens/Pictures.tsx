@@ -8,7 +8,7 @@ export function PicturesScreen() {
   const { busy, run } = useDo()
   return (
     <>
-      <PageHead eyebrow="Settings" title="AI pictures" />
+      <PageHead title="AI pictures" lede="The service that makes backgrounds for thumbnails and posts. Your own key, a monthly limit, and an option for no faces." />
       {!v.data ? <Skeleton rows={2} height={120} /> : <Form key={v.data.key_tail + v.data.model + v.data.base_url} d={v.data} busy={busy}
         onSave={(b) => run(async () => { await api.savePictures(b); await v.reload() }, 'Saved')}
         onRemove={() => { if (window.confirm('Remove the picture service key? Pictures already made stay in the library.')) void run(async () => { await api.removePictureKey(); await v.reload() }, 'Key removed') }} />}

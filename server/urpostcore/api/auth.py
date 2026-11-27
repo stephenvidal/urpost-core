@@ -116,3 +116,85 @@ def me(auth: Auth = Depends(current), db: Session = Depends(get_db)):
         "org": {"id": org.id, "slug": org.slug, "name": org.name, "timezone": org.timezone},
         "permissions": sorted(p for p in security.PERMISSIONS if security.can(auth.role, p)),
     }
+
+
+# ---- Invite links -------------------------------------------------------------------------------------------------
+class AcceptIn(BaseModel):
+    name: str = Field("", max_length=200)
+    password: str = Field(min_length=10, max_length=200)
+
+
+@router.get("/invites/{token}")
+def invite_info(token: str, db: Session = Depends(get_db)):
+    """What the invite page shows before the person picks a password. Names the church, the address and the role."""
+    inv = accounts.open_invite(db, token)
+    if not inv:
+        raise HTTPException(404, "This invite link has expired or was already used. Ask for a new one.")
+    org = db.get(Organization, inv.org_id)
+    existing = db.query(User).filter_by(email=inv.email).first()
+    return {"org": org.name, "email": inv.email, "name": inv.name, "role": inv.role,
+            "expires_at": inv.expires_at.isoformat(), "has_account": existing is not None}
+
+
+@router.post("/invites/{token}/accept")
+def accept_invite(token: str, body: AcceptIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Joins the team. A new address chooses its password here; an address that already has an account proves it with
+    that account's password (never replaced by an invite)."""
+    ip = client_ip(request)
+    recent = [t for t in _failures.get(ip, []) if time.monotonic() - t < WINDOW_S]
+    if len(recent) >= MAX_FAILURES:
+        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    inv = accounts.open_invite(db, token)
+    if not inv:
+        raise HTTPException(404, "This invite link has expired or was already used. Ask for a new one.")
+    user = db.query(User).filter_by(email=inv.email).first()
+    if user:
+        if not security.verify_password(user.password_hash, body.password):
+            _failures[ip].append(time.monotonic())
+            raise HTTPException(401, "That isn't the password for this account")
+        if accounts.has_membership(db, user.id, inv.org_id):
+            raise HTTPException(409, "You're already on this team. Sign in instead.")
+    if not accounts.claim_invite(db, inv):
+        raise HTTPException(404, "This invite link was just used. Sign in instead.")
+    if not user:
+        user = User(email=inv.email, name=(body.name.strip() or inv.name), password_hash=security.hash_password(body.password))
+        db.add(user)
+        db.flush()
+    elif body.name.strip() and not user.name:
+        user.name = body.name.strip()
+    accounts.join(db, inv, user.id)
+    _start_session(request, response, db, user, inv.org_id)
+    return {"ok": True}
+
+
+# ---- Your own account ---------------------------------------------------------------------------------------------
+class AccountIn(BaseModel):
+    name: str = Field(max_length=200)
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str = Field(min_length=10, max_length=200)
+
+
+@router.patch("/auth/me")
+def rename_me(body: AccountIn, auth: Auth = Depends(current)):
+    auth.user.name = body.name.strip()
+    return {"name": auth.user.name}
+
+
+@router.post("/auth/password")
+def change_password(body: PasswordIn, request: Request, auth: Auth = Depends(current), db: Session = Depends(get_db)):
+    """Changes your password and signs you out everywhere else; this browser stays signed in."""
+    token = request.cookies.get(COOKIE)
+    if not token:
+        raise HTTPException(403, "Sign in with your password first")
+    if not security.verify_password(auth.user.password_hash, body.current):
+        raise HTTPException(401, "Your current password isn't right")
+    if body.new == body.current:
+        raise HTTPException(422, "Choose a new password, not the same one")
+    auth.user.password_hash = security.hash_password(body.new)
+    db.query(LoginSession).filter(LoginSession.user_id == auth.user.id,
+                                  LoginSession.token_hash != security.token_hash(token)).delete()
+    auth.scope.audit("person.password", str(auth.user.id))
+    return {"ok": True}

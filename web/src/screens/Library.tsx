@@ -1,10 +1,10 @@
+import { createPortal } from 'react-dom'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, type Blocker, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
+import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
 import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
 import { FileManager } from './FileManager'
-import { WorkspaceCover } from './WorkspaceCover'
 
 type Sending = { key: number; name: string; size: number; kind: string; file?: File; state: 'waiting' | 'sending' | 'done' | 'failed'; p?: Progress; error?: string; ctrl?: AbortController }
 let nextKey = 1
@@ -144,13 +144,15 @@ export function LibraryScreen() {
   const kidsOf = (id: number) => (lib.data ?? []).filter((m) => m.parent_id === id)
   const reloadAll = async () => { await Promise.all([lib.reload(), jobs.reload()]) }
   const mayDesign = can(me, 'library.write')
+  const [acts, setActs] = useState<HTMLElement | null>(null)
+  useEffect(() => setActs(document.getElementById('studio-acts')), [])
 
   return (
     <>
-      <PageHead eyebrow="Library" title="Files">
-        {mayDesign && <button className="btn sm quiet" onClick={() => setMake(true)}><Icon name="image" size={18} />Make a picture</button>}
-        {mayDesign && <button className="btn sm quiet" onClick={() => setStudio({})}><Icon name="brush" size={18} />New design</button>}
-      </PageHead>
+      {mayDesign && acts && createPortal(<>
+        <button className="btn sm" onClick={() => setStudio({})}><Icon name="brush" size={18} />New design</button>
+        <button className="btn sm" onClick={() => setMake(true)}><Icon name="spark" size={18} />Make a picture</button>
+      </>, acts)}
       <div className="upload-zone">
         {can(me, 'library.write') && (
           <label className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
@@ -181,7 +183,6 @@ export function LibraryScreen() {
           onOpenMedia={(m) => { setSel(m); setConfirm(false); setBlockers([]) }} onOpenDesign={setDesign}
           onChanged={async () => { await Promise.all([lib.reload(), designs.reload()]) }} />
       )}
-      {can(me, 'library.settings') && <div style={{ marginTop: '1.5rem' }}><WorkspaceCover media={lib.data ?? []} designs={designs.data ?? []} canUpload={can(me, 'library.write')} /></div>}
       {sel && (
         <Sheet title={sel.title} eyebrow={sel.kind} onClose={() => setSel(null)}>
           {can(me, 'library.write') && <RenameForm m={sel} onSaved={async (m) => { setSel(m); await lib.reload() }} />}

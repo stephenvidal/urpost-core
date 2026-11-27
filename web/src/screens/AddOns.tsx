@@ -36,12 +36,9 @@ export function AddOnsScreen() {
   const reload = async () => { await Promise.all([tokens.reload(), bundled.reload(), jobs.reload()]) }
   return (
     <>
-      <PageHead eyebrow="Add-ons" title="Helpers that plug in">
+      <PageHead title="Add-ons" lede="Separate programs, like transcripts, that do work for us. They can read files and write drafts, but never approve anything or touch a broadcast.">
         <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add</button>
       </PageHead>
-      <p className="muted" style={{ marginBottom: 16, maxWidth: '60ch' }}>
-        An add-on is a separate program, like transcripts, that does work for us. It can read files and write drafts, but it can never approve anything or touch a broadcast.
-      </p>
       <Section title="Included with this server">
         {bundled.data === null ? <Skeleton rows={2} /> : (
           <div className="list">

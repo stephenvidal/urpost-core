@@ -14,7 +14,7 @@ export function BackupsScreen() {
   const when = (iso: string | null) => (iso ? `${dateShort(iso, tz)} ${timeOf(iso, tz)}` : 'never')
   return (
     <>
-      <PageHead eyebrow="Settings" title="Backups" />
+      <PageHead title="Backups" lede="A copy of everything is made each night on this server, and an encrypted copy can go to R2 in case the server is lost." />
       {error && <Notice tone="bad">{error}</Notice>}
       {!s && !error && <Skeleton />}
       {s && (
