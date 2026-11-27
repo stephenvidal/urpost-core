@@ -31,6 +31,8 @@ stream key; say "set" or "not set".
 ### Part A: the new team member joins
 1. **Invite.** As the admin: `POST /api/people/invites {"email":"producer-006@nsystems.live","name":"Test Producer 006","role":"producer"}`.
    Record the status code and `expires_at`; take the token from `path` (`/?invite=<token>`) without printing it.
+   Also record `emailed` (`sent`, `failed: …` or `not set up: …`): invites are now emailed through the mail login in
+   Alerts › Email, to the test address only. `not set up` is 🟡 (Stephen hasn't saved a mail server), `failed` is 🔴 with the words.
    `GET /api/people/invites` lists it. Then, with a **fresh** cookie jar (no admin cookie): `GET /api/invites/<token>`
    must name the organization, the address and role `producer`, `has_account: false`. Make a random 24-character
    password, append `TEST_PRODUCER_PASSWORD=<it>` to the secrets file (still 0600), and
@@ -115,6 +117,7 @@ plus one line of evidence each):
 ## Checklist
 New team member
 - [ ] Invite link made, opened, accepted; used link refused (1)
+- [ ] Invite emailed to the test address (1)
 - [ ] Join page screenshot at phone width (1)
 - [ ] Get set up list matches the producer's role (2)
 - [ ] Own password change signs out the old one (3)
