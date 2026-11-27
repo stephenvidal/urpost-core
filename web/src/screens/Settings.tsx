@@ -23,6 +23,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips and the NAS', perm: 'addons.manage' },
   ] },
   { title: 'Housekeeping', items: [
+    { tab: 'backups', icon: 'bin', title: 'Backups', blurb: 'The nightly backup and its encrypted off-site copy in R2', perm: 'library.settings' },
     { tab: 'appearance', icon: 'sun', title: 'Appearance', blurb: 'Theme, light or dark' },
     { tab: 'bin', icon: 'bin', title: 'Recently removed', blurb: 'Bring back what was removed in the last 30 days' },
   ] },

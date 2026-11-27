@@ -9,14 +9,14 @@ from sqlalchemy import Engine
 
 from .alerts import Alerter
 from .backup import Backups
-from .api import activity, addons, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, public, series, streambox as streambox_api, thumbnail_settings
+from .api import activity, addons, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, public, series, streambox as streambox_api, thumbnail_settings
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
 from .broadcast.engine import Broadcaster
 from .publisher import Publisher
 from .offload import OffloadRunner
-from . import r2
+from . import offsite, r2
 from .comments import CommentReader
 from .series import SeriesRunner
 from .streambox import StreamboxWatcher
@@ -32,7 +32,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     publisher = Publisher(settings, factory, box)
     broadcaster = Broadcaster(settings, factory, box)
     alerter = Alerter(settings, factory, box)
-    backups = Backups(settings)
+    backups = Backups(settings, after=lambda zp: offsite.run_all(settings, factory, box, zp, transport=getattr(app.state, "r2_transport", None)))
     series_runner = SeriesRunner(factory, broadcaster)
     offloader = OffloadRunner(settings, factory)
     video_linker = VideoLinker(factory)
@@ -67,7 +67,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
     app.state.alerter, app.state.streambox = alerter, streambox_watcher
     app.state.comments = comment_reader
-    for module in (bin_api, activity, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, series, streambox_api, thumbnail_settings):
+    for module in (bin_api, activity, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, series, streambox_api, thumbnail_settings):
         app.include_router(module.router)
 
     @app.get("/api/health")

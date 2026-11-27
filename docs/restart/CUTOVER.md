@@ -23,3 +23,6 @@ Watch the control room. A destination that drops reconnects by itself. Use Stop 
 
 ## Rollback
 Re-enable the hub's slot and the old publisher cron, and disconnect or pause the church channels in core so it can't also go live.
+
+## Backups and restore
+Settings › Backups turns on an encrypted copy of each nightly backup in your R2 bucket (the login is the one saved in Streambox). The recovery key is shown once; keep it in a password manager. "Test a restore" downloads the newest copy, decrypts it and opens it like a restore. To restore on a new machine: download `backups/core-<day>.zip.enc` from the bucket, then `python -m urpostcore.offsite restore <file.enc> <recovery key> <empty data dir>`.

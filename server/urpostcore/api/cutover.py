@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Request
 
-from .. import alerts, backup, heartbeat
+from .. import alerts, backup, heartbeat, offsite
 from ..deps import Auth, require
 from ..models import Broadcast, Channel, as_utc, now
 from .alerts import _public
@@ -54,6 +54,16 @@ def readiness(request: Request, auth: Auth = Depends(require("channels.manage"))
     age = backup.newest_age_s(s)
     rows.append(_row("backup", "A recent backup", "todo" if age is None else "warn" if age > 2 * 86400 else "ok",
                      "No backup has been made." if age is None else f"Newest is {age / 3600:.0f} hours old."))
+
+    off = offsite.status(db, request.app.state.box, auth.org_id)
+    if not off["enabled"]:
+        rows.append(_row("offsite", "Off-site backup copy", "todo", "Backups only live on this server's disk. Turn on the copy to R2.", "backups"))
+    elif off["last_error"] or not off["last_ok_at"]:
+        rows.append(_row("offsite", "Off-site backup copy", "warn", off["last_error"] or "Turned on; no copy has gone up yet.", "backups"))
+    elif not off["last_verified_at"]:
+        rows.append(_row("offsite", "Off-site backup copy", "warn", "Copies are going up, but a restore test hasn't been run.", "backups"))
+    else:
+        rows.append(_row("offsite", "Off-site backup copy", "ok", "Copied and restore-tested.", "backups"))
 
     soon = [b for b in scope.all(Broadcast, Broadcast.status.in_(("scheduled", "primed")), order_by=Broadcast.publish_at)
             if as_utc(b.publish_at) > now() - timedelta(minutes=1)]
