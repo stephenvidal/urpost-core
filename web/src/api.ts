@@ -1,9 +1,11 @@
 import type { Doc } from './design/doc'
+import type { OrgLook, Prefs } from './theme'
 export type Me = {
   email: string
   name: string
   role: string
-  org: { id: number; slug: string; name: string; timezone: string; church: Church }
+  org: { id: number; slug: string; name: string; timezone: string; church: Church; appearance: OrgLook }
+  prefs: Prefs
   permissions: string[]
 }
 /** Church-wide defaults (the owner sets them once): wording and times the app would otherwise guess. */
@@ -312,6 +314,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   health: () => call<{ ok: boolean }>('GET', '/api/health'),
   me: () => call<Me>('GET', '/api/auth/me'),
+  appearance: () => call<OrgLook>('GET', '/api/appearance'),
+  saveAppearance: (b: Partial<Omit<OrgLook, 'saved'>> & { clear_logo?: boolean; reset?: boolean }) => call<OrgLook>('PUT', '/api/appearance', b),
+  savePrefs: (b: Partial<Prefs>) => call<Prefs>('PUT', '/api/appearance/me', b),
   setupStatus: () => call<{ needs_setup: boolean }>('GET', '/api/setup/status'),
   setup: (b: Record<string, string>) => call('POST', '/api/setup', b),
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),

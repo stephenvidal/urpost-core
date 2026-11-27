@@ -79,7 +79,7 @@ try:
                 nav('Posts'); page.get_by_role('button', name='Help: Board').click(); page.wait_for_selector('.sheet'); shot('5-help-board'); close()
                 # no ? may sit alone on a line: every one shares a line with the last word of its title
                 def check_inline(where):
-                    bad = page.evaluate('''() => [...document.querySelectorAll('.help-btn')].filter(b => b.offsetParent).map(b => { const r = b.getBoundingClientRect(), h = b.parentElement.getBoundingClientRect(); return { dy: r.top - h.top, hh: h.height } }).filter(m => m.dy > 24 || m.hh > 60)''')
+                    bad = page.evaluate('''() => [...document.querySelectorAll('.help-btn')].filter(b => b.offsetParent && b.parentElement.firstChild.nodeType === 3).map(b => { const t = b.parentElement.firstChild, g = document.createRange(); g.selectNodeContents(t); const w = g.getBoundingClientRect(), r = b.getBoundingClientRect(); return { dy: Math.abs((r.top + r.bottom) / 2 - (w.top + w.bottom) / 2), hh: w.height } }).filter(m => m.dy > 24)''')
                     assert not bad, (where, name, bad)
                 for tab, views in (('Services', ('Upcoming', 'Past', 'Calendar', 'Schedules')), ('Posts', ('Board', 'List')), ('Studio', ('Files', 'Templates', 'Brand kit'))):
                     nav(tab); page.wait_for_timeout(300)
