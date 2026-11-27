@@ -729,3 +729,4 @@ body:has(.studio) .build-badge { display: none; }
 .tabs-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .tabs-row .toolbar:empty { display: none; }
 @media (max-width: 559px) { .tabs-row .toolbar { width: 100%; } }
+a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(--on-brand); }
