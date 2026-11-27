@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo, useState } from 'react'
 import { ApiError, api, type DesignRow, type Media } from '../api'
 import { bytes, dateShort, Icon, type IconName, Notice, useToast } from '../ui'
+import { formatsOf, isTranscriptFile, type TranscriptSet, transcriptTitle } from './TranscriptSheet'
 
 /** The file manager: everything in the Library and every saved design, grouped by type, each group sortable. */
 
@@ -13,7 +14,7 @@ export const GROUPS: { id: GroupId; label: string; one: string; icon: IconName }
   { id: 'generated', label: 'Generated pictures', one: 'Generated', icon: 'spark' },
   { id: 'designs', label: 'Designs and thumbnails', one: 'Design', icon: 'brush' },
   { id: 'clips', label: 'Clips', one: 'Clip', icon: 'video' },
-  { id: 'text', label: 'Transcripts and captions', one: 'Transcript', icon: 'text' },
+  { id: 'text', label: 'Transcripts', one: 'Transcript', icon: 'text' },
   { id: 'other', label: 'Other files', one: 'File', icon: 'file' },
 ]
 
@@ -30,7 +31,7 @@ const ext = (f: string) => f.toLowerCase().split('.').pop() ?? ''
 export function classify(m: Media): GroupId {
   const t = m.content_type
   if (m.kind === 'clip') return 'clips'
-  if (m.parent_id !== null && (m.filename === 'transcript.json' || m.filename.startsWith('captions.'))) return 'text'
+  if (isTranscriptFile(m)) return 'text'
   if (t.startsWith('image/')) return m.generated ? 'generated' : 'pictures'
   if (t.startsWith('audio/') || ['mp3', 'm4a', 'wav', 'ogg', 'aac', 'flac'].includes(ext(m.filename))) return 'audio'
   if (t.startsWith('video/') || m.kind === 'recording' || ['mp4', 'm4v', 'mov', 'webm', 'mkv'].includes(ext(m.filename))) return 'video'
@@ -40,7 +41,7 @@ export function classify(m: Media): GroupId {
 
 type Item = {
   key: string; group: GroupId; title: string; size: number; when: string
-  media?: Media; design?: DesignRow; sub: string
+  media?: Media; design?: DesignRow; transcript?: TranscriptSet; sub: string
 }
 
 type Props = {
@@ -50,6 +51,7 @@ type Props = {
   canDelete: boolean
   onOpenMedia: (m: Media) => void
   onOpenDesign: (d: DesignRow) => void
+  onOpenTranscript: (t: TranscriptSet) => void
   onChanged: () => Promise<void>
   /** Extra markers for a file's tile (a transcript status, for instance). */
   badge?: (m: Media) => ReactNode
@@ -74,7 +76,7 @@ const sortItems = (items: Item[], s: SortId) => {
 
 const PREVIEW = 8
 
-export function FileManager({ media, designs, tz, canDelete, onOpenMedia, onOpenDesign, onChanged, badge }: Props) {
+export function FileManager({ media, designs, tz, canDelete, onOpenMedia, onOpenDesign, onOpenTranscript, onChanged, badge }: Props) {
   const toast = useToast()
   const [q, setQ] = useState('')
   const [only, setOnly] = useState<GroupId | 'all'>('all')
@@ -90,18 +92,32 @@ export function FileManager({ media, designs, tz, canDelete, onOpenMedia, onOpen
 
   const all = useMemo<Item[]>(() => {
     const ids = new Set(media.map((m) => m.id))
+    // A recording's transcript files (timed lines, SRT, VTT) are one item: people pick the format when they download.
+    const sets = new Map<number, TranscriptSet>()
+    for (const m of media) {
+      if (!isTranscriptFile(m) || m.design_id) continue
+      const pid = m.parent_id as number
+      const set = sets.get(pid) ?? { parentId: pid, recording: media.find((r) => r.id === pid) ?? null, files: [] }
+      set.files.push(m); sets.set(pid, set)
+    }
+    const texts: Item[] = [...sets.values()].map((t) => {
+      const size = t.files.reduce((a, f) => a + f.size, 0)
+      const when = t.files.reduce((a, f) => (f.created_at > a ? f.created_at : a), t.files[0].created_at)
+      const fmts = formatsOf(t).map((f) => f.label).join(' · ')
+      return { key: `t${t.parentId}`, group: 'text', title: transcriptTitle(t), size, when, transcript: t, sub: `${fmts || 'Captions'} · ${dateShort(when, tz)}` }
+    })
     const files: Item[] = media
       // A design's own picture shows with its design; add-on pictures (poster frames) stay inside their recording.
-      .filter((m) => !m.design_id && (m.parent_id === null || !ids.has(m.parent_id) || classify(m) === 'clips' || classify(m) === 'text'))
+      .filter((m) => !m.design_id && !isTranscriptFile(m) && (m.parent_id === null || !ids.has(m.parent_id) || classify(m) === 'clips'))
       .map((m) => ({ key: `m${m.id}`, group: classify(m), title: m.title, size: m.size, when: m.created_at, media: m,
         sub: `${bytes(m.size)} · ${dateShort(m.created_at, tz)}${m.offloaded ? ' · On the NAS' : ''}` }))
     const ds: Item[] = designs.map((d) => ({ key: `d${d.id}`, group: 'designs', title: d.name, size: 0, when: d.updated_at, design: d,
       sub: `${d.width} × ${d.height} · ${dateShort(d.updated_at, tz)}` }))
-    return [...files, ...ds]
+    return [...files, ...texts, ...ds]
   }, [media, designs, tz])
 
   const needle = q.trim().toLowerCase()
-  const shown = useMemo(() => all.filter((i) => !needle || i.title.toLowerCase().includes(needle) || i.media?.filename.toLowerCase().includes(needle) || (i.media?.alt ?? '').toLowerCase().includes(needle)), [all, needle])
+  const shown = useMemo(() => all.filter((i) => !needle || i.title.toLowerCase().includes(needle) || (i.transcript && ('transcript captions srt vtt subtitles ' + i.transcript.files.map((f) => f.filename).join(' ')).includes(needle)) || i.media?.filename.toLowerCase().includes(needle) || (i.media?.alt ?? '').toLowerCase().includes(needle)), [all, needle])
   const counts = useMemo(() => { const c: Partial<Record<GroupId, number>> = {}; for (const i of shown) c[i.group] = (c[i.group] ?? 0) + 1; return c }, [shown])
   const groups = GROUPS.filter((g) => (counts[g.id] ?? 0) > 0 && (only === 'all' || only === g.id))
   const present = GROUPS.filter((g) => all.some((i) => i.group === g.id))
@@ -113,14 +129,14 @@ export function FileManager({ media, designs, tz, canDelete, onOpenMedia, onOpen
   const toggle = (k: string) => setPicked((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const stopSelecting = () => { setSelecting(false); setPicked(new Set()); setConfirm(false); setRefused([]) }
   const visibleKeys = groups.flatMap((g) => shown.filter((i) => i.group === g.id).map((i) => i.key))
-  const clickItem = (i: Item) => { if (selecting) toggle(i.key); else if (i.media) onOpenMedia(i.media); else if (i.design) onOpenDesign(i.design) }
+  const clickItem = (i: Item) => { if (selecting) toggle(i.key); else if (i.transcript) onOpenTranscript(i.transcript); else if (i.media) onOpenMedia(i.media); else if (i.design) onOpenDesign(i.design) }
 
   const removeSelected = async () => {
     setWorking(true); setConfirm(false)
     const refusedNow: string[] = []; const left = new Set<string>(); let done = 0
     for (const i of all.filter((x) => picked.has(x.key))) {
       try {
-        if (i.media) await api.deleteMedia(i.media.id); else if (i.design) await api.deleteDesign(i.design.id)
+        if (i.transcript) { for (const f of i.transcript.files) await api.deleteMedia(f.id) } else if (i.media) await api.deleteMedia(i.media.id); else if (i.design) await api.deleteDesign(i.design.id)
         done++
       } catch (e) {
         left.add(i.key)

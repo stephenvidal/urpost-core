@@ -5,6 +5,7 @@ import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
 import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
 import { FileManager } from './FileManager'
+import { FormatPicker, TranscriptSheet, type TranscriptSet } from './TranscriptSheet'
 
 type Sending = { key: number; name: string; size: number; kind: string; file?: File; state: 'waiting' | 'sending' | 'done' | 'failed'; p?: Progress; error?: string; ctrl?: AbortController }
 let nextKey = 1
@@ -73,6 +74,7 @@ export function LibraryScreen() {
   const jobs = useLoad(() => api.jobs().catch(() => [] as Job[]))  // only people who queue work can see jobs
   const kinds = useLoad(() => api.jobKinds().catch(() => [] as string[]))
   const [sel, setSel] = useState<Media | null>(null)
+  const [tx, setTx] = useState<TranscriptSet | null>(null)
   const [confirm, setConfirm] = useState(false)
   const designs = useLoad(() => api.designs())
   const [studio, setStudio] = useState<{ id?: number } | null>(null)
@@ -180,7 +182,7 @@ export function LibraryScreen() {
         <Empty icon="library" title="No files yet">Recordings, pictures and documents you add live here and can be attached to content.</Empty>
       ) : (
         <FileManager media={lib.data} designs={designs.data} tz={tz} canDelete={can(me, 'library.delete')}
-          onOpenMedia={(m) => { setSel(m); setConfirm(false); setBlockers([]) }} onOpenDesign={setDesign}
+          onOpenMedia={(m) => { setSel(m); setConfirm(false); setBlockers([]) }} onOpenDesign={setDesign} onOpenTranscript={setTx}
           onChanged={async () => { await Promise.all([lib.reload(), designs.reload()]) }} />
       )}
       {sel && (
@@ -229,6 +231,8 @@ export function LibraryScreen() {
           </div>
         </Sheet>
       )}
+      {tx && <TranscriptSheet set={tx} tz={tz} onClose={() => setTx(null)} onOpenRecording={(m) => { setTx(null); setSel(m); setConfirm(false); setBlockers([]) }}
+        onChanged={async () => { await lib.reload() }} />}
       {design && <DesignSheet d={design} onClose={() => setDesign(null)} onEdit={() => { setStudio({ id: design.id }); setDesign(null) }}
         onDeleted={async () => { setDesign(null); await Promise.all([designs.reload(), lib.reload()]) }} />}
       {studio && (
@@ -337,8 +341,8 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
         <div className="stack-s">
           <div className="cluster" style={{ flexWrap: 'wrap' }}>
             <button className="btn sm" onClick={() => void run(async () => setText(await getTranscript(doc.id)))}>{text ? 'Reload' : 'Read it'}</button>
-            {files.filter((f) => f.filename.startsWith('captions.')).map((f) => <a key={f.id} className="btn sm quiet" href={`/api/library/${f.id}/file`}>{f.filename}</a>)}
           </div>
+          <FormatPicker set={{ parentId: media.id, recording: media, files }} />
           {text && (
             <div className="transcript" style={{ maxHeight: 280, overflow: 'auto' }}>
               {text.segments.length === 0 ? <p className="muted">No speech was found.</p> : text.segments.map((s, i) => (
