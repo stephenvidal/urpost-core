@@ -3,9 +3,11 @@ export type Me = {
   email: string
   name: string
   role: string
-  org: { id: number; slug: string; name: string; timezone: string }
+  org: { id: number; slug: string; name: string; timezone: string; church: Church }
   permissions: string[]
 }
+/** Church-wide defaults (the owner sets them once): wording and times the app would otherwise guess. */
+export type Church = { service_name: string; service_day: number; service_time: string; study_name: string; study_day: number; study_time: string; speaker: string; default_privacy: string; saved: boolean }
 export type Revision = {
   rev: number
   body: string
@@ -340,6 +342,8 @@ export const api = {
   uploadLimits: () => call<import('./upload').UploadLimits>('GET', '/api/library/limits'),
   setUploadLimit: (mb: number | null) => call<import('./upload').UploadLimits>('PUT', '/api/library/limits', { upload_limit_mb: mb }),
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
+  church: () => call<Church & { name: string; timezone: string }>('GET', '/api/church'),
+  saveChurch: (b: Partial<Omit<Church, 'saved'>> & { timezone?: string; name?: string }) => call<Church & { name: string; timezone: string }>('PUT', '/api/church', b),
   brandKit: () => call<BrandKit>('GET', '/api/studio/brand'),
   saveBrandKit: (b: Partial<Pick<BrandKit, 'colors' | 'heading_font' | 'body_font'>> & { logo_media_id?: number; clear_logo?: boolean }) => call<BrandKit>('PUT', '/api/studio/brand', b),
   templates: () => call<TemplateRow[]>('GET', '/api/studio/templates'),

@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
+import { HelpButton, dateShort, Empty, Field, Glyph, Icon, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer } from './Library'
 import { Board, MakePostsSheet } from './Board'
@@ -41,7 +41,7 @@ export function ContentScreen() {
       <div className="cluster"><div className="seg" role="group" aria-label="View">
         <button aria-pressed={view === 'board'} onClick={() => pick('board')}>Board</button>
         <button aria-pressed={view === 'list'} onClick={() => pick('list')}>List</button>
-      </div></div>
+      </div><HelpButton topic={`posts.${view}`} /></div>
       {view === 'board' && (ready ? <Board onOpen={setSelected} onMake={() => setMaking(true)} /> : <Skeleton rows={4} />)}
       {view === 'list' && <div><div className="seg" role="group" aria-label="Filter">
         {(['all', 'needs', 'approved', ...(archived.length || filter === 'archived' ? ['archived'] : [])] as Filter[]).map((f) => (

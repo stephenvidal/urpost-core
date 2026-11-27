@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import accounts, security
+from .. import accounts, church, security
 from ..deps import COOKIE, Auth, client_ip, current, get_db
 from ..models import LoginSession, Membership, Organization, User
 
@@ -113,7 +113,7 @@ def me(auth: Auth = Depends(current), db: Session = Depends(get_db)):
         "email": auth.user.email,
         "name": auth.user.name,
         "role": auth.role,
-        "org": {"id": org.id, "slug": org.slug, "name": org.name, "timezone": org.timezone},
+        "org": {"id": org.id, "slug": org.slug, "name": org.name, "timezone": org.timezone, "church": church.view(org)},
         "permissions": sorted(p for p in security.PERMISSIONS if security.can(auth.role, p)),
     }
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
 import { OpenSlots, SchedulesPanel } from './Services'
-import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
+import { HelpButton, dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'month' | 'schedules'
 const VIEWS: { id: View; label: string }[] = [{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }, { id: 'month', label: 'Calendar' }, { id: 'schedules', label: 'Schedules' }]
@@ -46,9 +46,9 @@ export function ServicesScreen() {
       <PageHead eyebrow={me.org.name} title="Services">
         {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule a service</button>}
       </PageHead>
-      <div><div className="seg" role="group" aria-label="View">
+      <div className="seg-row"><div className="seg" role="group" aria-label="View">
         {VIEWS.map((v) => <button key={v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)}>{v.label}</button>)}
-      </div></div>
+      </div><HelpButton topic={`services.${view}`} /></div>
       {view === 'upcoming' && <OpenSlots />}
       {view === 'schedules' && <SchedulesPanel />}
       {view === 'month' && <MonthView onOpen={setEntryId} />}

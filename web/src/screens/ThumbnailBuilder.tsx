@@ -9,6 +9,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
 import { useStore } from '../store'
 import { BackLayer } from '../ui'
+import { standIns } from '../design/standins'
 import { hasSlots, reuse, threeLooks } from '../design/autodesign'
 import { exportJpeg, loadFonts, render, type Doc, type Images } from '../design/doc'
 import { initialStyle, makeCoreDoc, styleFromDoc, type BuilderStyle } from '../design/coreBuilder'
@@ -170,7 +171,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
     <section className="tb-controls"><h2>Make it yours</h2><label className="tb-field"><span>Title</span><textarea aria-label="Title" value={copy.title} maxLength={250} onChange={e => setCopy({ ...copy, title: e.target.value })} /></label>
       <div className="tb-row"><label className="tb-field"><span>Subtitle <small>optional</small></span><input value={copy.subtitle} maxLength={160} onChange={e => setCopy({ ...copy, subtitle: e.target.value })} /></label><label className="tb-field"><span>Part <small>optional</small></span><input value={copy.part} maxLength={80} onChange={e => setCopy({ ...copy, part: e.target.value })} /></label></div>
       <label className="tb-field"><span>Series <small>optional</small></span><input value={copy.series} maxLength={120} onChange={e => setCopy({ ...copy, series: e.target.value })} /></label>
-      <div className="tb-row"><label className="tb-field"><span>Speaker <small>optional</small></span><input value={extra.speaker} maxLength={80} onChange={e => setExtra({ ...extra, speaker: e.target.value })} /></label><label className="tb-field"><span>Date <small>optional</small></span><input value={extra.date} maxLength={40} placeholder="Nov 30 · 11 AM" onChange={e => setExtra({ ...extra, date: e.target.value })} /></label></div>
+      <div className="tb-row"><label className="tb-field"><span>Speaker <small>optional</small></span><input value={extra.speaker} maxLength={80} onChange={e => setExtra({ ...extra, speaker: e.target.value })} /></label><label className="tb-field"><span>Date <small>optional</small></span><input value={extra.date} maxLength={40} placeholder={standIns.when} onChange={e => setExtra({ ...extra, date: e.target.value })} /></label></div>
       {look === 'core' && <fieldset><legend>Title placement</legend><div className="tb-seg">{(['left', 'right'] as const).map(side => <button key={side} type="button" aria-pressed={style.side === side} onClick={() => setStyle({ ...style, side })}>{side === 'left' ? 'Left' : 'Right'}</button>)}</div></fieldset>}
       <fieldset><legend>Picture</legend><div className="tb-seg"><button type="button" aria-pressed={tab === 'recording'} onClick={() => setTab('recording')}>Recording</button><button type="button" aria-pressed={tab === 'library'} onClick={() => setTab('library')}>Library images</button></div>
       {tab === 'recording' ? <>

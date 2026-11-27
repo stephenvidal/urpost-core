@@ -1,4 +1,7 @@
 import { useBackLayer } from './nav'
+import { HELP, TOPIC_BY_TITLE } from './help'
+import { ROLE_INFO } from './api'
+import { StoreCtx } from './store'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 
 // ---- Icons: one stroke set, so every screen shares weight and corners -----------------------------------
@@ -14,6 +17,7 @@ const PATHS = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   chevron: 'M9 6l6 6-6 6',
   x: 'M6 6l12 12M18 6L6 18',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.6a2.5 2.5 0 1 1 3.6 2.2c-.8.5-1.2 1-1.2 1.8M12 16.8v.2',
   upload: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4',
   clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z',
@@ -147,7 +151,7 @@ export function PageHead({ eyebrow, title, lede, children }: { eyebrow?: string;
     <header className="page-head">
       <div className="page-head-text">
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h1 className="h-page">{title}</h1>
+        <h1 className="h-page">{title}{TOPIC_BY_TITLE[title] && <HelpButton topic={TOPIC_BY_TITLE[title]} />}</h1>
         {lede && <p className="lede">{lede}</p>}
       </div>
       {children && <div className="page-head-acts">{children}</div>}
@@ -155,10 +159,44 @@ export function PageHead({ eyebrow, title, lede, children }: { eyebrow?: string;
   )
 }
 
-export function Section({ title, count, children }: { title: string; count?: number | string; children: ReactNode }) {
+/** A small question mark in a circle. It opens a short explanation of the page or tab it sits beside, worded for the role
+ *  of whoever is signed in. */
+export function HelpButton({ topic, label }: { topic: string; label?: string }) {
+  const [open, setOpen] = useState(false)
+  const t = HELP[topic]
+  if (!t) return null
+  return (
+    <>
+      <button type="button" className="help-btn" aria-label={`Help: ${label ?? t.title}`} title="How this works" onClick={() => setOpen(true)}><Icon name="help" size={20} /></button>
+      {open && <HelpSheet topic={topic} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+const TIER: Record<string, 'admin' | 'producer' | 'limited'> = { owner: 'admin', admin: 'admin', producer: 'producer', contributor: 'producer', reviewer: 'limited', viewer: 'limited', monitor: 'limited' }
+
+export function HelpSheet({ topic, onClose }: { topic: string; onClose: () => void }) {
+  const store = useContext(StoreCtx)
+  const role = store?.me.role ?? 'viewer'
+  const t = HELP[topic]
+  const info = ROLE_INFO[role]
+  const mine = t[TIER[role] ?? 'limited'] ?? (info ? info.does : '')
+  return (
+    <Sheet title={t.title} eyebrow="How this works" onClose={onClose}>
+      <div className="stack help-body">
+        <p>{t.what}</p>
+        <ol className="help-steps">{t.how.map((h, i) => <li key={i}>{h}</li>)}</ol>
+        {mine && <div className="help-role"><p className="eyebrow">For you{info ? ` · ${info.label}` : ''}</p><p>{mine}</p></div>}
+        {t.tip && <p className="faint">Tip: {t.tip}</p>}
+      </div>
+    </Sheet>
+  )
+}
+
+export function Section({ title, count, help, children }: { title: string; count?: number | string; help?: string; children: ReactNode }) {
   return (
     <section>
-      <div className="h-sec"><h2>{title}</h2>{count !== undefined && <span className="count num">{count}</span>}</div>
+      <div className="h-sec"><h2>{title}</h2>{help && <HelpButton topic={help} label={title} />}{count !== undefined && <span className="count num">{count}</span>}</div>
       {children}
     </section>
   )

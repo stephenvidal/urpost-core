@@ -63,7 +63,7 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
         <Icon name="search" size={20} />
         <input className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a post, file, schedule, channel or page" aria-label="Search" />
       </label>
-      {term.length < 2 && <p className="muted">Type two letters or more. Try a post's title, a word from it, "thumbnail", or "Sunday".</p>}
+      {term.length < 2 && <p className="muted">Type two letters or more. Try a post's title, a word from it, "thumbnail", or the name of a service.</p>}
       {err && <p className="muted">Search didn't work: {err}</p>}
       {pages.length > 0 && (
         <section><div className="h-sec"><h2>Go to</h2></div>
@@ -124,7 +124,7 @@ function PlanView({ plan, onChange, onBack }: { plan: AskPlan; onChange: (p: Ask
         </div>
       )}
       {plan.ignored > 0 && <Notice>{plan.ignored === 1 ? 'One thing it suggested isn\'t' : `${plan.ignored} things it suggested aren't`} something Ask can do. Ask never approves, goes live, ends a stream, removes people or channels, or deletes for good.</Notice>}
-      {plan.steps.length === 0 && <Notice>No steps. Try asking for something like “skip next Saturday” or “pause the Bible study schedule”.</Notice>}
+      {plan.steps.length === 0 && <Notice>No steps. Try asking for something like “skip next week’s service” or “pause the Bible study schedule”.</Notice>}
       <div className="cluster">
         {plan.status === 'proposed' && doable > 0 && <button className="btn primary" disabled={busy} onClick={async () => { const r = await run(() => api.doPlan(plan.id), 'Done'); if (r) onChange(r) }}>Do it</button>}
         {plan.status === 'proposed' && <button className="btn" disabled={busy} onClick={async () => { await run(() => api.dismissPlan(plan.id), ''); onBack() }}>Not now</button>}

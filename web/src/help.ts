@@ -1,0 +1,224 @@
+/** Help for every page and tab, written once. Each topic says what the page is, how to use it, and one sentence for each
+ *  kind of person: the modal shows the sentence that fits the signed-in role. Plain words, no jargon. */
+export type Topic = {
+  title: string
+  what: string
+  how: string[]
+  /** What an owner or admin can do here beyond the steps. */
+  admin?: string
+  /** What a producer or contributor can do here. */
+  producer?: string
+  /** What a reviewer, viewer or monitor sees here. */
+  limited?: string
+  tip?: string
+}
+
+export const HELP: Record<string, Topic> = {
+  home: {
+    title: 'Home',
+    what: 'The page to start the week from: what is on air now, the next service, and what needs a person.',
+    how: ['Ready to air shows the next service, whether its video, words and thumbnail are approved, and what is missing.', 'This week lists what goes out in the next seven days.', 'Get set up lists the one-time steps; each ticks off by itself and you can hide the list.'],
+    admin: 'You can approve what is waiting. Open Review to see the exact words, video and thumbnail, then Approve and go on to the next.',
+    producer: 'You can prepare everything, but an Admin approves. Anything waiting for approval is marked so you can ask them.',
+    limited: 'You can read everything here. Approving and scheduling belong to Admins and Producers.',
+    tip: 'The bell at the top lists alerts, and the magnifier (or Ctrl K) searches everything.',
+  },
+  services: {
+    title: 'Services',
+    what: 'Every service and study: what is coming, what has aired, and the weekly schedules that make the dates.',
+    how: ['Upcoming shows each date and whether it has an approved recording yet.', 'Past is what already aired, with its receipts.', 'Calendar is the month at a glance.', 'Schedules are the weekly patterns that create the dates.'],
+    admin: 'You can add or change schedules and approve a recording so a date can air.',
+    producer: 'You can add schedules, attach recordings and schedule one-off services. An Admin approves before anything airs.',
+    limited: 'You can see every date and its status. You cannot change the schedule.',
+  },
+  'services.upcoming': {
+    title: 'Upcoming services',
+    what: 'The dates that are coming and what each one still needs.',
+    how: ['A date waiting for a recording says so. Open it to choose one from Studio, or let the streambox fill it.', 'Open a date to change its title, speaker or time for that week only.', 'A date turns ready once its recording is approved by an Admin.'],
+    admin: 'Approve the recording on a date to let it air at its time.',
+    producer: 'Attach recordings and edit the details. Ask an Admin to approve.',
+    limited: 'Read only.',
+  },
+  'services.past': {
+    title: 'Past services',
+    what: 'What already aired, and whether each channel received it.',
+    how: ['Open a service to see each channel\'s receipt: ended, interrupted or failed, and any time off air.', 'A held or unknown entry needs a person to decide; it says what to check.'],
+    limited: 'Read only for you.',
+  },
+  'services.month': {
+    title: 'Calendar',
+    what: 'The month at a glance. Every service, study and post that is scheduled.',
+    how: ['Tap a day to see what is on it.', 'Tap an entry to open it.'],
+  },
+  'services.schedules': {
+    title: 'Schedules',
+    what: 'A schedule is a weekly pattern, such as the main service. It puts its next four weeks of dates on the calendar with the details already filled in.',
+    how: ['New schedule: pick the type, day, time, where it goes live and who can watch.', 'Fill in a default title, speaker and description. {date} becomes each week\'s date.', 'Skip a week with no service; skipping can be undone.', 'Post plan says which posts to draft after each service and when to suggest them.'],
+    admin: 'Day, time and channels can be changed at any time; empty future weeks are rebuilt.',
+    producer: 'You can add and change schedules. Removing one is undoable for 30 days under Settings › Recently removed.',
+    limited: 'You can read the schedules. You cannot change them.',
+    tip: 'The usual day, time and name come from Settings › Church details.',
+  },
+  live: {
+    title: 'Control room',
+    what: 'The page to keep open while a service is on air. It shows the clock, each channel\'s health and a plain-words log.',
+    how: ['Each channel shows live, reconnecting or stopped, with any drops and time off air.', 'Stop or Rejoin works on one channel without touching the others.', 'End early ends the whole service. Plan B is for going live by hand if something fails.', 'Live comments can be switched on to catch prayer requests.'],
+    producer: 'You can stop, rejoin and use Plan B. Ending is confirmed first.',
+    limited: 'You can watch. You cannot change a broadcast.',
+  },
+  posts: {
+    title: 'Posts',
+    what: 'Every post: the words, the video or picture, and where it goes. Nothing is sent until an Admin approves its exact words.',
+    how: ['Board shows what needs review, what is ready to schedule, what is scheduled and what is sent.', 'List shows the same posts in order, with filters.', 'New post writes one by hand. Make posts from a service asks the AI to draft from a transcript.', 'Editing approved words makes a new version that must be approved again.'],
+    admin: 'You approve. Open a post, read the exact version, and tap Approve. Archived posts can be deleted for good only if they never went out.',
+    producer: 'You write, edit and schedule drafts. An Admin approves; the approval always belongs to the exact words you saw.',
+    limited: 'You can read posts. Writing is for Producers and Contributors.',
+  },
+  'posts.board': {
+    title: 'Board',
+    what: 'Posts in four columns, left to right: To review, Ready to schedule, Scheduled, Sent.',
+    how: ['Each card shows what it is, its words, when it is planned and where it goes.', 'The button on a card is the next step: Approve, or Use suggested time.', 'Tap a card to open the post.'],
+    admin: 'Approve right from the card after reading its words.',
+    producer: 'Use suggested time schedules an already approved post.',
+    limited: 'Read only.',
+  },
+  'posts.list': {
+    title: 'List',
+    what: 'The same posts as a list, newest first.',
+    how: ['Filter by All, Needs approval, Approved or Archived.', 'Open a post to edit, add a thumbnail or schedule it.'],
+  },
+  studio: {
+    title: 'Studio',
+    what: 'Everything you make and keep: recordings, pictures, thumbnails, templates and the brand kit.',
+    how: ['Files holds recordings, pictures, transcripts and designs.', 'Templates are saved thumbnail layouts that fill in from a service.', 'Brand kit sets the colours, fonts and logo new designs start from.'],
+    admin: 'You also change the brand kit and the upload limit.',
+    producer: 'You upload files and design thumbnails.',
+    limited: 'You can browse files. Uploading and designing are for Producers and Contributors.',
+  },
+  'studio.files': {
+    title: 'Files',
+    what: 'The library of recordings, pictures, transcripts and designs.',
+    how: ['Upload sends big files in pieces and carries on if the connection drops.', 'Open a recording to transcribe it, write drafts, or move it to the NAS.', 'Transcripts show once per recording, with a choice of Text, SRT, VTT or JSON.', 'A file in use by a post or a design cannot be deleted; it says what is using it.', 'Make a picture (when AI pictures is on) saves a generated background here.'],
+    admin: 'You can delete, change the upload limit and keep a recording from moving to the NAS.',
+    producer: 'You can upload, rename and delete your own uploads that nothing uses.',
+    limited: 'You can look and download. You cannot change files.',
+  },
+  'studio.templates': {
+    title: 'Templates',
+    what: 'Thumbnail layouts you saved. A template can fill in title, speaker, date and picture from a service.',
+    how: ['Make one in the designer with Save as template.', 'Mark a text or picture layer "Fills in from the service" so it follows each week.', 'New designs start from a template of the same size.'],
+    producer: 'You can add templates and remove the ones you made.',
+    admin: 'You can remove any template.',
+    limited: 'You can look at them.',
+  },
+  'studio.brand': {
+    title: 'Brand kit',
+    what: 'Your colours, two fonts and a logo. Every new design starts from these.',
+    how: ['Pick the four colours, two fonts and a logo from your library.', 'Changing the kit never alters a design you already saved or a thumbnail already approved.', 'The default thumbnail is what shows for a service with none of its own.'],
+    admin: 'You can save the kit.',
+    limited: 'Only an owner or admin changes the kit.',
+  },
+  settings: {
+    title: 'Settings',
+    what: 'Everything that is set once: church details, team, channels, alerts, AI and backups.',
+    how: ['Open a row to change it. Each page has its own help.', 'You only see the pages your role can use.'],
+    limited: 'You see your account and appearance. An Admin manages the rest.',
+  },
+  church: {
+    title: 'Church details',
+    what: 'The words and times the rest of urPost starts from: your church name, time zone, main service day and time, midweek study and usual speaker.',
+    how: ['Check each line and Save.', 'New schedules start from the day, time and name here.', 'Thumbnail templates show your service name and speaker as stand-in words.', 'Default privacy fills in a new schedule; each schedule can still differ.'],
+    admin: 'Changing these never touches schedules or posts that already exist. Only new forms start from them.',
+    limited: 'Only an owner or admin changes these.',
+    tip: 'If your main day is not Sunday, set it here once and the examples across the app follow.',
+  },
+  account: {
+    title: 'Your account',
+    what: 'Your name and password, and signing out.',
+    how: ['Change your name so teammates see it.', 'Changing your password signs you out everywhere else.', 'Sign out is here for phones.'],
+  },
+  appearance: {
+    title: 'Appearance',
+    what: 'How urPost looks on this device.',
+    how: ['Pick a theme and Light, Dark or Match device.', 'It is saved in this browser only; it does not change anyone else\'s view.'],
+  },
+  bin: {
+    title: 'Recently removed',
+    what: 'Schedules and posts removed in the last 30 days, so a mistake can be undone.',
+    how: ['Restore puts it back as it was.', 'Delete removes an archived post for good, only if it never went out.', 'After 30 days an archived post is still under Posts › Archived.'],
+    admin: 'You can restore and delete.',
+    producer: 'You can restore. Deleting for good is for Admins.',
+    limited: 'You can look.',
+  },
+  brand: {
+    title: 'Brand voice',
+    what: 'How posts should sound, written once. Every AI draft follows the approved version. The AI never approves it.',
+    how: ['Who we are: names, speakers, scripture and language, words to avoid.', 'How we sound: three sliders plus voice words, do and don\'t, greeting, sign-off, emoji and hashtags.', 'Per channel: one line each for YouTube, Facebook and Instagram.', 'Examples: a post that sounds right. In Posts, Add as an example teaches the voice.', 'Save a draft, then an Admin approves the exact version they read.'],
+    admin: 'You approve the version. The previous approved one is kept as history.',
+    producer: 'You can edit the draft. An Admin approves it.',
+    limited: 'You can read it.',
+  },
+  people: {
+    title: 'Team',
+    what: 'Who can sign in and what each person can do.',
+    how: ['Invite sends a link by email; the person chooses their own password.', 'Pick the role that fits: see what each one does in the list.', 'Switch off signs someone out and blocks them without deleting anything.', 'Remove takes someone out of the church.'],
+    admin: 'Only owners change owners. You cannot remove yourself or the last owner.',
+  },
+  channels: {
+    title: 'Channels',
+    what: 'The church\'s YouTube, Facebook and Instagram logins, and the website player.',
+    how: ['Add › YouTube or Facebook Page opens a sign-in; you register your church\'s own app once.', 'A channel must be checked (connected) before anything is sent to it.', 'Remove takes it off scheduled posts and erases its login; its receipts keep its name.', 'Website player gives a one-time embed code for the church site.'],
+    admin: 'Logins are sealed and never shown again.',
+  },
+  streambox: {
+    title: 'Streambox',
+    what: 'The church video box pushes the service here. urPost records it as it is and files it as a draft broadcast.',
+    how: ['Copy the server and key into the box once. The key is shown only when made.', 'A recording that arrives is matched to the nearest schedule; if unsure it asks you to choose.', 'Nothing airs until an Admin approves it.'],
+    admin: 'You make and remove keys and choose where a recording goes.',
+    limited: 'You can read what arrived.',
+  },
+  alerts: {
+    title: 'Alerts',
+    what: 'The messages urPost sends when a stream drops, cannot start or needs a decision, to Telegram and/or email.',
+    how: ['Set up Telegram or email, then Send a test.', 'The list shows recent alerts; clear old ones with Clear.', 'The outside check watches that urPost itself is alive during a service.'],
+    admin: 'You set where alerts go. Tokens and passwords are never shown again.',
+    limited: 'You can read recent alerts.',
+  },
+  cutover: {
+    title: 'Ready for a real service?',
+    what: 'A read-only checklist of what must be set before a church service goes out from here.',
+    how: ['Each line is green, or says what to fix and where.', 'Nothing here starts or changes anything.'],
+  },
+  askai: {
+    title: 'Ask urPost',
+    what: 'The AI that turns a typed sentence into a plan you approve. You bring your own key.',
+    how: ['Choose a provider and paste the key; test the connection.', 'Set a monthly limit; at the limit Ask is search only.', 'In Ask, a plan lists steps you tap Do it on, and Undo reverses.'],
+    admin: 'You manage the key and the limit.',
+    tip: 'Ask can never approve, schedule, go live or delete for good.',
+  },
+  pictures: {
+    title: 'AI pictures',
+    what: 'The service that makes backgrounds for thumbnails and posts. Your own key.',
+    how: ['Add the key and test it.', 'The monthly limit stops runaway cost.', 'No faces keeps results to backgrounds and typography.'],
+    admin: 'You manage the key, the limit and the no-faces switch.',
+  },
+  addons: {
+    title: 'Add-ons',
+    what: 'Separate programs that do heavy work for urPost: transcripts, AI drafts, clips and the NAS.',
+    how: ['Included add-ons run beside urPost; turn one on when you need it.', 'Add makes a key for an add-on running on another computer; it is shown once.', 'Turn off revokes the key.', 'Add-ons write drafts only; they never approve and cannot touch a broadcast.'],
+    admin: 'You turn add-ons on and off. Nothing runs until somebody asks for a transcript, drafts or a clip.',
+  },
+  backups: {
+    title: 'Backups',
+    what: 'A copy of everything is made each night, and an encrypted copy can go to R2.',
+    how: ['Look at the last backup time.', 'Add the R2 login to also keep an off-site copy.', 'Test checks the off-site copy opens.'],
+    admin: 'You manage the off-site login.',
+  },
+}
+
+/** A page's help follows its title. */
+export const TOPIC_BY_TITLE: Record<string, string> = {
+  Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church',
+  'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
+  Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups',
+}

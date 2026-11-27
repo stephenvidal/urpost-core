@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
 import { type Doc, FONTS, loadFonts, render } from '../design/doc'
+import { standIns } from '../design/standins'
 import { useStore } from '../store'
-import { Empty, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
+import { Empty, HelpButton, Field, Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 import { LibraryScreen } from './Library'
 import { LogoPicker } from './LogoPicker'
 import { WorkspaceCover } from './WorkspaceCover'
@@ -24,6 +25,7 @@ export function StudioScreen() {
             <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
+        <HelpButton topic={`studio.${tab}`} />
         <div className="toolbar" id="studio-acts" />
       </div>
       {tab === 'files' ? <LibraryScreen /> : tab === 'templates' ? <TemplatesPanel /> : <BrandKitPanel />}
@@ -98,7 +100,7 @@ function KitForm({ kit, images, designs, edit, onSaved }: { kit: BrandKit; image
           <div>
             <div style={{ fontFamily: fam(heading), fontSize: '1.7rem', fontWeight: 800, lineHeight: 1.1 }}>Walking in the Spirit</div>
             <div style={{ height: 4, width: 48, background: c.accent, margin: '.5rem 0' }} />
-            <div style={{ fontFamily: fam(body), color: c.light }}>Bishop Curtis · Sunday 11 AM</div>
+            <div style={{ fontFamily: fam(body), color: c.light }}>{standIns.speaker} · {standIns.when}</div>
           </div>
         </div>
       </Section>

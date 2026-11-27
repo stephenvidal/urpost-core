@@ -29,6 +29,7 @@ class Organization(Base):
     upcoming_thumbnail_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     thumbnail_settings_version: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
     player_slug: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # the website player's name; None: switched off
+    church: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # church-wide defaults (api/church.py); None: built-in defaults
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

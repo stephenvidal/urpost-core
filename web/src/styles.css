@@ -737,3 +737,12 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .invite-acts { margin-top: 8px; gap: 8px; }
 
 .studio-confirm.leave { z-index: 90; }
+
+/* Help: a small ? in a circle beside a page or tab title, and the sheet it opens */
+.help-btn { display: inline-grid; place-items: center; vertical-align: middle; margin-left: 6px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--ink3, var(--ink2)); cursor: pointer; }
+.help-btn:hover, .help-btn:focus-visible { background: var(--surface2); color: var(--ink); }
+.help-body p { margin: 0; }
+.help-steps { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
+.help-role { border-radius: var(--r-m); background: var(--surface2); padding: 12px 14px; }
+.help-role .eyebrow { margin: 0 0 4px; }
+.seg-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

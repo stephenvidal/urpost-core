@@ -5,7 +5,7 @@ import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
 import { useStore, type Open, type Tab } from '../store'
-import { ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
+import { HelpButton, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
 
 type Need = { key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
@@ -53,7 +53,7 @@ export function TodayScreen() {
       <header className="page-head">
         <div className="page-head-text">
           <p className="eyebrow">{dateLong(new Date(now).toISOString(), tz)}</p>
-          <h1 className="h-page">{greeting}, {first}</h1>
+          <h1 className="h-page">{greeting}, {first}<HelpButton topic="home" /></h1>
         </div>
       </header>
 
@@ -171,7 +171,7 @@ function Readiness({ entry, content, channelCount }: { entry: Entry; content?: C
 }
 
 const STEP_OPEN: Record<string, Open> = { schedule: { view: 'schedules' }, kit: { studio: 'brand' }, recording: { studio: 'files' } }
-const STEP_ICON: Record<string, IconName> = { channels: 'channels', team: 'people', alerts: 'bell', schedule: 'calendar', recording: 'video', kit: 'brush', voice: 'spark', pictures: 'image' }
+const STEP_ICON: Record<string, IconName> = { church: 'home', channels: 'channels', team: 'people', alerts: 'bell', schedule: 'calendar', recording: 'video', kit: 'brush', voice: 'spark', pictures: 'image' }
 
 /** The church's first-week list: what is set up once, worked out from what exists. Steps the person can't do say who
  *  does them instead of offering a button that would be refused. Hidden per browser once someone says so. */
@@ -197,7 +197,7 @@ function GetStarted() {
         <div className="stack-s">
           <p className="eyebrow">Get set up</p>
           <h2 className="h-card">{done === 0 ? `Welcome to urPost, ${(me.name || me.email).split(/[\s@]/)[0]}` : `${total - done} ${total - done === 1 ? 'step' : 'steps'} left`}</h2>
-          <p className="muted">Do these once and Sunday runs itself. Each one ticks off on its own.</p>
+          <p className="muted">Do these once and your services run themselves. Each one ticks off on its own.</p>
         </div>
         <div className="setup-ring" role="img" aria-label={`${done} of ${total} done`} style={{ ['--p' as string]: `${(done / total) * 100}%` }}><span className="num">{done}/{total}</span></div>
       </div>

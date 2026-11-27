@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { Channel, Content, Entry, Me } from './api'
 
-export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account'
+export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account' | 'church'
 
 export type Open = { content?: number; entry?: number; schedule?: boolean; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean; studio?: 'files' | 'templates' | 'brand' }
 
@@ -13,6 +13,8 @@ export interface Store {
   channels: Channel[]
   ready: boolean
   refresh: () => Promise<void>
+  /** Reads who is signed in again, after something about the church or the person changed. */
+  reloadMe: () => Promise<void>
   go: (tab: Tab, open?: Open) => void
   open: Open | null
   clearOpen: () => void
