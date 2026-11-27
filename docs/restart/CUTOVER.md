@@ -9,7 +9,7 @@ Every row on that page should read Ready: https address, secure cookies, YouTube
 1. Use a recording that is H.264 video with AAC audio. Scheduling warns and pre-flight fails if not.
 2. Connect the church channels in core (Channels), and run "Check login" on each.
 3. Schedule the service Public, on the church channels. Pre-flight runs the day before, an hour before and 15 minutes before. All must pass; "Run checks now" repeats them.
-4. Pause the other systems for that service: in urpost-hub, the slot for it; on the old pipeline, its publisher cron. `touch /opt/urpost-hub/autodeploy/paused` on the hub side is not needed unless you want to hold deploys.
+4. Pause the other systems for that service: in urpost-hub, the slot for it; on the old pipeline, its publisher cron.
 5. Hold core deploys over the service: `touch /opt/urpost-core/autodeploy/paused` (it also won't deploy within 120 minutes of a broadcast on its own).
 6. Open Services › Live room on the phone you will watch with. Keep Plan B open in another tab.
 
