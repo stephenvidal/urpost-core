@@ -152,6 +152,7 @@ export type Entry = {
   destinations: number[]
   status: 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'held' | 'cancelled'
   note: string | null
+  acknowledged_at: string | null
   live: boolean
   deliveries: Delivery[]
 }
@@ -414,6 +415,7 @@ export const api = {
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
   schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
     call<Entry & { warnings?: string[] }>('POST', '/api/calendar', b),
+  acknowledgeEntry: (id: number, undo = false) => call<Entry>('POST', `/api/calendar/${id}/acknowledge`, { undo }),
   retryEntry: (id: number) => call('POST', `/api/calendar/${id}/retry`),
   resolve: (id: number, channel: number, decision: 'sent' | 'resend') =>
     call<Entry>('POST', `/api/calendar/${id}/deliveries/${channel}/resolve`, { decision }),

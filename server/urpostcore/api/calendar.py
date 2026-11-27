@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -35,7 +35,7 @@ def _row(auth: Auth, e: CalendarEntry) -> dict:
     return {
         "id": e.id, "content_id": e.content_id, "rev": r.rev if r else None,
         "scheduled_at": as_utc(e.scheduled_at).isoformat(), "destinations": e.destinations, "status": e.status,
-        "note": e.note, "live": auth.scope.one(Broadcast, Broadcast.entry_id == e.id) is not None,
+        "note": e.note, "acknowledged_at": as_utc(e.acknowledged_at).isoformat() if e.acknowledged_at else None, "live": auth.scope.one(Broadcast, Broadcast.entry_id == e.id) is not None,
         "deliveries": [
             {
                 "channel_id": d.channel_id, "status": d.status, "url": d.url, "error": d.error, "attempts": d.attempts,
@@ -169,6 +169,29 @@ def retry(entry_id: int, request: Request, auth: Auth = Depends(require("schedul
     if not request.app.state.publisher.start(e.id, retry=True):
         raise HTTPException(409, "Only a partly sent or failed entry can be retried")
     return {"ok": True}
+
+
+class Ack(BaseModel):
+    undo: bool = False
+
+
+@router.post("/{entry_id}/acknowledge")
+def acknowledge(entry_id: int, body: Ack, auth: Auth = Depends(require("schedule.edit"))):
+    """Puts a finished problem away: it stops showing in Needs you. Nothing about the entry or its receipts changes."""
+    e = auth.scope.get(CalendarEntry, entry_id)
+    if not e:
+        raise HTTPException(404, "Not found")
+    if body.undo:
+        e.acknowledged_at = None
+        auth.scope.audit("calendar.unacknowledge", str(e.id))
+        return _row(auth, e)
+    if e.status not in ("failed", "partial"):
+        raise HTTPException(409, "Only a failed or partly sent entry can be marked as reviewed")
+    if any(d.status == "unknown" for d in auth.scope.all(Delivery, Delivery.entry_id == e.id)):
+        raise HTTPException(409, "Check whether it posted first: say it was posted or send it again")
+    e.acknowledged_at = datetime.now(UTC)
+    auth.scope.audit("calendar.acknowledge", str(e.id), status=e.status)
+    return _row(auth, e)
 
 
 class Decision(BaseModel):

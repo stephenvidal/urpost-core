@@ -126,6 +126,9 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
         </div>
       </div>}
       {edit && !e.live && (e.status === 'partial' || e.status === 'failed') && <button className="btn primary" disabled={busy} onClick={() => void act(() => api.retryEntry(e.id), 'Trying again')}>Try the failed ones again</button>}
+      {edit && (e.status === 'partial' || e.status === 'failed') && !e.deliveries.some((d) => d.status === 'unknown') && (e.acknowledged_at
+        ? <div className="cluster"><span className="faint">Reviewed. It no longer shows on Home.</span><button className="btn sm quiet" disabled={busy} onClick={() => void act(() => api.acknowledgeEntry(e.id, true), 'Back on Home')}>Undo</button></div>
+        : <button className="btn" disabled={busy} onClick={async () => { await act(() => api.acknowledgeEntry(e.id), 'Marked as reviewed'); onClose() }}><Icon name="check" size={18} />Mark as reviewed</button>)}
       {edit && (e.status === 'scheduled' || e.status === 'held') && (changing
         ? <ChangeForm e={e} onDone={() => setChanging(false)} />
         : confirm

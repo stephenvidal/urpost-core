@@ -53,3 +53,25 @@ def test_destinations_must_be_this_organizations_channels(owner):
     cid = approved(owner)
     r = owner.post("/api/calendar", json={"content_id": cid, "rev": 1, "scheduled_at": WHEN, "destinations": [999]})
     assert r.status_code == 422
+
+
+def test_a_failed_entry_can_be_marked_reviewed_and_back(owner):
+    from urpostcore.models import CalendarEntry, Delivery
+    c = owner.post("/api/channels", json={"provider": "test", "name": "T", "token": "t"}).json()["id"]
+    item = owner.post("/api/content", json={"title": "Sunday", "body": "b"}).json()
+    owner.post(f"/api/content/{item['id']}/revisions/1/approve")
+    eid = owner.post("/api/calendar", json={"content_id": item["id"], "rev": 1, "scheduled_at": "2026-10-25T19:30:00-04:00", "destinations": [c]}).json()["id"]
+    assert owner.post(f"/api/calendar/{eid}/acknowledge", json={}).status_code == 409  # still scheduled
+    with owner.app.state.session_factory() as db:
+        db.get(CalendarEntry, eid).status = "failed"
+        en = db.get(CalendarEntry, eid)
+        db.add(Delivery(org_id=en.org_id, entry_id=eid, channel_id=c, revision_id=en.revision_id, status="unknown"))
+        db.commit()
+    assert owner.post(f"/api/calendar/{eid}/acknowledge", json={}).status_code == 409  # a person must settle unknown first
+    with owner.app.state.session_factory() as db:
+        for d in db.query(Delivery).filter_by(entry_id=eid):
+            d.status = "failed"
+        db.commit()
+    r = owner.post(f"/api/calendar/{eid}/acknowledge", json={}).json()
+    assert r["acknowledged_at"] and r["status"] == "failed"
+    assert owner.post(f"/api/calendar/{eid}/acknowledge", json={"undo": True}).json()["acknowledged_at"] is None
