@@ -83,3 +83,7 @@ class Settings(BaseSettings):
     @property
     def media_dir(self) -> Path:
         return self.data_dir / "media"
+
+    @property
+    def fonts_dir(self) -> Path:
+        return self.data_dir / "fonts"

@@ -1,5 +1,5 @@
 import type { Doc } from './design/doc'
-import type { OrgLook, Prefs } from './theme'
+import type { GoogleFont, OrgLook, Prefs } from './theme'
 export type Me = {
   email: string
   name: string
@@ -316,6 +316,9 @@ export const api = {
   me: () => call<Me>('GET', '/api/auth/me'),
   appearance: () => call<OrgLook>('GET', '/api/appearance'),
   saveAppearance: (b: Partial<Omit<OrgLook, 'saved'>> & { clear_logo?: boolean; reset?: boolean }) => call<OrgLook>('PUT', '/api/appearance', b),
+  googleFonts: (kind: 'display' | 'body', q: string, category: string, offset: number) =>
+    call<{ total: number; fonts: { id: string; family: string; category: string }[]; suggested: { id: string; family: string; category: string }[] }>('GET', `/api/appearance/fonts?kind=${kind}&q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}&offset=${offset}&limit=40`),
+  getGoogleFont: (id: string, kind: 'display' | 'body') => call<GoogleFont>('POST', `/api/appearance/fonts/${id}`, { kind }),
   savePrefs: (b: Partial<Prefs>) => call<Prefs>('PUT', '/api/appearance/me', b),
   setupStatus: () => call<{ needs_setup: boolean }>('GET', '/api/setup/status'),
   setup: (b: Record<string, string>) => call('POST', '/api/setup', b),

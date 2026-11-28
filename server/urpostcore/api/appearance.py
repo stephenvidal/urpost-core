@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import appearance
+from .. import appearance, gfonts
 from ..deps import Auth, current, get_db, require
 from ..models import MediaItem, Organization
 
@@ -30,19 +30,47 @@ class PrefsIn(BaseModel):
     motion: str | None = None
 
 
+def _view(request: Request, org: Organization) -> dict:
+    return appearance.org_view(org, request.app.state.settings.fonts_dir)
+
+
 @router.get("")
-def read(auth: Auth = Depends(current), db: Session = Depends(get_db)):
-    return appearance.org_view(db.get(Organization, auth.org_id))
+def read(request: Request, auth: Auth = Depends(current), db: Session = Depends(get_db)):
+    return _view(request, db.get(Organization, auth.org_id))
+
+
+@router.get("/fonts")
+def fonts(kind: str = "display", q: str = "", category: str = "", limit: int = 60, offset: int = 0, auth: Auth = Depends(require("library.settings"))):
+    """The Google Fonts list (bundled, works offline): suggestions for titles or text, then a search."""
+    return {**gfonts.search(q, category, min(max(limit, 1), 100), max(offset, 0)), "suggested": gfonts.suggested(kind if kind in ("display", "body") else "display")}
+
+
+class GetFont(BaseModel):
+    kind: str = "display"
+
+
+@router.post("/fonts/{font_id}")
+def get_font(font_id: str, body: GetFont, request: Request, auth: Auth = Depends(require("library.settings")), db: Session = Depends(get_db)):
+    """Downloads a Google font to core so it can be previewed and used without anyone's browser calling out. Fonts that
+    end up not chosen are deleted when the church look is saved."""
+    kind = body.kind if body.kind in ("display", "body") else "display"
+    try:
+        gfonts.download(request.app.state.settings.fonts_dir, auth.org_id, font_id, kind, getattr(request.app.state, "font_transport", None))
+    except gfonts.FontError as e:
+        raise HTTPException(502 if "Couldn't" in str(e) else 422, str(e))
+    org = db.get(Organization, auth.org_id)
+    return gfonts.info(request.app.state.settings.fonts_dir, auth.org_id, org.slug, font_id, kind)
 
 
 @router.put("")
-def save_org(body: OrgIn, auth: Auth = Depends(require("library.settings")), db: Session = Depends(get_db)):
+def save_org(body: OrgIn, request: Request, auth: Auth = Depends(require("library.settings")), db: Session = Depends(get_db)):
     org = db.get(Organization, auth.org_id)
     if body.reset:
         org.appearance = None
         auth.scope.audit("appearance.reset", str(org.id))
         db.commit()
-        return appearance.org_view(org)
+        gfonts.cleanup(request.app.state.settings.fonts_dir, org.id, set())
+        return _view(request, org)
     sent = body.model_dump(exclude_unset=True)
     try:
         fields = appearance.clean_org({k: v for k, v in sent.items() if k in ("colour", "custom", "display_font", "body_font", "app_name") and v is not None})
@@ -55,11 +83,20 @@ def save_org(body: OrgIn, auth: Auth = Depends(require("library.settings")), db:
         if not m or not m.content_type.startswith("image/"):
             raise HTTPException(422, "The logo has to be a picture from the library")
         fields["logo_media_id"] = m.id
+    fonts_dir, transport = request.app.state.settings.fonts_dir, getattr(request.app.state, "font_transport", None)
+    for key, kind in (("display_font", "display"), ("body_font", "body")):
+        gid = appearance.google_id(fields.get(key, ""))
+        if gid:  # chosen but not downloaded yet (or only half): get what's missing before saving anything
+            try:
+                gfonts.download(fonts_dir, org.id, gid, kind, transport)
+            except gfonts.FontError as e:
+                raise HTTPException(422, str(e))
     if fields:
         org.appearance = {**(org.appearance or {}), **fields}
         auth.scope.audit("appearance.org", str(org.id), fields=sorted(fields))
     db.commit()
-    return appearance.org_view(org)
+    gfonts.cleanup(fonts_dir, org.id, appearance.in_use(org))  # fonts nobody chose any more are offloaded
+    return _view(request, org)
 
 
 @router.put("/me")
