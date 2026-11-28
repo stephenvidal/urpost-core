@@ -131,3 +131,65 @@ def test_real_audio_decodes_through_the_installed_speech_tool(tmp_path):
     f = tmp_path / "tone.m4a"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", str(f)], check=True)
     assert len(audio.decode_audio(str(f))) > 16000
+
+
+def test_progress_stage_worker_and_why_a_try_stopped_reach_the_job(app, owner):
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from urpostcore import addons
+    from urpostcore.models import Job
+
+    t = token(owner)
+    m = upload(owner)
+    ask(owner, m)
+    client = addon_client(app, t["token"])
+    job = client.post("/api/addon/jobs/lease", json={"kinds": ["transcribe"]}).json()["job"]
+    assert job["worker"] == "Transcripts" and job["stage"] == "Starting" and job["max_attempts"] == 3
+    client.post(f"/api/addon/jobs/{job['id']}/heartbeat", json={"progress": 0.4, "stage": "Transcribing, 31:00 of 1:18:00 heard", "worker": "church-pc"})
+    row = owner.get("/api/jobs").json()[0]
+    assert (row["progress"], row["stage"], row["worker"]) == (0.4, "Transcribing, 31:00 of 1:18:00 heard", "church-pc")
+    # the add-on goes silent: when the lease runs out the job says who stopped, doing what, and goes back in line
+    with app.state.session_factory() as db:
+        db.execute(update(Job).where(Job.id == job["id"]).values(lease_until=addons.now() - timedelta(seconds=1)))
+        db.commit()
+    client.post("/api/addon/jobs/lease", json={"kinds": ["transcribe"]})
+    row = owner.get("/api/jobs").json()[0]
+    assert row["status"] == "queued" and "church-pc stopped answering while it was transcribing" in row["error"]
+
+
+def test_a_dropped_download_carries_on_from_what_is_on_disk(tmp_path, monkeypatch):
+    import contextlib
+
+    import httpx
+
+    data = bytes(range(256)) * 40
+    calls = []
+
+    class Resp:
+        def __init__(self, start, drop):
+            self.status_code, self.start, self.drop = (206 if start else 200), start, drop
+            self.headers = {"content-length": str(len(data) - start)}
+
+        def raise_for_status(self):
+            pass
+
+        def iter_bytes(self, n=0):
+            yield data[self.start:self.start + 3000]
+            if self.drop:
+                raise httpx.ReadError("connection reset")
+            yield data[self.start + 3000:]
+
+    class Client:
+        @contextlib.contextmanager
+        def stream(self, method, url, headers=None):
+            start = int((headers or {}).get("Range", "bytes=0-")[6:-1])
+            calls.append(start)
+            yield Resp(start, drop=len(calls) == 1)
+
+    monkeypatch.setattr(ta.time, "sleep", lambda s: None)
+    seen = []
+    dest = tmp_path / "f"
+    ta._download(Client(), 1, dest, lambda have, total: seen.append((have, total)))
+    assert dest.read_bytes() == data and calls == [0, 3000] and seen[-1] == (len(data), len(data))

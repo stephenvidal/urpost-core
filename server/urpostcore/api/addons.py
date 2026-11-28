@@ -167,8 +167,9 @@ class JobIn(BaseModel):
 
 def _job_row(j: Job) -> dict:
     return {"id": j.id, "kind": j.kind, "subject": j.subject, "payload": j.payload, "status": j.status,
-            "attempts": j.attempts, "progress": j.progress, "result": j.result, "error": j.error,
-            "created_at": j.created_at.isoformat()}
+            "attempts": j.attempts, "max_attempts": j.max_attempts, "progress": j.progress, "stage": j.stage,
+            "worker": j.worker, "result": j.result, "error": j.error, "created_at": j.created_at.isoformat(),
+            "updated_at": j.updated_at.isoformat(), "not_before": j.not_before.isoformat() if j.not_before else None}
 
 
 @router.get("/api/jobs/kinds")
@@ -251,6 +252,8 @@ def lease(body: LeaseIn, a: AddonAuth = Depends(addon("jobs.work"))):
 
 class BeatIn(BaseModel):
     progress: float | None = None
+    stage: str | None = None
+    worker: str | None = None
 
 
 def _mine(a: AddonAuth, job_id: int) -> Job:
@@ -262,7 +265,7 @@ def _mine(a: AddonAuth, job_id: int) -> Job:
 
 @router.post("/api/addon/jobs/{job_id}/heartbeat")
 def heartbeat(job_id: int, body: BeatIn, a: AddonAuth = Depends(addon("jobs.work"))):
-    addons.heartbeat(_mine(a, job_id), body.progress)
+    addons.heartbeat(_mine(a, job_id), body.progress, body.stage, body.worker)
     return {"ok": True}
 
 
