@@ -3,14 +3,16 @@ The token is sealed and expiring; it names the organization and file, so there i
 
 from __future__ import annotations
 
+import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from .. import gfonts
 from ..deps import get_db
-from ..models import MediaItem
+from ..models import MediaItem, Organization
 from ..scope import Scope
 from ..storage import media_path
 
@@ -27,3 +29,16 @@ def public_media(token: str, name: str, request: Request, db: Session = Depends(
     if not m or not path.exists():
         raise HTTPException(404, "That file isn't available")
     return FileResponse(path, media_type=m.content_type, filename=m.filename)  # Starlette answers Range requests
+
+
+@router.get("/api/public/fonts/{slug}/{font_id}/{name}")
+def public_font(slug: str, font_id: str, name: str, request: Request, db: Session = Depends(get_db)):
+    """A Google font core downloaded for this church. Public on purpose: fonts are not private and the page needs them
+    before anyone signs in. Only files that `gfonts.download` wrote can be asked for (the name must match exactly)."""
+    org = db.query(Organization).filter_by(slug=slug).first()
+    if not org or not gfonts.ID.match(font_id) or not re.fullmatch(r"\d{3}-(normal|italic)\.woff2", name):
+        raise HTTPException(404, "No such font")
+    path = gfonts.folder(request.app.state.settings.fonts_dir, org.id, font_id) / name
+    if not path.is_file():
+        raise HTTPException(404, "No such font")
+    return FileResponse(path, media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000, immutable"})
