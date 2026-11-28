@@ -125,12 +125,37 @@ def _usable_channels(scope: Scope, bcaster, ids: list[int]) -> list[int]:  # noq
     return good
 
 
+def adopt(scope: Scope, s: Series) -> None:
+    """A week already taken by hand: a recording tagged for this service and scheduled at that week's exact time
+    fills it, so the week is never offered (or warned about) as empty while its service is on the calendar."""
+    tagged = {c.id for c in scope.all(ContentItem, ContentItem.series_id == s.id, ContentItem.kind == "broadcast")}
+    if not tagged:
+        return
+    taken = {as_utc(e.scheduled_at): e.id for e in scope.all(CalendarEntry, CalendarEntry.content_id.in_(tagged),
+                                                              CalendarEntry.status.in_(("scheduled", "held")))}
+    for slot in scope.all(Slot, Slot.series_id == s.id, Slot.status == "open"):
+        eid = taken.get(as_utc(slot.scheduled_at))
+        if eid is not None:
+            slot.status, slot.entry_id, slot.note = "filled", eid, None
+
+
+def reserved(scope: Scope, s: Series) -> set[int]:
+    """Open dates of this series a person chose for one particular service that isn't on the calendar yet."""
+    out = set()
+    for c in scope.all(ContentItem, ContentItem.series_id == s.id, ContentItem.slot_id.is_not(None), ContentItem.archived_at.is_(None)):
+        if not any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
+            out.add(c.slot_id)
+    return out
+
+
 def fill(scope: Scope, bcaster, now: datetime) -> int:  # noqa: ANN001
     """Puts ready content into open slots, earliest slot first. Returns how many slots were filled."""
     filled = 0
     for s in live_series(scope):
         if not s.active:
             continue
+        adopt(scope, s)
+        held_for = reserved(scope, s)
         pool = candidates(scope, bcaster, s.id)
         dest = _usable_channels(scope, bcaster, s.destinations or [])
         slots = [x for x in scope.all(Slot, Slot.series_id == s.id, Slot.status == "open", order_by=Slot.scheduled_at)
@@ -141,11 +166,19 @@ def fill(scope: Scope, bcaster, now: datetime) -> int:  # noqa: ANN001
             if not dest:
                 slot.note = "None of this series' channels can take a live broadcast. Fix its channels."
                 break
+            # a date a person chose for one service is kept for it (and given to nothing else while it waits)
+            i = next((n for n, (c, _) in enumerate(pool) if c.slot_id == slot.id), None)
+            if i is None and slot.id in held_for:
+                continue
             # a streambox recording airs no sooner than its cadence says (`not_before`); the others keep their order
-            i = next((n for n, (c, _) in enumerate(pool) if c.not_before is None or as_utc(c.not_before) <= as_utc(slot.scheduled_at)), None)
+            if i is None:
+                i = next((n for n, (c, _) in enumerate(pool) if c.slot_id is None and (c.not_before is None or as_utc(c.not_before) <= as_utc(slot.scheduled_at))), None)
             if i is None:
                 continue
             c, r = pool.pop(i)
+            scope.lock_content(c.id)  # someone may have scheduled it by hand since the pool was read: look again
+            if any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
+                continue
             e = scope.add(CalendarEntry(content_id=c.id, revision_id=r.id, scheduled_at=slot.scheduled_at, destinations=dest,
                                         privacy=s.privacy, created_by=None))
             bcaster.sync_entry(scope, e).privacy = s.privacy

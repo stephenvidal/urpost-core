@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, ApiError, api, can, clipOf, type ArticleCheck, type ClipCut, type Content } from '../api'
+import { aiOf, ApiError, api, can, clipOf, type Airs, type ArticleCheck, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
+import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer } from './Library'
 import { Board, MakePostsSheet } from './Board'
@@ -79,7 +79,7 @@ export function ContentScreen() {
       ))}
 
       {making && <MakePostsSheet onClose={() => setMaking(false)} />}
-      {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { setSelected(null); go('calendar', { schedule: true }) }} />}
+      {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { const id = current?.id; setSelected(null); go('calendar', { schedule: id ?? true }) }} />}
       {creating && <NewSheet onClose={() => setCreating(false)} onSaved={async (c) => { await refresh(); setCreating(false); setSelected(c.id) }} />}
     </>
   )
@@ -91,12 +91,21 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   const last = c.revisions[c.revisions.length - 1]
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(last.body)
+  const [name, setName] = useState(c.title)
   const [archiving, setArchiving] = useState(false)
   const { busy, run } = useDo()
   const st = stageOf(c, entries)
+  const service = c.kind === 'broadcast' && !!c.media_id
+  const airs = c.airs ?? null
+  const onCalendar = !!airs && (airs.state === 'scheduled' || airs.state === 'held' || airs.state === 'publishing')
   const upcoming = entries.filter((e) => e.content_id === c.id && (e.status === 'scheduled' || e.status === 'held'))
   const sending = entries.some((e) => e.content_id === c.id && e.status === 'publishing')
-  const steps = [
+  const steps = service ? [
+    { label: 'Title and words', done: !!c.title.trim() && !!last.body.trim() },
+    { label: 'Thumbnail', done: !!last.thumbnail_id },
+    { label: 'Date', done: !!airs && airs.state !== 'none' && airs.state !== 'no_date' },
+    { label: 'Approved', done: last.approved },
+  ] : [
     { label: 'Written', done: true },
     { label: 'Approved', done: last.approved },
     { label: 'Scheduled', done: st === 'scheduled' || st === 'sent' },
@@ -118,36 +127,47 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
     <Sheet title={c.title || `Content ${c.id}`} eyebrow={c.kind === 'post' ? 'Post' : c.media_id ? 'Live broadcast' : 'Broadcast description'} onClose={onClose}>
       <Path steps={steps} />
       {editing ? (
-        <div className="stack">
-          <textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label="Text" />
-          <p className="muted">Saving makes revision {last.rev + 1}. It needs approval again; earlier revisions stay exactly as they were.</p>
+        <form className="stack" onSubmit={async (ev) => {
+          ev.preventDefault()
+          if (await run(() => api.edit(c.id, text, name.trim() !== c.title ? { title: name.trim() } : undefined), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
+        }}>
+          <Field label={service ? 'Title (on YouTube and Facebook)' : 'Title'}><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={service ? 100 : 300} required aria-label="Title" /></Field>
+          <Field label={service ? 'Description' : 'Text'}><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={service ? 'Description' : 'Text'} rows={6} /></Field>
+          <p className="muted">Saving makes revision {last.rev + 1}. {last.approved ? 'It needs approval again; until then the approved version is what goes out.' : 'Approve it once everything looks right.'}</p>
           <div className="cluster">
-            <button className="btn primary" disabled={busy || text === last.body} onClick={async () => {
-              if (await run(() => api.edit(c.id, text), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
-            }}>Save new revision</button>
-            <button className="btn" onClick={() => { setText(last.body); setEditing(false) }}>Cancel</button>
+            <button className="btn primary" disabled={busy || !name.trim() || (text === last.body && name.trim() === c.title)}>Save</button>
+            <button type="button" className="btn" onClick={() => { setText(last.body); setName(c.title); setEditing(false) }}>Cancel</button>
           </div>
-        </div>
+        </form>
       ) : (
         <div className="stack">
-          <Prose text={last.body} />
+          {service && <ServiceWhen c={c} airs={airs} onSchedule={onSchedule} />}
+          {service ? (
+            <div className="stack-s">
+              <span className="spread"><span className="eyebrow">Title and description</span>{can(me, 'content.write') && <button className="btn sm" onClick={() => { setText(last.body); setName(c.title); setEditing(true) }}><Icon name="edit" size={16} />Edit</button>}</span>
+              <span className="row-title">{c.title}</span>
+              {last.body.trim() ? <Prose text={last.body} /> : <span className="faint">No description yet. Add one so viewers know what the service is about.</span>}
+            </div>
+          ) : <Prose text={last.body} />}
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           {c.kind === 'broadcast' ? <CoverPanel c={c} /> : <LegacyThumbnailPanel c={c} />}
-          {c.kind === 'broadcast' && !!c.media_id && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
+          {service && !onCalendar && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
           <div className="cluster">
             {last.approved
               ? <Pill tone="ok">Revision {last.rev} approved</Pill>
               : <Pill tone="warn">Revision {last.rev} needs approval</Pill>}
           </div>
+          {service && !last.approved && can(me, 'content.approve') && <ApproveHint c={c} airs={airs} />}
           <div className="cluster">
             {can(me, 'content.approve') && !last.approved && (
               <button className="btn primary" disabled={busy} onClick={async () => {
-                if (await run(() => api.approve(c.id, last.rev), `Revision ${last.rev} approved`)) await refresh()
-              }}><Icon name="check" size={18} />Approve revision {last.rev}</button>
+                const msg = service && airs?.state === 'waiting' ? `Approved. It goes on ${dateLong(airs.at, tz)}` : service && onCalendar ? 'Approved. The scheduled service uses it now' : `Revision ${last.rev} approved`
+                if (await run(() => api.approve(c.id, last.rev), msg)) await refresh()
+              }}><Icon name="check" size={18} />{service ? 'Approve the service' : `Approve revision ${last.rev}`}</button>
             )}
-            {can(me, 'schedule.edit') && last.approved && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
-            {can(me, 'content.write') && <button className="btn" onClick={() => { setText(last.body); setEditing(true) }}><Icon name="edit" size={18} />Edit</button>}
+            {can(me, 'schedule.edit') && last.approved && !onCalendar && airs?.state !== 'waiting' && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
+            {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setEditing(true) }}><Icon name="edit" size={18} />Edit</button>}
           </div>
         </div>
       )}
@@ -186,6 +206,64 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
         </div>
       )}
     </Sheet>
+  )
+}
+
+/** One line on where a live service stands: on the calendar (and with which version), the weekly date it takes once
+ *  approved, or not dated yet. Moving it is done on its calendar entry, so it is never scheduled a second time. */
+function ServiceWhen({ c, airs, onSchedule }: { c: Content; airs: Airs | null; onSchedule: () => void }) {
+  const { me, go } = useStore()
+  const tz = me.org.timezone
+  const last = c.revisions[c.revisions.length - 1]
+  const edit = can(me, 'schedule.edit')
+  if (!airs) return null
+  const at = 'at' in airs ? `${dateLong(airs.at, tz)} · ${timeOf(airs.at, tz)}` : ''
+  const series = 'series' in airs && airs.series ? ` · ${airs.series}` : ''
+  if (airs.state === 'scheduled' || airs.state === 'held' || airs.state === 'publishing') {
+    const behind = airs.rev !== null && airs.rev < last.rev
+    return (
+      <div className={`notice ${airs.state === 'held' ? 'warn' : 'ok'}`} role="status">
+        <Icon name="calendar" size={18} />
+        <div className="stack-s">
+          <strong>{airs.state === 'held' ? 'Held: pick a new time' : airs.state === 'publishing' ? 'On air now' : 'On the calendar'}</strong>
+          <span>{at}{series}</span>
+          {behind && <span>It airs revision {airs.rev}, the last one approved. {last.approved ? '' : `Approve revision ${last.rev} and the service uses your latest changes.`}</span>}
+          {edit && airs.state !== 'publishing' && <span><button className="btn sm" onClick={() => go('calendar', { entry: airs.entry_id })}>{airs.state === 'held' ? 'Pick a new time' : 'Change date or channels'}</button></span>}
+        </div>
+      </div>
+    )
+  }
+  if (airs.state === 'waiting') return (
+    <div className="notice" role="status">
+      <Icon name="calendar" size={18} />
+      <div className="stack-s">
+        <strong>{last.approved ? 'Taking its date' : 'Goes on air once approved'}</strong>
+        <span>{at}{series}</span>
+        {airs.paused && <span>That schedule is paused, so nothing is put on the calendar until it is resumed.</span>}
+      </div>
+    </div>
+  )
+  if (airs.state === 'no_date') return <Notice>Meant for {airs.series}, but it has no open date. Open a date under Services › Schedules, or schedule it by hand once approved.</Notice>
+  return (
+    <div className="notice" role="status">
+      <Icon name="calendar" size={18} />
+      <div className="stack-s">
+        <span>Not on the calendar yet. {last.approved ? 'Choose a day, time and channels.' : 'Choose a weekly service below, or schedule it after approval.'}</span>
+        {edit && last.approved && <span><button className="btn sm primary" onClick={onSchedule}>Schedule</button></span>}
+      </div>
+    </div>
+  )
+}
+
+/** Before approving a service: what is still missing, so one approval covers everything instead of approving again. */
+function ApproveHint({ c, airs }: { c: Content; airs: Airs | null }) {
+  const last = c.revisions[c.revisions.length - 1]
+  const missing = [!last.body.trim() && 'a description', !last.thumbnail_id && 'a thumbnail'].filter(Boolean) as string[]
+  return (
+    <p className="muted">
+      {missing.length ? `Still missing ${missing.join(' and ')}. Add ${missing.length > 1 ? 'them' : 'it'} first and you approve once; changing anything after approval means approving again. ` : 'Approving covers this title, description, video and thumbnail. '}
+      {airs?.state === 'none' ? 'After approval, pick the day and time.' : ''}
+    </p>
   )
 }
 

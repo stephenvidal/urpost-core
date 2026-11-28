@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, can, type Content, type Media } from '../api'
 import { useStore } from '../store'
-import { dateLong, Field, Icon, Notice, Pill, Section, useDo, useLoad } from '../ui'
+import { dateLong, Field, Icon, Notice, Pill, Section, timeOf, useDo, useLoad } from '../ui'
 
 const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'ts', 'mpg', 'mpeg']
 const AUDIO_EXT = ['mp3', 'm4a', 'wav', 'ogg', 'aac', 'flac']
@@ -51,10 +51,11 @@ function ServiceUse({ m, existing, onOpen }: { m: Media; existing?: Content; onO
       {item ? (
         <div className="stack-s">
           <div className="cluster"><Pill tone={approved ? 'ok' : 'gold'}>{approved ? 'Approved' : 'Waiting for approval'}</Pill><span className="muted">{item.title}</span></div>
+          {item.airs && 'at' in item.airs && <span className="muted">{item.airs.state === 'waiting' ? (approved ? 'Taking' : 'Goes on air once approved:') : 'On the calendar:'} {dateLong(item.airs.at, tz)}, {timeOf(item.airs.at, tz)}{item.airs.series ? ` · ${item.airs.series}` : ''}</span>}
           {made?.format_problem && <Notice tone="warn">{made.format_problem}</Notice>}
           <div className="cluster">
-            <button className="btn primary" onClick={() => { onOpen(); go('content', { content: item.id }) }}>{approved ? 'Open it' : 'Open it to approve'}</button>
-            {approved && can(me, 'schedule.edit') && <button className="btn" onClick={() => { onOpen(); go('calendar') }}>Schedule it</button>}
+            <button className="btn primary" onClick={() => { onOpen(); go('content', { content: item.id }) }}>{approved ? 'Open it' : 'Open it: title, thumbnail, approve'}</button>
+            {approved && can(me, 'schedule.edit') && item.airs?.state === 'none' && <button className="btn" onClick={() => { onOpen(); go('calendar', { schedule: item.id }) }}>Schedule it</button>}
           </div>
         </div>
       ) : (

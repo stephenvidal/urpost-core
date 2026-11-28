@@ -101,17 +101,55 @@ def _needs_files_here(auth: Auth, content_id: int, r: Revision) -> None:
         offload.need_here(auth.scope, m)
 
 
+def _when(auth: Auth, at: datetime) -> str:
+    from ..series import org_tz
+
+    local = as_utc(at).astimezone(org_tz(auth.scope.db, auth.org_id))
+    return f"{local:%A}, {local:%B} {local.day} at {local:%I:%M %p}".replace(" 0", " ")
+
+
+DUPLICATE_WINDOW_S = 300  # the same post to the same channel this close together is a second tap, not a plan
+
+
+def _already(auth: Auth, content: ContentItem, live: bool, at: datetime, dest: list[int]) -> None:
+    """Nothing goes out twice by accident. A live service has one place on the calendar: scheduling it again is
+    refused with where it already is (move that one instead). A post may go out more than once, but never twice to the
+    same channel at the same time."""
+    title = content.title or "This"
+    for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == content.id, CalendarEntry.status.in_(("scheduled", "held", "publishing"))):
+        if live:
+            raise HTTPException(409, f"“{title}” is already scheduled for {_when(auth, e.scheduled_at)}. "
+                                     "Change that time instead of scheduling it again")
+        if abs((as_utc(e.scheduled_at) - at).total_seconds()) < DUPLICATE_WINDOW_S and set(e.destinations or []) & set(dest):
+            raise HTTPException(409, f"“{title}” is already going to that channel at {_when(auth, e.scheduled_at)}")
+
+
+def _fills_slot(auth: Auth, content: ContentItem, e: CalendarEntry) -> None:
+    """Scheduled by hand at the very time of an open week of the service it is meant for: that week is filled by it."""
+    from ..models import Slot
+
+    if content.series_id is None:
+        return
+    for x in auth.scope.all(Slot, Slot.series_id == content.series_id, Slot.status == "open"):
+        if as_utc(x.scheduled_at) == as_utc(e.scheduled_at):
+            x.status, x.entry_id, x.note = "filled", e.id, None
+            return
+
+
 @router.post("", status_code=201)
 def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    auth.scope.lock_content(body.content_id)  # a double tap waits here, then is refused as already scheduled
     r = _approved_revision(auth, body.content_id, body.rev)
     dest = _channels(auth, body.destinations)
     _needs_files_here(auth, body.content_id, r)
     bcaster = request.app.state.broadcaster
-    live = bcaster.live_media(auth.scope.db, auth.scope.get(ContentItem, body.content_id)) is not None
+    content = auth.scope.get(ContentItem, body.content_id)
+    live = bcaster.live_media(auth.scope.db, content) is not None
     if body.privacy not in ("public", "unlisted", "private"):
         raise HTTPException(422, "Privacy must be public, unlisted or private")
     if live:
         _live_channels(request, auth, dest)
+    _already(auth, content, live, _aware(body.scheduled_at), dest)
     e = auth.scope.add(
         CalendarEntry(
             content_id=body.content_id, revision_id=r.id, scheduled_at=_aware(body.scheduled_at),
@@ -120,6 +158,7 @@ def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("sche
     )
     if live:
         bcaster.sync_entry(auth.scope, e).privacy = body.privacy
+        _fills_slot(auth, content, e)
     auth.scope.audit("calendar.add", str(e.id), content=body.content_id, rev=body.rev, live=live)
     row = _row(auth, e)
     if live:

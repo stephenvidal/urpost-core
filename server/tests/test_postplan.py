@@ -32,7 +32,7 @@ def aired(app, owner, series_id, ended=None):
         ended = ended or datetime(2026, 11, 28, 17, 0, tzinfo=timezone.utc)  # Saturday 12:00 in New York
         c = sc.add(ContentItem(kind="broadcast", title="Sunday", media_id=media, series_id=series_id))
         r = sc.add(Revision(content_id=c.id, rev=1, body="x"))
-        e = sc.add(CalendarEntry(content_id=c.id, revision_id=r.id, scheduled_at=ended - timedelta(hours=1)))
+        e = sc.add(CalendarEntry(content_id=c.id, revision_id=r.id, scheduled_at=ended - timedelta(hours=1), status="published"))  # it aired
         b = sc.add(Broadcast(entry_id=e.id, revision_id=r.id, media_id=media, publish_at=e.scheduled_at, status="completed",
                              started_at=ended - timedelta(hours=1), ended_at=ended))
         db.commit()

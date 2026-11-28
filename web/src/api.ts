@@ -13,6 +13,7 @@ export type Church = { service_name: string; service_day: number; service_time: 
 export type Revision = {
   rev: number
   body: string
+  title?: string
   data: Record<string, unknown>
   media_id: number | null
   thumbnail_id: number | null
@@ -40,8 +41,15 @@ export type Content = {
   latest_rev: number
   latest_approved_rev: number | null
   revisions: Revision[]
+  airs?: Airs | null
   plan?: { purpose: 'video' | 'clip' | 'notes'; at: string | null; channels: number[] } | null
 }
+/** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
+export type Airs =
+  | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
+  | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; paused: boolean }
+  | { state: 'no_date'; series: string }
+  | { state: 'none' }
 export type Slot = {
   id: number
   series_id: number
@@ -53,6 +61,7 @@ export type Slot = {
   default_title?: string | null
   speaker?: string | null
   description?: string | null
+  chosen?: { content_id: number; title: string } | null
 }
 export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
@@ -331,7 +340,7 @@ export const api = {
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
   setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
   setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),
-  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; title?: string }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),
@@ -418,6 +427,7 @@ export const api = {
   removeFeed: (id: number) => call('DELETE', `/api/streambox/feeds/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
+  useSlot: (id: number, content_id: number) => call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),

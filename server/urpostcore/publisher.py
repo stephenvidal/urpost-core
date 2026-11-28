@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Settings
 from .crypto import SecretBox
-from .models import (
+from .models import (title_of, 
     Approval, Broadcast, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, now,
 )
 from .platforms import OutItem, PostProvider, ProviderError, registry
@@ -110,7 +110,7 @@ class Publisher:
 
     # ---- sending --------------------------------------------------------------------------------
     def _item(self, scope: Scope, content: ContentItem, rev: Revision, privacy: str = "public") -> tuple[OutItem, str | None]:
-        item = OutItem(title=content.title, text=rev.body, privacy=privacy)
+        item = OutItem(title=title_of(content, rev), text=rev.body, privacy=privacy)
         mid = rev.media_id or content.media_id  # a revision's own file (a rendered clip) is what was approved
         media = scope.get(MediaItem, mid) if mid else None
         kind = None

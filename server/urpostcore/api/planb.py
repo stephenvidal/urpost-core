@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..deps import Auth, current, require
-from ..models import Broadcast, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, now as utcnow
+from ..models import Broadcast, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, now as utcnow, title_of
 
 router = APIRouter(prefix="/api/planb", tags=["planb"])
 HAND_OK = ("scheduled", "primed")  # not started, not starting: urPost can be told to stand down safely
@@ -28,7 +28,7 @@ def kit(entry_id: int, auth: Auth = Depends(current)):
     thumb = auth.scope.get(MediaItem, rev.thumbnail_id) if rev.thumbnail_id else None
     chans = [auth.scope.get(Channel, i) for i in (e.destinations or [])]
     done = {d.channel_id: d for d in auth.scope.all(Delivery, Delivery.entry_id == e.id)}
-    title, body = c.title, rev.body
+    title, body = title_of(c, rev), rev.body
     return {
         "entry_id": e.id, "title": title, "description": body, "privacy": b.privacy, "status": b.status,
         "scheduled_at": e.scheduled_at.isoformat(),

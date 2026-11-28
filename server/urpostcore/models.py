@@ -149,6 +149,8 @@ class ContentItem(Base):
     series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # A recording from the streambox airs no sooner than this (its recording cadence): the series skips it for earlier slots.
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # One open date a person chose for this service: the series keeps that date for it and gives it to no other.
+    slot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Post plans (M4): a draft made by a schedule's plan carries the day, time and channels the plan suggests.
     # Only a suggestion; a person approves and schedules it.
     suggest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -166,6 +168,9 @@ class Revision(Base):
     content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id"), index=True)
     rev: Mapped[int] = mapped_column(Integer)
     body: Mapped[str] = mapped_column(Text, default="")
+    # The title this revision goes out with (a YouTube or Facebook title). Null on revisions written before titles were
+    # part of a revision: those go out with the item's own title (`title_of`).
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     # The file this revision publishes, when it isn't the item's own (a clip's rendered video). Approval covers it.
     media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -179,6 +184,13 @@ class Revision(Base):
     author_kind: Mapped[str] = mapped_column(String(20), default="user")  # user | addon
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+def title_of(content: "ContentItem | None", rev: "Revision | None") -> str:
+    """The title that goes out with this exact revision: its own, else the item's (older revisions had none)."""
+    if rev is not None and rev.title is not None:
+        return rev.title
+    return content.title if content is not None else ""
 
 
 class Approval(Base):

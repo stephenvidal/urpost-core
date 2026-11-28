@@ -350,7 +350,10 @@ export function useLoad<T>(fn: () => Promise<T>) {
 export function useDo() {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  const running = useRef(false)  // a second tap before the first answer is ignored, not sent again
   const run = useCallback(async <T,>(fn: () => Promise<T>, done?: string): Promise<T | undefined> => {
+    if (running.current) return undefined
+    running.current = true
     setBusy(true)
     try {
       const r = await fn()
@@ -359,6 +362,7 @@ export function useDo() {
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'bad')
     } finally {
+      running.current = false
       setBusy(false)
     }
   }, [toast])

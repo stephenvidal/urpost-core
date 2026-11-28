@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -98,7 +98,16 @@ def _slot_row(auth: Auth, x: Slot) -> dict:
         "description": svc.fill_text(sr.default_description, as_utc(x.scheduled_at), tz) if sr else None,
         "id": x.id, "series_id": x.series_id, "scheduled_at": as_utc(x.scheduled_at).isoformat(), "status": x.status,
         "entry_id": x.entry_id, "note": x.note, "title": c.title if c else None,
+        "chosen": _chosen(auth, x) if x.status == "open" else None,
     }
+
+
+def _chosen(auth: Auth, x: Slot) -> dict | None:
+    """The service a person chose for this open date, still waiting (usually for approval)."""
+    for c in auth.scope.all(ContentItem, ContentItem.slot_id == x.id, ContentItem.archived_at.is_(None)):
+        if c.series_id == x.series_id:
+            return {"content_id": c.id, "title": c.title}
+    return None
 
 
 def _row(auth: Auth, s: Series, with_slots: bool = True) -> dict:
@@ -257,6 +266,37 @@ def skip(slot_id: int, auth: Auth = Depends(require("schedule.edit"))):
         raise HTTPException(409, "Only a week that is still waiting for a recording can be skipped")
     x.status, x.note = "skipped", "Skipped by a person"
     auth.scope.audit("series.skip", str(x.id))
+    return _slot_row(auth, x)
+
+
+class UseIn(BaseModel):
+    content_id: int
+
+
+@router.post("/slots/{slot_id}/use")
+def use(slot_id: int, body: UseIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    """This service goes on this date. Approved, it is put on the calendar now; not yet approved, the date is kept for
+    it and it goes there the moment an Admin approves it. Never approves anything; never a second calendar entry."""
+    auth.scope.lock_content(body.content_id)
+    x = _slot(auth, slot_id)
+    s = auth.scope.get(Series, x.series_id)
+    if x.status != "open" or as_utc(x.scheduled_at) - datetime.now(timezone.utc) <= timedelta(seconds=svc.MIN_LEAD_S):
+        raise HTTPException(409, "That date is no longer open")
+    if not s or s.removed_at or not s.active:
+        raise HTTPException(409, "Its schedule is paused or removed")
+    c = auth.scope.get(ContentItem, body.content_id)
+    if c is None or c.kind != "broadcast" or request.app.state.broadcaster.live_media(auth.scope.db, c) is None:
+        raise HTTPException(422, "Choose a service video")
+    if c.archived_at:
+        raise HTTPException(409, "It is archived. Restore it first")
+    if any(e.status in ("scheduled", "held", "publishing") for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
+        raise HTTPException(409, f"“{c.title}” is already on the calendar. Change its time there instead")
+    other = next((o for o in auth.scope.all(ContentItem, ContentItem.slot_id == x.id, ContentItem.archived_at.is_(None)) if o.id != c.id), None)
+    if other is not None:
+        other.slot_id = None  # the person changed their mind about this date: the other one waits for any date again
+    c.series_id, c.slot_id, c.not_before = s.id, x.id, as_utc(x.scheduled_at) - timedelta(minutes=1)
+    auth.scope.audit("series.use", str(x.id), content=c.id, replaced=other.id if other else None)
+    _work(request, auth)
     return _slot_row(auth, x)
 
 
