@@ -86,7 +86,7 @@ def balanced(text, f, width):
 class Scene:
     def __init__(self, plan: dict, audio_env: np.ndarray):
         self.p, self.env = plan, audio_env
-        s = SEASONS[plan.get("season", "advent")]; self.s = s
+        s = {**SEASONS[plan.get("season", "advent")], **plan.get("theme", {})}; self.s = s   # a church theme file overrides hero/brand/bg/ink
         self.hero, self.brand, self.bgc, self.ink = rgb(s["hero"]), rgb(s["brand"]), rgb(s["bg"]), rgb(s["ink"])
         yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
         self.base = (self.hero * (1 - yy) * 0.9 + self.bgc * (0.1 + yy * 0.9)).repeat(W, 1).astype(np.float32)  # lit from above

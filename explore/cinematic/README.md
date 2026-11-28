@@ -29,3 +29,20 @@ Extrapolated, not measured on a long file: a 60 min study is about 38 min on 4 c
 - Five verses in one card is a wall of text; long passages should page (2-3 verses per card).
 - Topic tags are supplied by hand here; the AI drafts add-on could propose them.
 - No audio-reactive behaviour beyond the middle glow breathing with voice level.
+
+## Deterministic pipeline (`pipeline.py`)
+```
+python3 pipeline.py recording.(mp4|ts|m4a) work/ --meta '{...title, subtitle, eyebrow, org...}' [--transcript transcript.json] [--theme theme.json]
+```
+1. **Audio**: ffmpeg extracts fixed 44.1 kHz stereo from whatever is given. For a live push this is the MPEG-TS that the streambox ingest already files as a library recording; for an upload it is the file itself.
+2. **Transcript**: the add-on's `transcript.json` if present (preferred, so nothing is transcribed twice), else faster-whisper with word timestamps.
+3. **Plan** (pure function): scripture moments, chapter tags chosen by rule (each new book/chapter, 90 s apart), title/speaker from the schedule, theme. Written as sorted-key JSON.
+4. **Render**: frames depend only on time and plan; x264 with fixed settings.
+5. **manifest.json**: sha256 of recording, transcript, Bible file and plan, plus the code version.
+
+Verified here: two runs from the same inputs gave the same plan hash and identical decoded frames (`ffmpeg -f framemd5` compared). No step takes a human edit; the only inputs are the recording, the schedule's words and the theme file.
+
+Fit with urPost (not built): an add-on kind `cinematic` (scopes `jobs.work`, `media.read`, `media.attach`) that runs this on the church PC, attaches `cinematic.mp4` under the recording, and is queued from the recording's sheet or a post-plan line. Core would check H.264/AAC (already required for Facebook live) and use the file as the library recording to schedule live.
+
+## Church look (`--theme theme.json`)
+`{"hero": "#hex", "brand": "#hex", "bg": "#hex", "ink": "#hex"}` overrides the season palette; fonts and logo are the next fields. rorecclesia.com could not be read from this environment (blocked), so the PoC uses the urPost style-guide palette until the church's colours, fonts and logo are supplied.
