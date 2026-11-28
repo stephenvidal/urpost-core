@@ -107,13 +107,13 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 
 
 @router.get("/auth/me")
-def me(auth: Auth = Depends(current), db: Session = Depends(get_db)):
+def me(request: Request, auth: Auth = Depends(current), db: Session = Depends(get_db)):
     org = db.get(Organization, auth.org_id)
     return {
         "email": auth.user.email,
         "name": auth.user.name,
         "role": auth.role,
-        "org": {"id": org.id, "slug": org.slug, "name": org.name, "timezone": org.timezone, "church": church.view(org), "appearance": appearance.org_view(org)},
+        "org": {"id": org.id, "slug": org.slug, "name": org.name, "timezone": org.timezone, "church": church.view(org), "appearance": appearance.org_view(org, request.app.state.settings.fonts_dir)},
         "prefs": appearance.prefs_view(appearance.member_of(db, auth.user.id, auth.org_id)),
         "permissions": sorted(p for p in security.PERMISSIONS if security.can(auth.role, p)),
     }

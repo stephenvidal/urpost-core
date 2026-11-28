@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ThemeCtl } from '../App'
 import { api, can } from '../api'
 import { useStore } from '../store'
-import { BODY_FONTS, DEFAULT_ORG, DISPLAY_FONTS, LIVE_RED, SEASONS, TEXT_SIZES, brandFor, nearLive, nearestSafe, seasonToday, type BodyFont, type ColourId, type DisplayFont, type Mode, type Motion, type OrgLook, type SeasonId, type TextSize } from '../theme'
-import { Field, Icon, Notice, PageHead, Section, useDo, useLoad } from '../ui'
+import { BODY_FONTS, DEFAULT_ORG, DISPLAY_FONTS, LIVE_RED, SEASONS, TEXT_SIZES, bodyCss, brandFor, displaySpec, nearLive, nearestSafe, seasonToday, type BodyFont, type ColourId, type DisplayFont, type GoogleFont, type Mode, type Motion, type OrgLook, type SeasonId, type TextSize } from '../theme'
+import { Field, Icon, Notice, PageHead, Section, Sheet, Skeleton, useDo, useLoad } from '../ui'
 import { LogoPicker } from './LogoPicker'
 
 const MODES: { id: Mode; label: string }[] = [{ id: 'auto', label: 'Match device' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
@@ -44,9 +44,11 @@ export function AppearanceScreen({ theme }: { theme: ThemeCtl }) {
   )
 }
 
+const fontName = (id: string, google?: Record<string, GoogleFont>) => (id in DISPLAY_FONTS ? DISPLAY_FONTS[id as DisplayFont].name : id in BODY_FONTS ? BODY_FONTS[id as BodyFont].name : google?.[id.slice(2)]?.family ?? id.slice(2))
+
 function describe(o: OrgLook, tz: string): string {
   const colour = o.colour === 'year' ? `${SEASONS[seasonToday(tz)].name} (it follows the church year)` : o.colour === 'custom' ? `its own colour ${o.custom}` : SEASONS[o.colour as SeasonId].name
-  return `${colour}, with ${DISPLAY_FONTS[o.display_font].name} titles and ${BODY_FONTS[o.body_font].name} text`
+  return `${colour}, with ${fontName(o.display_font, o.google)} titles and ${fontName(o.body_font, o.google)} text`
 }
 
 function ChurchLook({ theme }: { theme: ThemeCtl }) {
@@ -98,16 +100,8 @@ function ChurchLook({ theme }: { theme: ThemeCtl }) {
             <span className="faint"> Live red is {LIVE_RED}. You can still save this one.</span></Notice>
         )}
         <div className="two-up">
-          <Field label="Titles">
-            <select className="select" value={draft.display_font} onChange={(e) => set({ display_font: e.target.value as DisplayFont })}>
-              {(Object.keys(DISPLAY_FONTS) as DisplayFont[]).map((k) => <option key={k} value={k}>{DISPLAY_FONTS[k].name}</option>)}
-            </select>
-          </Field>
-          <Field label="Everything else">
-            <select className="select" value={draft.body_font} onChange={(e) => set({ body_font: e.target.value as BodyFont })}>
-              {(Object.keys(BODY_FONTS) as BodyFont[]).map((k) => <option key={k} value={k}>{BODY_FONTS[k].name}</option>)}
-            </select>
-          </Field>
+          <FontPicker kind="display" label="Titles" value={draft.display_font} google={draft.google} onPick={(v, g) => set({ display_font: v, google: { ...draft.google, ...(g ? { [v.slice(2)]: g } : {}) } })} />
+          <FontPicker kind="body" label="Everything else" value={draft.body_font} google={draft.google} onPick={(v, g) => set({ body_font: v, google: { ...draft.google, ...(g ? { [v.slice(2)]: g } : {}) } })} />
         </div>
         <div className="two-up">
           <Field label="App name"><input className="input" value={draft.app_name} maxLength={40} placeholder="urPost" onChange={(e) => set({ app_name: e.target.value })} /></Field>
@@ -134,5 +128,77 @@ function ChurchLook({ theme }: { theme: ThemeCtl }) {
         </div>
       </div>
     </Section>
+  )
+}
+
+const CATS: [string, string][] = [['', 'All'], ['serif', 'Serif'], ['sans-serif', 'Sans'], ['display', 'Display'], ['handwriting', 'Handwriting'], ['monospace', 'Mono']]
+const CAT_NAME: Record<string, string> = { serif: 'Serif', 'sans-serif': 'Sans', display: 'Display', handwriting: 'Handwriting', monospace: 'Mono' }
+
+/** Chooses a font: the few bundled with urPost, a short suggested list, then every Google font by search. A Google font is
+ *  downloaded to this server when picked (so nobody's browser calls Google) and the ones not chosen are deleted on save. */
+function FontPicker({ kind, label, value, google, onPick }: { kind: 'display' | 'body'; label: string; value: string; google?: Record<string, GoogleFont>; onPick: (value: string, g?: GoogleFont) => void }) {
+  const [open, setOpen] = useState(false)
+  const css = kind === 'display' ? displaySpec(value, google).css : bodyCss(value, google)
+  return (
+    <Field label={label}>
+      <button type="button" className="font-current" onClick={() => setOpen(true)} aria-label={`${label} font: ${fontName(value, google)}. Change`}>
+        <span style={{ fontFamily: css, fontStyle: kind === 'display' && displaySpec(value, google).italic ? 'italic' : 'normal' }}>{fontName(value, google)}</span>
+        <span className="faint">Change</span>
+      </button>
+      {open && <FontSheet kind={kind} label={label} value={value} onClose={() => setOpen(false)} onPick={(v, g) => { onPick(v, g); setOpen(false) }} />}
+    </Field>
+  )
+}
+
+function FontSheet({ kind, label, value, onClose, onPick }: { kind: 'display' | 'body'; label: string; value: string; onClose: () => void; onPick: (value: string, g?: GoogleFont) => void }) {
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState('')
+  const [rows, setRows] = useState<{ id: string; family: string; category: string }[]>([])
+  const [total, setTotal] = useState(0)
+  const [suggested, setSuggested] = useState<{ id: string; family: string; category: string }[]>([])
+  const [loading, setLoading] = useState(true)
+  const [getting, setGetting] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const timer = useRef<number>(0)
+  const bundled = Object.entries(kind === 'display' ? DISPLAY_FONTS : BODY_FONTS).map(([id, f]) => ({ id, family: f.name }))
+  const load = (offset: number) => {
+    setLoading(true)
+    void api.googleFonts(kind, q, cat, offset).then((r) => { setRows((cur) => (offset ? [...cur, ...r.fonts] : r.fonts)); setTotal(r.total); setSuggested(r.suggested) }).catch((e) => setError(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false))
+  }
+  useEffect(() => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => load(0), q ? 250 : 0); return () => window.clearTimeout(timer.current) }, [q, cat])  // eslint-disable-line react-hooks/exhaustive-deps
+  const take = async (id: string, family: string) => {
+    setGetting(id); setError('')
+    try { onPick(`g:${id}`, await api.getGoogleFont(id, kind)) } catch (e) { setError(e instanceof Error ? e.message : `Couldn't get ${family}.`); setGetting(null) }
+  }
+  const Row = ({ id, family, category, on, act }: { id: string; family: string; category?: string; on: boolean; act: () => void }) => (
+    <button type="button" className="font-row" aria-pressed={on} disabled={!!getting} onClick={act}>
+      <span className="row-title">{family}</span>
+      <span className="faint">{getting === id ? 'Getting it…' : on ? 'In use' : category ? CAT_NAME[category] ?? category : 'Bundled'}</span>
+    </button>
+  )
+  const browsing = !q && !cat
+  return (
+    <Sheet title={`${label} font`} eyebrow="Appearance" onClose={onClose}>
+      <div className="stack">
+        <input className="input" type="search" placeholder="Search all Google Fonts" aria-label="Search fonts" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="cluster" role="group" aria-label="Kind of font">
+          {CATS.map(([k, n]) => <button key={k} type="button" className="chip-btn" aria-pressed={cat === k} onClick={() => setCat(k)}>{n}</button>)}
+        </div>
+        {error && <Notice tone="bad">{error}</Notice>}
+        {browsing && <>
+          <h3 className="font-h">Bundled with urPost</h3>
+          <div className="font-list">{bundled.map((f) => <Row key={f.id} id={f.id} family={f.family} on={value === f.id} act={() => onPick(f.id)} />)}</div>
+          <h3 className="font-h">Suggested</h3>
+          <div className="font-list">{suggested.filter((f) => !bundled.some((b) => b.id === f.id)).map((f) => <Row key={f.id} {...f} on={value === `g:${f.id}`} act={() => void take(f.id, f.family)} />)}</div>
+        </>}
+        <h3 className="font-h">{browsing ? 'All Google Fonts' : `${total} found`}</h3>
+        {loading && !rows.length ? <Skeleton rows={4} /> : (
+          <div className="font-list">{rows.map((f) => <Row key={f.id} {...f} on={value === `g:${f.id}`} act={() => void take(f.id, f.family)} />)}</div>
+        )}
+        {rows.length < total && <button type="button" className="btn" disabled={loading} onClick={() => load(rows.length)}>Show more</button>}
+        {!loading && !rows.length && <p className="muted">No font matches that.</p>}
+        <p className="faint">A Google font is downloaded to this server once, when you pick it, so nobody's browser asks Google for it. Fonts you don't keep are deleted when you save.</p>
+      </div>
+    </Sheet>
   )
 }

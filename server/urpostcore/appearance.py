@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import re
 
+from pathlib import Path
+
+from . import gfonts
 from .models import Membership, Organization
 
 COLOURS = ("year", "advent", "feast", "ordinary", "pentecost", "custom")
@@ -22,11 +25,28 @@ DEFAULTS: dict = {"colour": "year", "custom": "#4B44C2", "display_font": "bodoni
 PREF_DEFAULTS: dict = {"mode": "auto", "text_size": 100, "motion": "auto"}
 
 
-def org_view(org: Organization | None) -> dict:
+def google_id(value: str) -> str | None:
+    """`g:lora` names a Google font that core downloaded; anything else is one of the bundled fonts."""
+    return value[2:] if isinstance(value, str) and value.startswith("g:") else None
+
+
+def org_view(org: Organization | None, fonts_dir: Path | None = None) -> dict:
+    """The church look. With `fonts_dir`, also `google`: for each chosen Google font, the files core serves for it."""
     raw = (org.appearance if org else None) or {}
     out = {**DEFAULTS, **{k: v for k, v in raw.items() if k in DEFAULTS}}
     out["saved"] = bool(raw)
+    out["google"] = {}
+    if org and fonts_dir:
+        for key, kind in (("display_font", "display"), ("body_font", "body")):
+            gid = google_id(out[key])
+            if gid and (i := gfonts.info(fonts_dir, org.id, org.slug, gid, kind)):
+                out["google"][gid] = i
     return out
+
+
+def in_use(org: Organization | None) -> set[str]:
+    a = (org.appearance if org else None) or {}
+    return {g for k in ("display_font", "body_font") if (g := google_id(a.get(k, "")))}
 
 
 def member_of(db, user_id: int, org_id: int) -> Membership | None:
@@ -49,14 +69,12 @@ def clean_org(body: dict) -> dict:
         if not isinstance(body["custom"], str) or not HEX.match(body["custom"]):
             raise ValueError("A colour looks like #4B44C2.")
         out["custom"] = body["custom"].upper()
-    if "display_font" in body:
-        if body["display_font"] not in DISPLAY_FONTS:
-            raise ValueError("That display font isn't in the list.")
-        out["display_font"] = body["display_font"]
-    if "body_font" in body:
-        if body["body_font"] not in BODY_FONTS:
-            raise ValueError("That body font isn't in the list.")
-        out["body_font"] = body["body_font"]
+    for key, bundled, what in (("display_font", DISPLAY_FONTS, "display"), ("body_font", BODY_FONTS, "body")):
+        if key in body:
+            v = body[key]
+            if not (v in bundled or (google_id(v) and gfonts.find(google_id(v)))):
+                raise ValueError(f"That {what} font isn't in the list.")
+            out[key] = v
     if "app_name" in body:
         out["app_name"] = str(body["app_name"] or "").strip()[:40]
     return out

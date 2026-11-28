@@ -12,7 +12,10 @@ export type TextSize = 90 | 100 | 112 | 125 | 140
 export type Motion = 'auto' | 'reduce' | 'full'
 
 /** What an organization chooses (api/appearance.py). */
-export interface OrgLook { colour: ColourId; custom: string; display_font: DisplayFont; body_font: BodyFont; app_name: string; logo_media_id: number | null; saved: boolean }
+/** A Google font core downloaded for this church and serves itself (api/appearance.py). */
+export interface GoogleFont { family: string; category: string; files: { weight: number; style: 'normal' | 'italic'; url: string }[]; title_weight: number; title_italic: boolean }
+/** A font choice is one of the bundled keys, or `g:<id>` for a Google font. */
+export interface OrgLook { colour: ColourId; custom: string; display_font: DisplayFont | string; body_font: BodyFont | string; app_name: string; logo_media_id: number | null; saved: boolean; google?: Record<string, GoogleFont> }
 /** What a person chooses. */
 export interface Prefs { mode: Mode; text_size: TextSize; motion: Motion }
 export interface Look { org: OrgLook; prefs: Prefs }
@@ -153,7 +156,27 @@ export function fillFor(c: string): { fill: string; on: string } {
   return { fill, on }
 }
 
-export function themeVars(brand: Brand, mode: 'light' | 'dark', fonts: { display: DisplayFont; body: BodyFont }): Record<string, string> {
+const generic = (cat: string) => (cat === 'serif' ? 'Georgia, serif' : cat === 'monospace' ? 'ui-monospace, monospace' : cat === 'handwriting' || cat === 'display' ? 'Georgia, serif' : "system-ui, -apple-system, 'Segoe UI', sans-serif")
+/** The font stack for a choice; a Google font falls back to a generic family so the page never waits on it. */
+export function displaySpec(id: string, google?: Record<string, GoogleFont>): DisplaySpec {
+  if (id in DISPLAY_FONTS) return DISPLAY_FONTS[id as DisplayFont]
+  const g = google?.[id.slice(2)]
+  if (!g) return DISPLAY_FONTS.bodoni
+  return { name: g.family, css: `'${g.family}', ${generic(g.category)}`, weight: String(g.title_weight), track: '-0.02em', italic: g.title_italic }
+}
+export function bodyCss(id: string, google?: Record<string, GoogleFont>): string {
+  if (id in BODY_FONTS) return BODY_FONTS[id as BodyFont].css
+  const g = google?.[id.slice(2)]
+  return g ? `'${g.family}', ${generic(g.category)}` : BODY_FONTS.hanken.css
+}
+/** Makes the browser's @font-face rules for the church's downloaded Google fonts (from core, never a third party). */
+export function loadGoogleFaces(google?: Record<string, GoogleFont>): void {
+  let el = document.getElementById('urpost-gfonts') as HTMLStyleElement | null
+  if (!el) { el = document.createElement('style'); el.id = 'urpost-gfonts'; document.head.appendChild(el) }
+  el.textContent = Object.values(google ?? {}).flatMap((g) => g.files.map((f) => `@font-face{font-family:'${g.family}';font-style:${f.style};font-weight:${f.weight};font-display:swap;src:url(${f.url}) format('woff2')}`)).join('\n')
+}
+
+export function themeVars(brand: Brand, mode: 'light' | 'dark', fonts: { display: string; body: string; google?: Record<string, GoogleFont> }): Record<string, string> {
   const n = NEUTRAL[mode], s = SEM[mode], dark = mode === 'dark'
   const raw = dark ? brand.dark : brand.light
   const { fill, on } = fillFor(raw)
@@ -163,7 +186,7 @@ export function themeVars(brand: Brand, mode: 'light' | 'dark', fonts: { display
   const warnInk = readable(s.warn, [s.warnS, n.surface, n.bg], dark ? '#FFFFFF' : '#000000')
   const okInk = readable(s.ok, [s.okS, n.surface, n.bg], dark ? '#FFFFFF' : '#000000')
   const badInk = readable(s.live, [s.badS, n.surface, n.bg], dark ? '#FFFFFF' : '#000000')
-  const d = DISPLAY_FONTS[fonts.display]
+  const d = displaySpec(fonts.display, fonts.google)
   return {
     '--bg': n.bg, '--surface': n.surface, '--surface2': n.surface2, '--surface3': mix(n.surface2, n.ink, 0.06),
     '--line': n.line, '--line-strong': mix(n.line, n.ink, 0.18), '--ink': n.ink, '--ink2': n.ink2, '--ink3': ink3,
@@ -175,7 +198,7 @@ export function themeVars(brand: Brand, mode: 'light' | 'dark', fonts: { display
     '--hero-1': brand.deep, '--hero-2': mix(brand.deep, '#FFFFFF', 0.1), '--hero-glow': `${brand.dark}66`,
     '--chrome': n.bg, '--chrome-ink': n.ink, '--chrome-dim': ink3, '--chrome-hi': n.surface, '--chrome-line': n.line,
     '--chrome-act': n.ink, '--chrome-mark': raw,
-    '--display': d.css, '--dw': d.weight, '--dt': d.track, '--dstyle': d.italic ? 'italic' : 'normal', '--body': BODY_FONTS[fonts.body].css,
+    '--display': d.css, '--dw': d.weight, '--dt': d.track, '--dstyle': d.italic ? 'italic' : 'normal', '--body': bodyCss(fonts.body, fonts.google),
     '--r-s': '11px', '--r-m': '13px', '--r-l': '20px', '--r-hero': '26px', '--r-sheet': '24px',
     '--scrim': dark ? 'rgba(2,5,14,.66)' : 'rgba(10,16,34,.5)',
     '--shadow-1': dark ? 'inset 0 1px 0 rgb(255 255 255/.05), 0 14px 30px -16px rgb(0 0 0/.7)' : '0 1px 1px rgb(25 22 50/.05), 0 10px 28px -14px rgb(25 22 50/.22)',
@@ -216,9 +239,10 @@ export const resolveMode = (m: Mode): 'light' | 'dark' =>
 export function applyLook(look: Look, tz: string): void {
   const mode = resolveMode(look.prefs.mode)
   const root = document.documentElement
+  loadGoogleFaces(look.org.google)
   root.setAttribute('data-theme', mode)
   root.setAttribute('data-motion', look.prefs.motion)
-  for (const [k, v] of Object.entries(themeVars(brandFor(look.org, tz), mode, { display: look.org.display_font, body: look.org.body_font }))) root.style.setProperty(k, v)
+  for (const [k, v] of Object.entries(themeVars(brandFor(look.org, tz), mode, { display: look.org.display_font, body: look.org.body_font, google: look.org.google }))) root.style.setProperty(k, v)
   root.style.fontSize = `${look.prefs.text_size}%`
   root.style.colorScheme = mode
   const meta = document.querySelectorAll('meta[name="theme-color"]')
