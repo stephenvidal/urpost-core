@@ -255,7 +255,7 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
 /* ---- Sheet and toast ----------------------------------------------------------------------- */
-.layer { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; flex-direction: column; }
+.layer { font: 400 .9375rem/1.5 var(--body); letter-spacing: normal; font-style: normal; color: var(--ink); text-wrap: wrap; position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; flex-direction: column; }
 .scrim { position: absolute; inset: 0; background: var(--scrim); border: 0; animation: fade .2s; }
 @keyframes fade { from { opacity: 0; } }
 .sheet {

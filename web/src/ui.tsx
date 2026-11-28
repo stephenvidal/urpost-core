@@ -2,6 +2,7 @@ import { useBackLayer } from './nav'
 import { HELP, TOPIC_BY_TITLE } from './help'
 import { ROLE_INFO } from './api'
 import { StoreCtx } from './store'
+import { createPortal } from 'react-dom'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 
 // ---- Icons: one stroke set, so every screen shares weight and corners -----------------------------------
@@ -286,7 +287,8 @@ export function Sheet({ title, eyebrow, onClose, children }: { title: string; ey
       prev?.focus?.()
     }
   }, [onClose])
-  return (
+  // Rendered on the page body, not where it was opened: a sheet opened from inside a title (the help mark) must not inherit the title's type.
+  return createPortal(
     <div className="layer" role="dialog" aria-modal="true" aria-label={title}>
       <button className="scrim" aria-label="Close" onClick={onClose} tabIndex={-1} />
       <div className="sheet" ref={ref} tabIndex={-1}>
@@ -297,7 +299,8 @@ export function Sheet({ title, eyebrow, onClose, children }: { title: string; ey
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
