@@ -327,6 +327,7 @@ export const api = {
   content: () => call<Content[]>('GET', '/api/content'),
   createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number }) =>
     call<Content>('POST', '/api/content', b),
+  useAsService: (media_id: number, slot_id?: number) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
   setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
   setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),

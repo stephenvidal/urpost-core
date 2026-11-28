@@ -177,7 +177,7 @@ function ChangeForm({ e, onDone }: { e: Entry; onDone: () => void }) {
 }
 
 function ScheduleSheet({ onClose }: { onClose: () => void }) {
-  const { me, content, channels: all, refresh } = useStore()
+  const { me, content, channels: all, refresh, go } = useStore()
   const channels = all.filter((c) => !c.removed)
   const tz = me.org.timezone
   const { busy, run } = useDo()
@@ -191,7 +191,7 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
   const askPrivacy = isLive || toYouTube
   return (
     <Sheet title="Schedule" eyebrow="Approved content only" onClose={onClose}>
-      {choices.length === 0 ? <div className="notice"><Icon name="alert" size={18} /><div>Nothing is approved yet. Approve a piece of content first.</div></div> : (
+      {choices.length === 0 ? <div className="notice"><Icon name="alert" size={18} /><div className="stack-s"><span>Nothing is approved yet. Only approved content can be scheduled.</span><span>Uploaded a service video? Open it in Studio › Files and choose <strong>Use as a service</strong>, then have an Admin approve it.</span><span><button type="button" className="btn sm" onClick={() => { onClose(); go('library', { studio: 'files' }) }}>Open Studio</button>{' '}<button type="button" className="btn sm" onClick={() => { onClose(); go('content') }}>Review posts</button></span></div></div> : (
         <form className="stack" onSubmit={async (e) => {
           e.preventDefault()
           const [id, rev] = f.key.split(':').map(Number)
