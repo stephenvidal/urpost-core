@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -7,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import update
 from .. import addons
 from ..deps import Auth, current, require
+from ..security import can as _can
 from ..models import (AddonToken, Approval, Broadcast, BroadcastDestination, CalendarEntry, ContentItem, Delivery, Design, Job, MediaItem,
                       Organization, Revision, Series, Slot, StreamboxFeed, as_utc, now)
 from ..storage import media_path
@@ -26,6 +28,13 @@ class ContentIn(BaseModel):
     thumbnail_id: int | None = None
     thumbnail_default_version: int | None = None
     series_id: int | None = None  # a live broadcast meant for a recurring service
+
+
+class ServiceIn(BaseModel):
+    media_id: int
+    title: str = ""
+    series_id: int | None = None  # a recurring service this recording is meant for
+    slot_id: int | None = None  # one open date of that service: it airs on that date, not an earlier one
 
 
 class SeriesTag(BaseModel):
@@ -154,6 +163,54 @@ def _series_for(auth: Auth, kind: str, series_id: int) -> None:
         raise HTTPException(422, "No such series")
     if kind != "broadcast":
         raise HTTPException(422, "Only a live broadcast can be meant for a recurring service")
+
+
+VIDEO_EXT = ("mp4", "m4v", "mov", "mkv", "webm", "ts", "mpg", "mpeg")
+
+
+@router.post("/from-media", status_code=201)
+def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(require("content.write"))):
+    """An uploaded video becomes a live service: the same kind of item a streambox recording becomes, so it goes through
+    the same approval and the same calendar. It is only ever a draft here: a person still approves it (Admin)."""
+    from ..broadcast.tools import find_tool, live_problem, probe_codecs
+    from .. import series as svc
+
+    m = auth.scope.get(MediaItem, body.media_id)
+    if m is None or m.removed_at:
+        raise HTTPException(404, "No such library item")
+    is_video = (m.content_type or "").startswith("video/") or m.filename.lower().rsplit(".", 1)[-1] in VIDEO_EXT
+    if m.parent_id is not None or not is_video:
+        raise HTTPException(422, "Only an uploaded video can be used as a service")
+    for c in auth.scope.all(ContentItem, ContentItem.media_id == m.id, ContentItem.kind == "broadcast", ContentItem.archived_at.is_(None)):
+        return {**detail(auth, c), "created": False}
+    series = slot = None
+    if body.slot_id is not None:
+        slot = auth.scope.get(Slot, body.slot_id)
+        if slot is None or slot.status != "open":
+            raise HTTPException(409, "That date is no longer open")
+        body.series_id = slot.series_id
+    if body.series_id is not None:
+        if not _can(auth.role, "schedule.edit"):
+            raise HTTPException(403, "Only owners, admins and producers can pick a service")
+        _series_for(auth, "broadcast", body.series_id)
+        series = auth.scope.get(Series, body.series_id)
+    if m.kind != "recording":
+        m.kind = "recording"  # an upload whose type the browser didn't name
+    tz = svc.org_tz(auth.scope.db, auth.scope.org_id)
+    title = body.title.strip()
+    if not title:
+        stem = m.title.rsplit(".", 1)[0] if m.title.lower().endswith(tuple("." + e for e in VIDEO_EXT)) else m.title
+        title = (svc.fill_text(series.default_title, as_utc(slot.scheduled_at), tz) if series and slot and series.default_title else None) or stem
+    c = auth.scope.add(ContentItem(kind="broadcast", title=title[:300], media_id=m.id, series_id=series.id if series else None,
+                                   not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None, created_by=auth.user.id))
+    speaker = series.default_speaker if series else None
+    auth.scope.add(Revision(content_id=c.id, rev=1, body=(svc.fill_text(series.default_description, as_utc(slot.scheduled_at), tz) if series and slot else series.default_description if series else "") or "",
+                            data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
+    auth.scope.audit("content.from_media", str(c.id), media_id=m.id, series=series.id if series else None, slot=slot.id if slot else None)
+    problem = live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
+    if series is not None:
+        svc.tick_org(auth.scope, request.app.state.broadcaster)
+    return {**detail(auth, c), "created": True, "format_problem": problem or None}
 
 
 @router.put("/{content_id}/series")
