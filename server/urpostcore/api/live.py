@@ -10,7 +10,7 @@ from sqlalchemy import update
 
 from .. import alerts, comments
 from ..deps import Auth, current, require
-from ..models import AuditEvent, LiveComment, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, User, as_utc, now as utcnow
+from ..models import AuditEvent, LiveComment, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Revision, User, as_utc, title_of, now as utcnow
 
 router = APIRouter(prefix="/api/live", tags=["live"])
 SHOW_ENDED_FOR = timedelta(hours=3)  # a finished service stays in the control room this long
@@ -108,7 +108,7 @@ def room(request: Request, auth: Auth = Depends(current)):
                     "tone": "problem" if w[0] in {"dropped", "retrying", "failed", "problem"} else "ok" if w[0] == "back" else "info",
                     "text": w[1]})
     return {"broadcast": {
-        "id": b.id, "entry_id": b.entry_id, "status": b.status, "title": content.title if content else "Live service",
+        "id": b.id, "entry_id": b.entry_id, "status": b.status, "title": (title_of(content, auth.scope.get(Revision, b.revision_id)) if content else "") or "Live service",
         "privacy": b.privacy, "duration_s": dur, "position_s": pos, "ended": b.status == "completed", "running": running,
         "started_at": as_utc(b.started_at).isoformat() if b.started_at else None,
         "ends_at": (as_utc(b.started_at) + timedelta(seconds=dur)).isoformat() if b.started_at and dur else None,

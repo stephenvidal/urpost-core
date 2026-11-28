@@ -307,7 +307,7 @@ def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("job
         if last.upcoming_thumbnail_mode is None:
             thumb = thumb or cover.id  # legacy drafts take a frame unless a person already chose one
     data = (dict(last.data) if isinstance(last.data, dict) else {}) | {"clip": clip}
-    a.scope.add(Revision(content_id=c.id, rev=last.rev + 1, body=last.body, data=data, media_id=m.id,
+    a.scope.add(Revision(content_id=c.id, rev=last.rev + 1, body=last.body, title=last.title, data=data, media_id=m.id,
                          thumbnail_id=thumb, upcoming_thumbnail_mode=last.upcoming_thumbnail_mode,
                          thumbnail_default_version=last.thumbnail_default_version, replay_thumbnail_id=last.replay_thumbnail_id,
                          replay_thumbnail_intent=last.replay_thumbnail_intent, author_kind="addon", author_id=a.token.id))
@@ -535,7 +535,7 @@ def draft(body: DraftIn, a: AddonAuth = Depends(addon("drafts.create"))):
             raise HTTPException(422, "No such library item")
         c = a.scope.add(ContentItem(kind="post", title=body.title, media_id=body.media_id))
         rev, thumb, prev = 1, None, None
-    a.scope.add(Revision(content_id=c.id, rev=rev, body=body.body, data=body.data, thumbnail_id=thumb,
+    a.scope.add(Revision(content_id=c.id, rev=rev, body=body.body, title=prev.title if prev else None, data=body.data, thumbnail_id=thumb,
                          upcoming_thumbnail_mode=prev.upcoming_thumbnail_mode if prev else None,
                          thumbnail_default_version=prev.thumbnail_default_version if prev else None,
                          replay_thumbnail_id=prev.replay_thumbnail_id if prev else None,

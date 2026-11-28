@@ -42,7 +42,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .. import addons
 from ..config import Settings
 from ..crypto import SecretBox
-from ..models import (
+from ..models import (title_of, 
     Approval, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, as_utc, now as utcnow,
 )
 from ..platforms import ProviderError
@@ -501,7 +501,7 @@ class Broadcaster:
         content = db.get(ContentItem, rev.content_id)
         thumb = db.get(MediaItem, rev.thumbnail_id) if rev.thumbnail_id else None
         thumb = thumb if thumb is not None and thumb.org_id == bc.org_id else None
-        return BroadcastCtx(ref=str(bc.id), title=content.title or "Broadcast", description=(rev.body or "").strip(),
+        return BroadcastCtx(ref=str(bc.id), title=title_of(content, rev) or "Broadcast", description=(rev.body or "").strip(),
                             publish_at=as_utc(bc.publish_at), privacy=bc.privacy, duration_s=bc.duration_s,
                             media_root=self.settings.media_dir,
                             thumbnail_path=media_path(self.settings.media_dir, thumb) if thumb else None,

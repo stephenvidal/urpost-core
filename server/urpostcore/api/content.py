@@ -10,7 +10,7 @@ from .. import addons
 from ..deps import Auth, current, require
 from ..security import can as _can
 from ..models import (AddonToken, Approval, Broadcast, BroadcastDestination, CalendarEntry, ContentItem, Delivery, Design, Job, MediaItem,
-                      Organization, Revision, Series, Slot, StreamboxFeed, as_utc, now)
+                      Organization, Revision, Series, Slot, StreamboxFeed, as_utc, now, title_of)
 from ..storage import media_path
 from .thumbnail_settings import validate_image
 
@@ -43,6 +43,7 @@ class SeriesTag(BaseModel):
 
 class RevisionIn(BaseModel):
     body: str
+    title: str | None = None  # left out: keeps the last one's. The title YouTube and Facebook show; part of what is approved
     data: dict | None = None  # left out: the next revision keeps the last one's (an AI draft's moment, a clip's cut)
     thumbnail_id: int | None = None  # left out: keeps the last one's; null removes it
 
@@ -68,7 +69,7 @@ CLIP_MIN_S, CLIP_MAX_S = 5.0, 180.0
 
 def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, str] | None = None) -> dict:
     return {
-        "rev": r.rev, "body": r.body, "data": r.data, "media_id": r.media_id, "thumbnail_id": r.thumbnail_id,
+        "rev": r.rev, "body": r.body, "title": r.title, "data": r.data, "media_id": r.media_id, "thumbnail_id": r.thumbnail_id,
         "upcoming_thumbnail_mode": r.upcoming_thumbnail_mode, "thumbnail_default_version": r.thumbnail_default_version,
         "replay_thumbnail_id": r.replay_thumbnail_id, "replay_thumbnail_intent": r.replay_thumbnail_intent,
         "author_kind": r.author_kind,
@@ -85,15 +86,50 @@ def detail(auth: Auth, c: ContentItem) -> dict:
     approvals = {a.revision_id: a for a in auth.scope.all(Approval)}
     names = {t.id: t.name for t in auth.scope.all(AddonToken)} if any(r.author_kind == "addon" for r in revs) else {}
     rows = [revision_row(r, approvals.get(r.id), names) for r in revs]
+    for row, r in zip(rows, revs):
+        row["title"] = title_of(c, r)  # what this revision goes out with
     approved = [r["rev"] for r in rows if r["approved"]]
     return {
-        "id": c.id, "kind": c.kind, "title": c.title, "media_id": c.media_id, "series_id": c.series_id,
+        "id": c.id, "kind": c.kind, "title": rows[-1]["title"] if rows else c.title, "media_id": c.media_id, "series_id": c.series_id,
         "created_at": c.created_at.isoformat(), "archived_at": as_utc(c.archived_at).isoformat() if c.archived_at else None, "latest_rev": rows[-1]["rev"] if rows else 0,
         "latest_approved_rev": max(approved) if approved else None, "revisions": rows,
         # what the schedule's post plan suggests for this draft (a suggestion only; a person schedules it)
+        "airs": airs(auth, c),
         "plan": {"purpose": c.plan_purpose, "at": as_utc(c.suggest_at).isoformat() if c.suggest_at else None,
                  "channels": c.suggest_channels or []} if c.plan_purpose else None,
     }
+
+
+OPEN_ENTRY = ("scheduled", "held", "publishing")
+
+
+def airs(auth: Auth, c: ContentItem) -> dict | None:
+    """Where a live service stands on the calendar, in one answer the app can show: its one open calendar entry, or
+    the weekly-service date it will take once approved, or nothing yet. Posts answer None."""
+    if c.kind != "broadcast" or not c.media_id:
+        return None
+    entries = [e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at)
+               if e.status in OPEN_ENTRY]
+    if entries:
+        e = entries[0]
+        r = auth.scope.get(Revision, e.revision_id)
+        return {"state": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id, "rev": r.rev if r else None,
+                "series": _series_name(auth, c.series_id), "destinations": e.destinations}
+    if c.series_id is not None:
+        s = auth.scope.get(Series, c.series_id)
+        if s is not None and not s.removed_at:
+            floor = as_utc(c.not_before) if c.not_before else None
+            for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "open", order_by=Slot.scheduled_at):
+                if floor is None or as_utc(x.scheduled_at) >= floor:
+                    return {"state": "waiting", "at": as_utc(x.scheduled_at).isoformat(), "slot_id": x.id, "series": s.name,
+                            "destinations": s.destinations or [], "paused": not s.active}
+            return {"state": "no_date", "series": s.name}
+    return {"state": "none"}
+
+
+def _series_name(auth: Auth, series_id: int | None) -> str | None:
+    s = auth.scope.get(Series, series_id) if series_id else None
+    return s.name if s else None
 
 
 def _thumbnail(auth: Auth, media_id: int | None) -> int | None:
@@ -175,6 +211,7 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
     from ..broadcast.tools import find_tool, live_problem, probe_codecs
     from .. import series as svc
 
+    auth.scope.lock_media(body.media_id)  # a double tap waits here, then finds the first one's draft below
     m = auth.scope.get(MediaItem, body.media_id)
     if m is None or m.removed_at:
         raise HTTPException(404, "No such library item")
@@ -388,14 +425,26 @@ def _open(auth: Auth, content_id: int) -> ContentItem:
 @router.post("/{content_id}/revisions", status_code=201)
 def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("content.write"))):
     """An edit never changes an existing revision. It writes the next one, which needs approval again."""
+    auth.scope.lock_content(content_id)  # two saves at once make revisions N+1 and N+2, never two N+1s
     c = _open(auth, content_id)
     prev = _latest(auth, c.id)
+    title = prev.title
+    if body.title is not None:
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(422, "Give it a title")
+        if len(title) > 300:
+            raise HTTPException(422, "Keep the title under 300 characters")
+        if title == title_of(c, prev) and prev.title is None:
+            title = None  # unchanged: an older revision's title still comes from the item
+    if body.data is None and body.body == prev.body and title == prev.title and "thumbnail_id" not in body.model_fields_set:
+        return detail(auth, c)  # nothing changed: no new revision to approve again
     thumb = _thumbnail(auth, body.thumbnail_id) if "thumbnail_id" in body.model_fields_set else prev.thumbnail_id
     mode, version = prev.upcoming_thumbnail_mode, prev.thumbnail_default_version
     if mode is not None and 'thumbnail_id' in body.model_fields_set and thumb != prev.thumbnail_id:
         mode, version = ('custom' if thumb is not None else 'leave_unchanged'), None
     # A rendered clip and its thumbnail stay with the words: changing the caption keeps both, and all need approval again.
-    auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=body.body, data=prev.data if body.data is None else body.data,
+    auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=body.body, title=title, data=prev.data if body.data is None else body.data,
                             media_id=prev.media_id, thumbnail_id=thumb, upcoming_thumbnail_mode=mode,
                             thumbnail_default_version=version, replay_thumbnail_id=prev.replay_thumbnail_id,
                             replay_thumbnail_intent=prev.replay_thumbnail_intent, author_id=auth.user.id))
@@ -472,7 +521,7 @@ def covers(content_id: int, body: CoversIn, request: Request, auth: Auth = Depen
         result = detail(auth, c)
         auth.scope.db.commit()
         return result
-    auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=prev.body, data=prev.data, media_id=prev.media_id,
+    auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=prev.body, title=prev.title, data=prev.data, media_id=prev.media_id,
                             thumbnail_id=thumb, upcoming_thumbnail_mode=mode, thumbnail_default_version=version,
                             replay_thumbnail_id=replay, replay_thumbnail_intent=intent, author_id=auth.user.id))
     auth.scope.audit('content.covers', str(c.id), rev=prev.rev + 1)
@@ -511,6 +560,26 @@ def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.
     return {"job_id": j.id, "status": j.status}
 
 
+def follow_approval(auth: Auth, bcaster, c: ContentItem, r: Revision) -> int:  # noqa: ANN001
+    """A person approved a newer revision of something already on the calendar: what goes out is now that revision.
+    Only entries still waiting move (a held one keeps waiting for its new time); anything that started, was sent or
+    is on air keeps the revision it went out with. Returns how many entries moved."""
+    moved = 0
+    for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, CalendarEntry.status.in_(("scheduled", "held"))):
+        cur = auth.scope.get(Revision, e.revision_id)
+        if cur is not None and cur.rev >= r.rev:
+            continue
+        bc = auth.scope.one(Broadcast, Broadcast.entry_id == e.id)
+        if bc is not None and bc.status not in ("scheduled", "priming", "primed", "canceled"):
+            continue
+        e.revision_id = r.id
+        if e.status == "scheduled":
+            bcaster.sync_entry(auth.scope, e)  # a live event set up with the old words is set up again with these
+        auth.scope.audit("calendar.follow", str(e.id), content=c.id, rev=r.rev, was=cur.rev if cur else None)
+        moved += 1
+    return moved
+
+
 @router.post("/{content_id}/revisions/{rev}/approve")
 def approve(content_id: int, rev: int, request: Request, auth: Auth = Depends(require("content.approve"))):
     """Approves exactly this revision, as the signed-in person. Nothing else can call this."""
@@ -520,6 +589,7 @@ def approve(content_id: int, rev: int, request: Request, auth: Auth = Depends(re
         auth.scope.audit("content.approve", str(content_id), rev=rev)
         addons.emit(auth.scope, "revision.approved", content_id=content_id, rev=rev)
         c = auth.scope.get(ContentItem, content_id)
+        follow_approval(auth, request.app.state.broadcaster, c, r)
         if c.series_id is not None:  # meant for a weekly service: it takes the next empty week now, not a minute from now
             from .. import series as svc
 

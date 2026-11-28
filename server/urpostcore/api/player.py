@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..deps import Auth, current, get_db, require
-from ..models import Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Organization
+from ..models import Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Organization, Revision, title_of
 from ..scope import Scope
 
 router = APIRouter(tags=["player"])
@@ -46,7 +46,7 @@ def _item(sc: Scope, b: Broadcast) -> dict:
             video_id = d.external_id
         if not watch and d.watch_url and d.status in ("live", "reconnecting", "retrying", "primed"):
             watch = d.watch_url
-    return {"title": content.title if content else "", "publish_at": b.publish_at.astimezone(timezone.utc).isoformat(),
+    return {"title": title_of(content, sc.get(Revision, b.revision_id)), "publish_at": b.publish_at.astimezone(timezone.utc).isoformat(),
             "video_id": video_id, "watch_url": watch}
 
 

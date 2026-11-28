@@ -13,6 +13,7 @@ export type Church = { service_name: string; service_day: number; service_time: 
 export type Revision = {
   rev: number
   body: string
+  title?: string
   data: Record<string, unknown>
   media_id: number | null
   thumbnail_id: number | null
@@ -40,8 +41,15 @@ export type Content = {
   latest_rev: number
   latest_approved_rev: number | null
   revisions: Revision[]
+  airs?: Airs | null
   plan?: { purpose: 'video' | 'clip' | 'notes'; at: string | null; channels: number[] } | null
 }
+/** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
+export type Airs =
+  | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
+  | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; paused: boolean }
+  | { state: 'no_date'; series: string }
+  | { state: 'none' }
 export type Slot = {
   id: number
   series_id: number
@@ -331,7 +339,7 @@ export const api = {
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
   setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
   setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),
-  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; title?: string }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),

@@ -108,7 +108,7 @@ def link_org(scope: Scope) -> int:
 
         a["checklist"] = [settle(c) for c in a.get("checklist", [])]
         a["flags"] = [f for f in a.get("flags", []) if not f.startswith("Details: the service date")]
-        scope.add(Revision(content_id=item.id, rev=last.rev + 1, body=render(art["template"], found["url"], date), data=data,
+        scope.add(Revision(content_id=item.id, rev=last.rev + 1, body=render(art["template"], found["url"], date), title=last.title, data=data,
                            media_id=last.media_id, thumbnail_id=last.thumbnail_id,
                            upcoming_thumbnail_mode=last.upcoming_thumbnail_mode, thumbnail_default_version=last.thumbnail_default_version,
                            replay_thumbnail_id=last.replay_thumbnail_id, replay_thumbnail_intent=last.replay_thumbnail_intent,

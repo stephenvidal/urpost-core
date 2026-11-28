@@ -166,6 +166,9 @@ class Revision(Base):
     content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id"), index=True)
     rev: Mapped[int] = mapped_column(Integer)
     body: Mapped[str] = mapped_column(Text, default="")
+    # The title this revision goes out with (a YouTube or Facebook title). Null on revisions written before titles were
+    # part of a revision: those go out with the item's own title (`title_of`).
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     # The file this revision publishes, when it isn't the item's own (a clip's rendered video). Approval covers it.
     media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -179,6 +182,13 @@ class Revision(Base):
     author_kind: Mapped[str] = mapped_column(String(20), default="user")  # user | addon
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+def title_of(content: "ContentItem | None", rev: "Revision | None") -> str:
+    """The title that goes out with this exact revision: its own, else the item's (older revisions had none)."""
+    if rev is not None and rev.title is not None:
+        return rev.title
+    return content.title if content is not None else ""
 
 
 class Approval(Base):

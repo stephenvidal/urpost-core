@@ -41,11 +41,13 @@ export function OpenSlots({ reloadKey = 0 }: { reloadKey?: number }) {
               <span className="row-title">{x.default_title || s.name}</span>
               <span className="faint">{dateShort(x.scheduled_at, tz)} · {KIND[s.kind]}{x.speaker ? ` · ${x.speaker}` : ''}</span>
             </span>
-            <Pill tone="warn">Open</Pill>
-            {edit && <button className="btn sm" disabled={busy} onClick={() => void run(async () => {
-              await api.skipSlot(x.id); await refresh(); await list.reload()
-              toast('Date skipped', undefined, { label: 'Undo', run: async () => { await api.reopenSlot(x.id); await refresh(); await list.reload() } })
-            })}>Skip this date</button>}
+            <span className="stack-s" style={{ alignItems: 'flex-end', flex: 'none' }}>
+              <Pill tone="warn">Open</Pill>
+              {edit && <button className="btn sm" disabled={busy} onClick={() => void run(async () => {
+                await api.skipSlot(x.id); await refresh(); await list.reload()
+                toast('Date skipped', undefined, { label: 'Undo', run: async () => { await api.reopenSlot(x.id); await refresh(); await list.reload() } })
+              })}>Skip this date</button>}
+            </span>
           </div>
         ))}
       </div>

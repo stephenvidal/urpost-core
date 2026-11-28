@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
 import { OpenSlots, SchedulesPanel } from './Services'
-import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
+import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'month' | 'schedules'
 const VIEWS: { id: View; label: string }[] = [{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }, { id: 'month', label: 'Calendar' }, { id: 'schedules', label: 'Schedules' }]
@@ -16,7 +16,7 @@ export function ServicesScreen() {
   const { me, content, entries, channels, ready, open, clearOpen } = useStore()
   const [view, setView] = useState<View>('upcoming')
   const [entryId, setEntryId] = useState<number | null>(null)
-  const [scheduling, setScheduling] = useState(false)
+  const [scheduling, setScheduling] = useState<boolean | number>(false)
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
@@ -25,7 +25,7 @@ export function ServicesScreen() {
   useEffect(() => {
     if (open?.view) { setView(open.view); clearOpen() }
     else if (open?.entry) { setEntryId(open.entry); clearOpen() }
-    else if (open?.schedule) { setScheduling(true); clearOpen() }
+    else if (open?.schedule) { setScheduling(open.schedule); clearOpen() }
   }, [open, clearOpen])
 
   // Finished either way: a partly sent or failed entry is in the past and waits on Today, not in Upcoming.
@@ -84,7 +84,7 @@ export function ServicesScreen() {
       }))}
 
       {current && <EntrySheet e={current} onClose={() => setEntryId(null)} />}
-      {scheduling && <ScheduleSheet onClose={() => setScheduling(false)} />}
+      {scheduling !== false && <ScheduleSheet start={typeof scheduling === 'number' ? scheduling : undefined} onClose={() => setScheduling(false)} onOpenEntry={(id) => { setScheduling(false); setEntryId(id) }} />}
     </>
   )
 }
@@ -176,22 +176,38 @@ function ChangeForm({ e, onDone }: { e: Entry; onDone: () => void }) {
   )
 }
 
-function ScheduleSheet({ onClose }: { onClose: () => void }) {
-  const { me, content, channels: all, refresh, go } = useStore()
+function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClose: () => void; onOpenEntry: (entryId: number) => void }) {
+  const { me, content, entries, channels: all, refresh, go } = useStore()
   const channels = all.filter((c) => !c.removed)
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const toast = useToast()
-  const [f, setF] = useState({ key: '', at: '', dest: [] as number[], privacy: 'public' })
-  const isLive = (() => { const c = content.find((x) => x.id === Number(f.key.split(':')[0])); return !!c && c.kind === 'broadcast' && !!c.media_id })()
-  // Only approved revisions can be scheduled.
-  const choices = content.filter((c) => !c.archived_at).flatMap((c) => c.revisions.filter((r) => r.approved).map((r) => ({ key: `${c.id}:${r.rev}`, label: `${c.title || `Content ${c.id}`} (revision ${r.rev})` })))
+  const live = (c: { kind: string; media_id: number | null }) => c.kind === 'broadcast' && !!c.media_id
+  // A live service has one place on the calendar: once it has one, it is moved there, never scheduled again.
+  const placed = (id: number) => entries.find((e) => e.content_id === id && ['scheduled', 'held', 'publishing'].includes(e.status))
+  // Only approved content, and only its newest approved revision: an older one would air words a person already replaced.
+  const ok = content.filter((c) => !c.archived_at && c.latest_approved_rev !== null)
+  const choices = ok.filter((c) => !(live(c) && placed(c.id))).map((c) => ({ key: `${c.id}:${c.latest_approved_rev}`, label: `${c.title || `Content ${c.id}`}${c.latest_approved_rev !== c.latest_rev ? ' (approved version; newer edits wait for approval)' : ''}` }))
+  const already = ok.filter((c) => live(c) && placed(c.id)).map((c) => ({ c, e: placed(c.id)! }))
+  const first = choices.find((x) => Number(x.key.split(':')[0]) === start)
+  const [f, setF] = useState(() => {
+    const c = content.find((x) => x.id === start)
+    const series = c?.airs && 'destinations' in c.airs ? c.airs.destinations : []
+    return { key: first?.key ?? '', at: '', dest: series.filter((id) => channels.some((ch) => ch.id === id)), privacy: me.org.church?.default_privacy ?? 'public' }
+  })
+  const isLive = (() => { const c = content.find((x) => x.id === Number(f.key.split(':')[0])); return !!c && live(c) })()
+  const alreadyList = already.length > 0 && (
+    <div className="stack-s">
+      <span className="faint">Already on the calendar. To move one, open it and change its time instead of scheduling it again:</span>
+      <div className="list">{already.map(({ c, e }) => <button type="button" key={c.id} className="row" style={{ minHeight: 0 }} onClick={() => onOpenEntry(e.id)}><Glyph name="calendar" /><span className="row-main"><span className="row-title">{c.title}</span><span className="faint">{dateLong(e.scheduled_at, tz)}, {timeOf(e.scheduled_at, tz)} · Change time</span></span><span className="chev"><Icon name="chevron" size={18} /></span></button>)}</div>
+    </div>
+  )
   const ready = channels.filter((c) => c.status === 'connected')
   const toYouTube = f.dest.some((id) => channels.find((c) => c.id === id)?.provider === 'youtube')
   const askPrivacy = isLive || toYouTube
   return (
     <Sheet title="Schedule" eyebrow="Approved content only" onClose={onClose}>
-      {choices.length === 0 ? <div className="notice"><Icon name="alert" size={18} /><div className="stack-s"><span>Nothing is approved yet. Only approved content can be scheduled.</span><span>Uploaded a service video? Open it in Studio › Files and choose <strong>Use as a service</strong>, then have an Admin approve it.</span><span><button type="button" className="btn sm" onClick={() => { onClose(); go('library', { studio: 'files' }) }}>Open Studio</button>{' '}<button type="button" className="btn sm" onClick={() => { onClose(); go('content') }}>Review posts</button></span></div></div> : (
+      {choices.length === 0 && already.length > 0 ? <div className="stack"><Notice tone="ok">Everything approved is already on the calendar.</Notice>{alreadyList}</div> : choices.length === 0 ? <div className="notice"><Icon name="alert" size={18} /><div className="stack-s"><span>Nothing is approved yet. Only approved content can be scheduled.</span><span>Uploaded a service video? Open it in Studio › Files and choose <strong>Use as a service</strong>, then have an Admin approve it.</span><span><button type="button" className="btn sm" onClick={() => { onClose(); go('library', { studio: 'files' }) }}>Open Studio</button>{' '}<button type="button" className="btn sm" onClick={() => { onClose(); go('content') }}>Review posts</button></span></div></div> : (
         <form className="stack" onSubmit={async (e) => {
           e.preventDefault()
           const [id, rev] = f.key.split(':').map(Number)
@@ -200,6 +216,7 @@ function ScheduleSheet({ onClose }: { onClose: () => void }) {
         }}>
           <Field label="What"><select className="select" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} required>
             <option value="" disabled>Choose…</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
+          {alreadyList}
           <Field label={`When (${tz})`}><input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} required /></Field>
           {askPrivacy && <Field label="Who can watch on YouTube"><select className="select" value={f.privacy} onChange={(e) => setF({ ...f, privacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted (a rehearsal)</option><option value="private">Private</option></select></Field>}
           {isLive && <div className="notice"><Icon name="video" size={18} /><div>This plays its recording live. It goes on air at that time on each channel, and the checks run the day before, an hour before and 15 minutes before.</div></div>}
