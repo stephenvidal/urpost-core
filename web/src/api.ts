@@ -215,7 +215,7 @@ export type Provider = { key: string; label: string; posts: boolean; live: boole
 export type Person = { user_id: number; email: string; name: string; role: string; active: boolean; emailed?: string }
 
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
-export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; progress: number; error: string | null; created_at: string; result?: Record<string, unknown> }
+export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; max_attempts?: number; progress: number; stage?: string | null; worker?: string | null; updated_at?: string; not_before?: string | null; error: string | null; created_at: string; result?: Record<string, unknown> }
 export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean }
 export type Bundled = { slug: string; name: string; blurb: string; kinds: string[]; scopes: string[]; installed: boolean; on: boolean; token_id: number | null; last_used_at: string | null; settings: AISettings | null }
 /** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */

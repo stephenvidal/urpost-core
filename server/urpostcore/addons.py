@@ -115,17 +115,26 @@ def _backoff(attempts: int) -> int:
     return min(600, 30 * 2 ** max(0, attempts - 1))
 
 
+def _silent(j: Job) -> str:
+    """Why an expired lease ended, in words a person can use (what the add-on last said it was doing, and for how long it was quiet)."""
+    where = f" while it was {j.stage[:1].lower() + j.stage[1:]}" if j.stage else ""
+    who = f"{j.worker} " if j.worker else "The add-on "
+    return f"{who}stopped answering{where} (no sign of life for {LEASE_S} seconds)."
+
+
 def requeue_expired(scope: Scope) -> int:
     n = 0
     for j in scope.all(Job, Job.status == "leased"):
         if j.lease_until is None or as_utc(j.lease_until) >= now():
             continue
         if j.attempts >= j.max_attempts:
-            j.status, j.error = "failed", "The add-on stopped answering"
+            j.status, j.error = "failed", f"{_silent(j)} The last of {j.max_attempts} tries."
             emit(scope, "job.failed", job_id=j.id, job_kind=j.kind, **j.subject)
         else:
             j.status, j.lease_owner, j.lease_until = "queued", None, None
+            j.error = _silent(j)
             j.not_before = now() + timedelta(seconds=_backoff(j.attempts))
+        j.stage = None
         j.updated_at = now()
         n += 1
     return n
@@ -157,7 +166,7 @@ def lease(scope: Scope, token: AddonToken, kinds: list[str] | None = None) -> Jo
         won = scope.db.execute(
             update(Job).where(Job.id == j.id, Job.status == "queued").values(
                 status="leased", lease_owner=token.id, lease_until=t + timedelta(seconds=LEASE_S),
-                attempts=Job.attempts + 1, updated_at=t)
+                attempts=Job.attempts + 1, updated_at=t, progress=0.0, stage="Starting", worker=token.name)
         ).rowcount
         if won:
             scope.db.refresh(j)
@@ -180,10 +189,14 @@ def owned(scope: Scope, token: AddonToken, job_id: int) -> Job | None:
     return j if j and j.status == "leased" and j.lease_owner == token.id else None
 
 
-def heartbeat(job: Job, progress: float | None = None) -> None:
+def heartbeat(job: Job, progress: float | None = None, stage: str | None = None, worker: str | None = None) -> None:
     job.lease_until = now() + timedelta(seconds=LEASE_S)
     if progress is not None:
         job.progress = max(0.0, min(1.0, progress))
+    if stage:
+        job.stage = stage[:200]
+    if worker:
+        job.worker = worker[:120]
     job.updated_at = now()
 
 
@@ -200,6 +213,7 @@ def complete(scope: Scope, job: Job, result: dict) -> None:
 
 def fail(scope: Scope, job: Job, error: str, retry: bool = True) -> None:
     job.error, job.lease_until, job.updated_at = error[:1000], None, now()
+    job.stage = None
     if retry and job.attempts < job.max_attempts:
         job.status, job.lease_owner = "queued", None
         job.not_before = now() + timedelta(seconds=_backoff(job.attempts))
