@@ -57,3 +57,7 @@ Fit with urPost (not built): an add-on kind `cinematic` (scopes `jobs.work`, `me
 - **Quiet captions** for everything else (sentence-aware, 12 words max a line) so the screen is never only a background.
 - **`misheard`** fixes from the brand voice applied first ("Trabaphire" -> "Tribe of Fire").
 Render: 87 s in about 48 s on 4 cores (1.8x real time). Not verified: the audio was never transcribed by Whisper here, so word timing is Stephen's whole-second stamps.
+
+## v2 look (`render2.py`, plan `"style": "v2"`, `meta_intro_v2.json`)
+Taken from rorecclesia.com's own language: an inset gold frame with corner ticks that draws itself in, whose bottom edge fills with gold as the study plays (the site's gold-framed photo); a broadcast bug (tracked gold caps top left, crest top right); a speaker lower third (navy panel, gold bar, serif name, tracked role); parts as gold serif numerals ("01", like the site's service cards); key lines set word by word with the last words in gold italic (like "Encounter God. / Find your place."); scripture as the site's blockquote (gold bar, large quote mark, cream italic, "2 TIMOTHY 1:7 · KJV"); captions in a quiet lower-third band; light falling from above; a breathing "Tribe of Fire" emblem for silences of 5 s or more; an outro with the crest, website and service times. All placed by rule. 1.5x real time on 4 cores at 720p.
+Speaker name, outro times and website come from the plan (in urPost: the schedule and Church details); "Bishop Marlon Curtis" is taken from the website, not confirmed as this clip's speaker.

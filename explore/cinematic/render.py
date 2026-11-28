@@ -230,10 +230,17 @@ def envelope(audio: Path) -> np.ndarray:
 
 
 _scene = None
+def make_scene(plan, env):
+    if plan.get("style") == "v2":
+        from render2 import Scene2
+        return Scene2(plan, env)
+    return Scene(plan, env)
+
+
 def _piece(args):
     global _scene
     plan, env, a, b, out = args
-    if _scene is None: _scene = Scene(plan, env)
+    if _scene is None: _scene = make_scene(plan, env)
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-x264-params", "scenecut=0", out], stdin=subprocess.PIPE)
     for i in range(a, b): enc.stdin.write(_scene.frame(i / FPS).tobytes())
@@ -258,6 +265,6 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int, default=4); ap.add_argument("--limit", type=float); ap.add_argument("--still", type=float, nargs="*")
     a = ap.parse_args(); plan = json.loads(Path(a.plan).read_text())
     if a.still is not None:
-        sc = Scene(plan, envelope(Path(a.audio)))
+        sc = make_scene(plan, envelope(Path(a.audio)))
         for t in a.still: Image.fromarray(sc.frame(t)).save(f"{a.out}_{t:05.1f}.png")
     else: print(json.dumps(render(plan, Path(a.audio), Path(a.out), a.workers, a.limit)))
