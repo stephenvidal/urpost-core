@@ -193,3 +193,42 @@ def test_a_dropped_download_carries_on_from_what_is_on_disk(tmp_path, monkeypatc
     dest = tmp_path / "f"
     ta._download(Client(), 1, dest, lambda have, total: seen.append((have, total)))
     assert dest.read_bytes() == data and calls == [0, 3000] and seen[-1] == (len(data), len(data))
+
+
+def test_merging_pieces_keeps_recording_time_and_drops_what_was_heard_twice():
+    kept = []
+    # piece 1 runs 0..25 s (10 s piece + 15 s overlap): a line that crosses the 10 s cut is kept whole, one that starts after it is left to piece 2
+    ta.merge_piece(kept, [{"start": 1, "end": 4, "text": "a"}, {"start": 8, "end": 13, "text": "b"}, {"start": 14, "end": 18, "text": "c"}], 0, 10)
+    # piece 2 starts at 10 s: its first line is the tail of "b" (already kept), then "c" heard properly
+    ta.merge_piece(kept, [{"start": 0, "end": 2.5, "text": "b-tail"}, {"start": 4, "end": 8, "text": "c"}, {"start": 9, "end": 12, "text": "d"}], 10, None)
+    assert [(s["start"], s["end"], s["text"]) for s in kept] == [(1, 4, "a"), (8, 13, "b"), (14, 18, "c"), (19, 22, "d")]
+
+
+def test_a_long_recording_is_heard_in_pieces_with_bounded_size(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    src = tmp_path / "rec.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=50", "-c:a", "aac", str(src)], check=True)
+    wav = ta._audio_only(src)
+    assert wav.suffix == ".wav" and not src.exists() and abs(ta._wav_seconds(wav) - 50) < 0.5
+    monkeypatch.setattr(ta, "CHUNK_S", 20.0)
+
+    heard = []
+
+    class PieceEngine:
+        def transcribe(self, path, on_segment):
+            n = ta._wav_seconds(Path(path))
+            heard.append(round(n))
+            on_segment(n, n)
+            return "en", [{"start": 2, "end": 5, "text": f"part {len(heard)}"}]
+
+    st = ta.Status()
+    lang, segs = ta._in_pieces(wav, ta._wav_seconds(wav), PieceEngine(), st)
+    assert heard == [35, 30]  # 20 s + 15 s overlap, then the last 30 s (no piece shorter than the overlap)
+    assert [(s["start"], s["text"]) for s in segs] == [(2, "part 1"), (22, "part 2")]
+    assert "part 2 of 2" in st.stage and st.progress > 0.9
