@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 FONTS = Path(__file__).parent / "fonts"
+DEFAULT_FONTS = {"display": "BodoniModa", "display_italic": "BodoniModa-Italic", "body": "HankenGrotesk"}
 W, H, FPS = 1280, 720, 30
 # style guide section 2: deep hero colour, dark-mode brand, ink. (Advent violet, Feast gold, Ordinary green, Pentecost red)
 SEASONS = {
@@ -25,7 +26,11 @@ rgb = lambda h: np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
 
 def font(name, size, wght=400, opsz=None):
     f = ImageFont.truetype(str(FONTS / f"{name}.ttf"), size)
-    f.set_variation_by_axes([wght] if name == "HankenGrotesk" else [wght, opsz or 14])
+    vals = []
+    for ax in f.get_variation_axes():
+        n = ax["name"].decode().lower()
+        vals.append(wght if n == "weight" else (opsz or min(ax["maximum"], max(ax["minimum"], size * 0.5))) if "optical" in n else 100)
+    f.set_variation_by_axes(vals)
     return f
 
 
@@ -88,6 +93,7 @@ class Scene:
         self.p, self.env = plan, audio_env
         s = {**SEASONS[plan.get("season", "advent")], **plan.get("theme", {})}; self.s = s   # a church theme file overrides hero/brand/bg/ink
         self.hero, self.brand, self.bgc, self.ink = rgb(s["hero"]), rgb(s["brand"]), rgb(s["bg"]), rgb(s["ink"])
+        self.gc = rgb(s["glow"]) if "glow" in s else self.brand      # glow colour; a church whose accent is gold wants a blue glow
         yy = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
         self.base = (self.hero * (1 - yy) * 0.9 + self.bgc * (0.1 + yy * 0.9)).repeat(W, 1).astype(np.float32)  # lit from above
         # soft round glow, used three times at different places and speeds
@@ -103,13 +109,22 @@ class Scene:
         dot = np.exp(-(np.linspace(-1, 1, 11)[None, :] ** 2 + np.linspace(-1, 1, 11)[:, None] ** 2) * 3.0).astype(np.float32)[..., None]
         self.dot = dot
         # text pieces (drawn once)
-        B, I, S = "BodoniModa", "BodoniModa-Italic", "HankenGrotesk"
+        fm = {**DEFAULT_FONTS, **plan.get("fonts", {})}; B, I, S = fm["display"], fm["display_italic"], fm["body"]
+        self.wt = plan.get("title_weight", 600)
         bi = tuple(int(c) for c in self.brand); ik = tuple(int(c) for c in self.ink); gl = tuple(int(c * 0.6) for c in self.brand)
         self.t_eyebrow = text_sprite(plan["eyebrow"].upper(), font(S, 22, 600), bi, track=7)
-        self.t_title = [text_sprite(l, font(I, 92, 600, 24), ik, glow=gl) for l in balanced(plan["title"], font(I, 92, 600, 24), 1000)]
+        tsz = plan.get("title_size", 92)
+        acc = plan.get("title_accent")
+        if acc:
+            self.t_title = [text_sprite(l, font(B, tsz, self.wt, 24), ik) for l in balanced(plan["title"], font(B, tsz, self.wt, 24), 1000)] + \
+                           [text_sprite(l, font(I, tsz, self.wt, 24), bi) for l in balanced(acc, font(I, tsz, self.wt, 24), 1000)]
+        else: self.t_title = [text_sprite(l, font(I, tsz, self.wt, 24), ik, glow=gl) for l in balanced(plan["title"], font(I, tsz, self.wt, 24), 1000)]
         self.t_sub = text_sprite(plan["subtitle"], font(S, 28, 400), tuple(int(c * 0.78) for c in self.ink))
         self.t_org = text_sprite(plan["org"].upper(), font(S, 15, 600), tuple(int(c * 0.55) for c in self.ink), track=5, pad=8)
         self.topics = [(t["t"], text_sprite(t["title"], font(I, 38, 600, 14), ik, pad=14), text_sprite(f"PART {i + 1}", font(S, 15, 700), bi, track=5, pad=6)) for i, t in enumerate(plan["topics"])]
+        self.logo = None
+        if plan.get("logo") and Path(plan["logo"]).exists():
+            lg = Image.open(plan["logo"]).convert("RGBA"); lg = lg.resize((int(lg.width * 84 / lg.height), 84), Image.LANCZOS); self.logo = Sprite(lg)
         self.scr = []
         for m in plan["scriptures"]:
             f = font(I, 46, 560, 14); lines = balanced(m["text"], f, 1020)
@@ -129,14 +144,14 @@ class Scene:
         f = self.base.copy()
         # three drifting glows; the middle one breathes with the voice, and everything quiets while a verse is up
         k = 1 - 0.38 * calm
-        for (cx, cy, sx, sy, sc, amp, col) in [(0.30, 0.25, 0.021, 0.017, 0.9, 0.30, self.brand), (0.78, 0.70, -0.016, 0.023, 1.1, 0.22, self.hero * 2.0), (0.52, 0.45, 0.012, -0.014, 0.8, 0.16 + 0.34 * env, self.brand)]:
+        for (cx, cy, sx, sy, sc, amp, col) in [(0.30, 0.25, 0.021, 0.017, 0.9, 0.30, self.gc), (0.78, 0.70, -0.016, 0.023, 1.1, 0.22, self.hero * 2.0), (0.52, 0.45, 0.012, -0.014, 0.8, 0.16 + 0.34 * env, self.gc)]:
             x = W * (cx + 0.18 * math.sin(t * sx * 6.28 + cx * 9)); y = H * (cy + 0.16 * math.cos(t * sy * 6.28 + cy * 7))
             r = int(self.gr * sc); gl = self.glow
             if sc != 1.0:
                 gl = self.glow[:: int(round(1 / sc)) or 1, :: int(round(1 / sc)) or 1] if sc < 1 else self.glow
             gh, gw = gl.shape[:2]; x0, y0 = int(x - gw / 2), int(y - gh / 2)
             a0, b0, a1, b1 = max(0, x0), max(0, y0), min(W, x0 + gw), min(H, y0 + gh)
-            if a1 > a0 and b1 > b0: f[b0:b1, a0:a1] += gl[b0 - y0:b1 - y0, a0 - x0:a1 - x0] * col * (amp * k * 0.55)
+            if a1 > a0 and b1 > b0: f[b0:b1, a0:a1] += gl[b0 - y0:b1 - y0, a0 - x0:a1 - x0] * col * (amp * k * self.p.get('glow', 0.55))
         off = int((t * 14) % 600); f += self.beam[:, off:off + W] * self.brand * (0.07 * k)
         for (x, y, v, a, ph) in self.dust:
             yy = (y - t * v) % H; xx = x + 12 * math.sin(t * 0.3 + ph); tw = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 0.8 + ph))
@@ -154,11 +169,11 @@ class Scene:
                 y = 262
                 for i, s in enumerate(self.t_title):
                     oi = ease((t - 0.8 - i * 0.28) / 1.4) * a_out
-                    s.blit(f, (W - s.w) / 2, y + (1 - ease((t - 0.8 - i * 0.28) / 1.4)) * 22, oi); y += s.h - 56
-                self.t_sub.blit(f, (W - self.t_sub.w) / 2, y + 26, ease((t - 2.2) / 1.4) * a_out)
+                    s.blit(f, (W - s.w) / 2, y + (1 - ease((t - 0.8 - i * 0.28) / 1.4)) * 22, oi); y += int(p.get("title_size", 92) * 1.2)
+                self.t_sub.blit(f, (W - self.t_sub.w) / 2, y + 66, ease((t - 2.2) / 1.4) * a_out)
                 # a hairline that draws itself under the title
                 lw = int(220 * ease((t - 1.6) / 1.6)); 
-                if lw > 1: f[y + 14:y + 16, int(W / 2 - lw / 2):int(W / 2 + lw / 2)] += self.brand * 0.8 * a_out
+                if lw > 1: f[y + 48:y + 50, int(W / 2 - lw / 2):int(W / 2 + lw / 2)] += self.brand * 0.8 * a_out
         # chapter tags (lower left, 5 s)
         for ts, tt, tp in self.topics:
             if ts <= t <= ts + 5.6:
@@ -181,6 +196,7 @@ class Scene:
             scr["tr"].blit(f, (W - scr["tr"].w) / 2, y0 + 84 + n * scr["lh"] + 34, o_all * ease((lt - at) / 0.8))
         # footer: church name and a progress hairline
         self.t_org.blit(f, (W - self.t_org.w) / 2, H - 46, 0.9)
+        if self.logo: self.logo.blit(f, W - self.logo.w - 44, 36, 0.92 * ease((t - 0.2) / 1.5))
         pw = int(W * t / dur); f[H - 3:H, :pw] += self.brand * 0.8; f[H - 3:H, pw:] += self.ink * 0.06
         return np.clip(f, 0, 255).astype(np.uint8)
 

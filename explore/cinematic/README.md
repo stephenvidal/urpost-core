@@ -46,3 +46,6 @@ Fit with urPost (not built): an add-on kind `cinematic` (scopes `jobs.work`, `me
 
 ## Church look (`--theme theme.json`)
 `{"hero": "#hex", "brand": "#hex", "bg": "#hex", "ink": "#hex"}` overrides the season palette; fonts and logo are the next fields. rorecclesia.com could not be read from this environment (blocked), so the PoC uses the urPost style-guide palette until the church's colours, fonts and logo are supplied.
+
+## RORE look (from Stephen's phone screenshots of rorecclesia.com, Nov 27)
+`theme_rore.json` + `meta_rore.json`: navy `#224A66` over `#101F31`, gold `#D4A540`, cream `#FFF9EC`, Noto Serif titles with the second line in gold italic (as the site's "Encounter God. / Find your place."), Inter body, wide-tracked gold eyebrows, the lion crest top right. Colours were eyeballed from screenshots; fonts are my best match (Noto Serif / Inter), not confirmed. `assets/logo/crest_standin.png` is cropped from a screenshot and is low resolution; the real logo file should replace it.
