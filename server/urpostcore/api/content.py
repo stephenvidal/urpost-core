@@ -119,6 +119,10 @@ def airs(auth: Auth, c: ContentItem) -> dict | None:
         s = auth.scope.get(Series, c.series_id)
         if s is not None and not s.removed_at:
             floor = as_utc(c.not_before) if c.not_before else None
+            mine = auth.scope.get(Slot, c.slot_id) if c.slot_id else None
+            if mine is not None and mine.series_id == s.id and mine.status == "open":
+                return {"state": "waiting", "at": as_utc(mine.scheduled_at).isoformat(), "slot_id": mine.id, "series": s.name,
+                        "destinations": s.destinations or [], "paused": not s.active}
             for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "open", order_by=Slot.scheduled_at):
                 if floor is None or as_utc(x.scheduled_at) >= floor:
                     return {"state": "waiting", "at": as_utc(x.scheduled_at).isoformat(), "slot_id": x.id, "series": s.name,
@@ -239,7 +243,8 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
         stem = m.title.rsplit(".", 1)[0] if m.title.lower().endswith(tuple("." + e for e in VIDEO_EXT)) else m.title
         title = (svc.fill_text(series.default_title, as_utc(slot.scheduled_at), tz) if series and slot and series.default_title else None) or stem
     c = auth.scope.add(ContentItem(kind="broadcast", title=title[:300], media_id=m.id, series_id=series.id if series else None,
-                                   not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None, created_by=auth.user.id))
+                                   not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None,
+                                   slot_id=slot.id if slot else None, created_by=auth.user.id))
     speaker = series.default_speaker if series else None
     auth.scope.add(Revision(content_id=c.id, rev=1, body=(svc.fill_text(series.default_description, as_utc(slot.scheduled_at), tz) if series and slot else series.default_description if series else "") or "",
                             data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
@@ -256,6 +261,8 @@ def tag_series(content_id: int, body: SeriesTag, request: Request, auth: Auth = 
     c = _open(auth, content_id)
     if body.series_id is not None:
         _series_for(auth, c.kind, body.series_id)
+    if body.series_id != c.series_id:
+        c.slot_id = None  # a date chosen in another schedule no longer applies
     c.series_id = body.series_id
     auth.scope.audit("content.series", str(c.id), series=body.series_id)
     if body.series_id is not None:

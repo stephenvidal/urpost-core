@@ -182,3 +182,39 @@ def test_a_post_may_go_out_twice_but_not_twice_at_once(owner):
     edit(owner, cid, body="Fixed a typo")
     approve(owner, cid, 2)
     assert {e["rev"] for e in entries(owner, cid)} == {2}  # every waiting send now uses the approved fix
+
+
+@needs_ffmpeg
+def test_an_open_date_can_be_given_a_service_and_keeps_it(live, short_video):
+    """Services › Upcoming › an open date › Choose a video: approved goes on now, unapproved keeps the date."""
+    s = make_series(live)
+    first, second = slots(live)[0], slots(live)[1]
+    older = live.post("/api/content/from-media", json={"media_id": add_recording(live, short_video, "Older.mp4")}).json()["id"]
+    live.put(f"/api/content/{older}/series", json={"series_id": s["id"]})
+    chosen = live.post("/api/content/from-media", json={"media_id": add_recording(live, short_video, "Chosen.mp4")}).json()["id"]
+    r = live.post(f"/api/series/slots/{first['id']}/use", json={"content_id": chosen})
+    assert r.status_code == 200 and r.json()["chosen"]["content_id"] == chosen
+    assert live.get(f"/api/content/{chosen}").json()["airs"]["slot_id"] == first["id"]
+    approve(live, older, 1)  # the older tagged one doesn't take the date kept for the chosen one
+    got = slots(live)
+    assert got[0]["status"] == "open" and got[1]["status"] == "filled" and got[1]["title"] == "Older"
+    approve(live, chosen, 1)
+    got = slots(live)
+    assert got[0]["status"] == "filled" and got[0]["title"] == "Chosen" and len(entries(live, chosen)) == 1
+    # an already scheduled service can't be given a second date
+    assert live.post(f"/api/series/slots/{got[2]['id']}/use", json={"content_id": chosen}).status_code == 409
+    assert live.post(f"/api/series/slots/{first['id']}/use", json={"content_id": older}).status_code == 409  # filled
+
+
+@needs_ffmpeg
+def test_an_approved_service_given_a_date_goes_on_at_once_and_a_new_choice_replaces_the_old(live, short_video):
+    s = make_series(live)
+    slot = slots(live)[0]
+    a = live.post("/api/content/from-media", json={"media_id": add_recording(live, short_video, "A.mp4")}).json()["id"]
+    b = live.post("/api/content/from-media", json={"media_id": add_recording(live, short_video, "B.mp4")}).json()["id"]
+    live.post(f"/api/series/slots/{slot['id']}/use", json={"content_id": a})
+    live.post(f"/api/series/slots/{slot['id']}/use", json={"content_id": b})  # changed their mind
+    assert slots(live)[0]["chosen"]["content_id"] == b
+    approve(live, b, 1)
+    [e] = entries(live, b)
+    assert e["scheduled_at"] == slot["scheduled_at"] and e["destinations"] == s["destinations"]

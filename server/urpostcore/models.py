@@ -149,6 +149,8 @@ class ContentItem(Base):
     series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # A recording from the streambox airs no sooner than this (its recording cadence): the series skips it for earlier slots.
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # One open date a person chose for this service: the series keeps that date for it and gives it to no other.
+    slot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Post plans (M4): a draft made by a schedule's plan carries the day, time and channels the plan suggests.
     # Only a suggestion; a person approves and schedules it.
     suggest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

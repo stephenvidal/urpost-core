@@ -61,6 +61,7 @@ export type Slot = {
   default_title?: string | null
   speaker?: string | null
   description?: string | null
+  chosen?: { content_id: number; title: string } | null
 }
 export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
@@ -426,6 +427,7 @@ export const api = {
   removeFeed: (id: number) => call('DELETE', `/api/streambox/feeds/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
+  useSlot: (id: number, content_id: number) => call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),

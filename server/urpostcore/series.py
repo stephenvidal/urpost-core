@@ -139,6 +139,15 @@ def adopt(scope: Scope, s: Series) -> None:
             slot.status, slot.entry_id, slot.note = "filled", eid, None
 
 
+def reserved(scope: Scope, s: Series) -> set[int]:
+    """Open dates of this series a person chose for one particular service that isn't on the calendar yet."""
+    out = set()
+    for c in scope.all(ContentItem, ContentItem.series_id == s.id, ContentItem.slot_id.is_not(None), ContentItem.archived_at.is_(None)):
+        if not any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
+            out.add(c.slot_id)
+    return out
+
+
 def fill(scope: Scope, bcaster, now: datetime) -> int:  # noqa: ANN001
     """Puts ready content into open slots, earliest slot first. Returns how many slots were filled."""
     filled = 0
@@ -146,6 +155,7 @@ def fill(scope: Scope, bcaster, now: datetime) -> int:  # noqa: ANN001
         if not s.active:
             continue
         adopt(scope, s)
+        held_for = reserved(scope, s)
         pool = candidates(scope, bcaster, s.id)
         dest = _usable_channels(scope, bcaster, s.destinations or [])
         slots = [x for x in scope.all(Slot, Slot.series_id == s.id, Slot.status == "open", order_by=Slot.scheduled_at)
@@ -156,8 +166,13 @@ def fill(scope: Scope, bcaster, now: datetime) -> int:  # noqa: ANN001
             if not dest:
                 slot.note = "None of this series' channels can take a live broadcast. Fix its channels."
                 break
+            # a date a person chose for one service is kept for it (and given to nothing else while it waits)
+            i = next((n for n, (c, _) in enumerate(pool) if c.slot_id == slot.id), None)
+            if i is None and slot.id in held_for:
+                continue
             # a streambox recording airs no sooner than its cadence says (`not_before`); the others keep their order
-            i = next((n for n, (c, _) in enumerate(pool) if c.not_before is None or as_utc(c.not_before) <= as_utc(slot.scheduled_at)), None)
+            if i is None:
+                i = next((n for n, (c, _) in enumerate(pool) if c.slot_id is None and (c.not_before is None or as_utc(c.not_before) <= as_utc(slot.scheduled_at))), None)
             if i is None:
                 continue
             c, r = pool.pop(i)
