@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -87,12 +90,74 @@ def to_srt(segments: Iterable[dict]) -> str:
     return "\n".join(cues)
 
 
-def _download(client: httpx.Client, media_id: int, dest: Path) -> None:
-    with client.stream("GET", f"/api/addon/media/{media_id}/file") as r:
-        r.raise_for_status()
-        with dest.open("wb") as f:
-            for chunk in r.iter_bytes():
-                f.write(chunk)
+DOWNLOAD_TRIES = 6
+
+
+def _mb(n: float) -> str:
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"
+
+
+def _download(client: httpx.Client, media_id: int, dest: Path, on_progress: Callable[[int, int], None] | None = None) -> None:
+    """Streams the recording to disk. A big file over a long link will drop now and then, so a broken download carries on
+    from the bytes already on disk (Range) instead of starting a 2.7 GB file over, up to DOWNLOAD_TRIES times."""
+    have, total, last = 0, 0, None
+    for attempt in range(1, DOWNLOAD_TRIES + 1):
+        try:
+            headers = {"Range": f"bytes={have}-"} if have else {}
+            with client.stream("GET", f"/api/addon/media/{media_id}/file", headers=headers) as r:
+                r.raise_for_status()
+                if have and r.status_code != 206:  # the server sent the whole file again
+                    have = 0
+                total = have + int(r.headers.get("content-length") or 0)
+                with dest.open("ab" if have else "wb") as f:
+                    for chunk in r.iter_bytes(1 << 20):
+                        f.write(chunk)
+                        have += len(chunk)
+                        if on_progress:
+                            on_progress(have, total)
+            return
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code < 500 and e.response.status_code != 429:
+                raise
+            last = e
+        except httpx.TransportError as e:
+            last = e
+        have = dest.stat().st_size if dest.exists() else 0
+        time.sleep(min(30, 2 * attempt))
+    raise last  # type: ignore[misc]
+
+
+def _audio_only(src: Path, on_progress: Callable[[str], None] | None = None) -> Path:
+    """Boils a multi-gigabyte video down to its speech (16 kHz mono, about 115 MB an hour), then drops the video from disk.
+    Handing the speech tool a whole 2.7 GB file made it decode and hold far more in memory, and a container that is killed
+    for memory dies without a word (the lease just runs out). Without ffmpeg the file is used as it is."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return src
+    out = src.with_suffix(".wav")
+    r = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out)],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not out.exists() or out.stat().st_size < 1000:
+        out.unlink(missing_ok=True)
+        if "does not contain any stream" in r.stderr or "no audio" in r.stderr.lower():
+            raise RuntimeError("no audio in this recording: " + r.stderr.strip()[-200:])
+        return src  # let the speech tool try the original
+    src.unlink(missing_ok=True)
+    return out
+
+
+class Status:
+    """What the add-on is doing, sent to core with every heartbeat so the app can say it in plain words."""
+
+    def __init__(self) -> None:
+        self.progress, self.stage = 0.0, "Starting"
+        self.worker = os.environ.get("URPOST_WORKER_NAME") or socket.gethostname()
+        self.problems = 0
+
+    def set(self, stage: str, progress: float | None = None) -> None:
+        self.stage = stage
+        if progress is not None:
+            self.progress = max(self.progress, min(0.99, progress))
 
 
 def _attach(client: httpx.Client, media_id: int, filename: str, content_type: str, data: str, title: str) -> int:
@@ -102,35 +167,60 @@ def _attach(client: httpx.Client, media_id: int, filename: str, content_type: st
     return r.json()["id"]
 
 
+# How the bar is shared out: fetching the file, then listening, then saving. Listening is the long part.
+DL_END, LISTEN_END = 0.10, 0.97
+
+
+def _clock(sec: float) -> str:
+    sec = int(sec)
+    return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
 def handle(client: httpx.Client, job: dict, engine: Transcriber) -> dict:
     media_id = job["subject"]["media_id"]
     info = client.get(f"/api/addon/media/{media_id}").raise_for_status().json()
-    state = {"progress": 0.0}
+    st = Status()
     stop = threading.Event()
 
-    def beat(end_s: float, total_s: float | None = None) -> None:
-        if total_s:
-            state["progress"] = max(state["progress"], min(0.99, end_s / total_s))
-
-    def keep_alive() -> None:  # its own thread: model loading and decoding make no segments for minutes, and a blip must not end the job
-        while not stop.wait(15):
-            try:
-                client.post(f"/api/addon/jobs/{job['id']}/heartbeat", json={"progress": state["progress"]})
-            except httpx.HTTPError:
-                pass
+    def keep_alive() -> None:  # its own thread: loading and decoding make no segments for minutes, and a blip must not end the job
+        beat = httpx.Client(base_url=str(client.base_url), headers=dict(client.headers), timeout=20)  # not queued behind the download
+        with beat:
+            while not stop.wait(15):
+                try:
+                    r = beat.post(f"/api/addon/jobs/{job['id']}/heartbeat", json={"progress": st.progress, "stage": st.stage, "worker": st.worker})
+                    if r.status_code >= 400:
+                        st.problems += 1
+                        print(f"heartbeat for job {job['id']} refused: {r.status_code}", flush=True)
+                except httpx.HTTPError as e:
+                    st.problems += 1
+                    print(f"heartbeat for job {job['id']} failed: {e}", flush=True)
 
     threading.Thread(target=keep_alive, daemon=True).start()
     try:
-        return _run(client, job, media_id, info, engine, beat)
+        return _run(client, job, media_id, info, engine, st)
     finally:
         stop.set()
 
 
-def _run(client: httpx.Client, job: dict, media_id: int, info: dict, engine: Transcriber, beat) -> dict:
+def _run(client: httpx.Client, job: dict, media_id: int, info: dict, engine: Transcriber, st: Status) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "recording"
-        _download(client, media_id, src)
-        language, segments = engine.transcribe(src, beat)
+        st.set("Starting")
+        _download(client, media_id, src, lambda have, total: st.set(
+            f"Downloading the recording ({_mb(have)}" + (f" of {_mb(total)})" if total else ")"), DL_END * have / total if total else 0))
+
+        st.set("Pulling the speech out of the video", DL_END)
+        src = _audio_only(src)
+
+        def listening(end_s: float, total_s: float | None = None) -> None:
+            if total_s:
+                st.set(f"Transcribing, {_clock(end_s)} of {_clock(total_s)} heard", DL_END + (LISTEN_END - DL_END) * min(1.0, end_s / total_s))
+            else:
+                st.set(f"Transcribing, {_clock(end_s)} heard")
+
+        st.set("Loading the speech model and reading the audio (no words yet; long recordings take a few minutes here)", DL_END)
+        language, segments = engine.transcribe(src, listening)
+    st.set("Saving the transcript and captions", LISTEN_END)
     doc = json.dumps({"language": language, "segments": segments}, ensure_ascii=False, indent=1)
     title = info["title"]
     ids = {"transcript_media_id": _attach(client, media_id, "transcript.json", "application/json", doc, f"Transcript: {title}")}

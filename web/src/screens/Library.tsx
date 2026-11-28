@@ -328,6 +328,26 @@ function LimitSheet({ limits, onClose, onSaved }: { limits: UploadLimits; onClos
   )
 }
 
+/** One plain-words status for a queued or running job: the stage, who has it, and why an earlier try stopped. */
+function JobStatus({ job, what, verb }: { job: Job; what: string; verb: string }) {
+  const running = job.status === 'leased'
+  const pct = Math.round(job.progress * 100)
+  const tries = job.max_attempts ? ` of ${job.max_attempts}` : ''
+  return (
+    <div className="stack-s" data-testid="job-status">
+      <Pill tone="gold">{running ? `${verb} ${pct}%${job.attempts > 1 ? ` (try ${job.attempts}${tries})` : ''}` : job.attempts > 0 ? `Waiting to try again (try ${job.attempts + 1}${tries})` : `Waiting to be ${what}`}</Pill>
+      {running && (
+        <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 6, borderRadius: 3, background: 'var(--line, #ddd)', overflow: 'hidden' }}>
+          <div style={{ width: `${Math.max(2, pct)}%`, height: '100%', background: 'var(--accent, #2f6f4f)', transition: 'width .6s' }} />
+        </div>
+      )}
+      {running && <p className="muted" style={{ margin: 0 }}>{job.stage || 'Starting'}{job.worker ? ` · on ${job.worker}` : ''}</p>}
+      {!running && job.attempts === 0 && <p className="muted" style={{ margin: 0 }}>It starts when an add-on that does this asks for work.</p>}
+      {job.attempts > 0 && job.error && <p className="muted" style={{ margin: 0 }}>{running ? `Try ${job.attempts - 1} stopped: ` : 'The last try stopped: '}{job.error}</p>}
+    </div>
+  )
+}
+
 function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Media; files: Media[]; job?: Job; canQueue: boolean; onChanged: () => void }) {
   const doc = files.find((f) => f.filename === 'transcript.json')
   const { busy, run } = useDo()
@@ -352,8 +372,7 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
         </div>
       ) : open ? (
         <div className="stack-s">
-          <Pill tone="gold">{job.status === 'leased' ? `Transcribing ${Math.round(job.progress * 100)}%${job.attempts > 1 ? ` (try ${job.attempts})` : ''}` : job.attempts > 0 ? `Trying again (try ${job.attempts + 1})` : 'Waiting to be transcribed'}</Pill>
-          {job.status === 'queued' && job.attempts > 0 && job.error && <p className="muted">The last try stopped: {job.error}</p>}
+          <JobStatus job={job} what="transcribed" verb="Transcribing" />
         </div>
       ) : (
         <div className="stack-s">
