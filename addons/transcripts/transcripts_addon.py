@@ -155,6 +155,8 @@ class Status:
         self.problems = 0
 
     def set(self, stage: str, progress: float | None = None) -> None:
+        if stage.split(",")[0] != self.stage.split(",")[0]:  # a new step, not just more minutes heard: say it in the log
+            print(f"[transcripts] {stage}", flush=True)
         self.stage = stage
         if progress is not None:
             self.progress = max(self.progress, min(0.99, progress))
@@ -165,6 +167,84 @@ def _attach(client: httpx.Client, media_id: int, filename: str, content_type: st
                     content=data.encode("utf-8"), headers={"content-type": content_type})
     r.raise_for_status()
     return r.json()["id"]
+
+
+# Long recordings are heard in pieces. The speech tool works out its sound features for the whole file at once, so a
+# 78-minute service was killed for memory (1.6 GB limit) three times a try (Hermes task 007, Nov 28). Measured with
+# faster-whisper 1.2.1 / av 16.1.0 (audio decode + features only, before the ~0.5 GB model): 78 min 4.2 GB, 10 min
+# 0.64 GB, 5 min 0.41 GB. Five minutes at a time stays under 1 GB with the model, whatever the length. Each piece runs OVERLAP_S past its end so the last sentence
+# is heard whole; the next piece drops anything that starts before what was already kept.
+CHUNK_S = float(os.environ.get("URPOST_WHISPER_CHUNK_S", "300"))
+OVERLAP_S = 15.0
+
+
+def _wav_seconds(path: Path) -> float | None:
+    """Length of a 16 kHz mono 16-bit wav made by _audio_only, else None (the speech tool then reads the file whole)."""
+    if path.suffix != ".wav":
+        return None
+    try:
+        import wave
+
+        with wave.open(str(path)) as w:
+            return w.getnframes() / float(w.getframerate())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _cut(src: Path, start: float, length: float, dest: Path) -> None:
+    import wave
+
+    with wave.open(str(src)) as w, wave.open(str(dest), "wb") as out:
+        rate = w.getframerate()
+        out.setparams(w.getparams())
+        w.setpos(min(w.getnframes(), int(start * rate)))
+        left = int(length * rate)
+        while left > 0:
+            frames = w.readframes(min(left, rate * 10))
+            if not frames:
+                break
+            out.writeframes(frames)
+            left -= len(frames) // (w.getsampwidth() * w.getnchannels())
+
+
+def merge_piece(kept: list[dict], piece: list[dict], offset: float, keep_before: float | None) -> list[dict]:
+    """Adds one piece's segments (times relative to the piece) to what is kept, in recording time. A segment that starts
+    before the end of what is already kept was heard by the previous piece; one that starts after keep_before belongs to
+    the next piece (which hears it from its own start, not cut off)."""
+    last_end = kept[-1]["end"] if kept else 0.0
+    for s in piece:
+        start, end = round(s["start"] + offset, 2), round(s["end"] + offset, 2)
+        if kept and start < last_end - 0.25:
+            continue
+        if keep_before is not None and start >= keep_before:
+            continue
+        kept.append({"start": start, "end": end, "text": s["text"]})
+        last_end = end
+    return kept
+
+
+def _in_pieces(src: Path, total: float, engine: Transcriber, st: "Status") -> tuple[str, list[dict]]:
+    language, kept = "", []
+    starts = [0.0]
+    while starts[-1] + CHUNK_S + OVERLAP_S < total:  # the last piece takes whatever is left, up to CHUNK_S + OVERLAP_S
+        starts.append(starts[-1] + CHUNK_S)
+    for n, start in enumerate(starts, 1):
+        last = n == len(starts)
+        length = (total - start) if last else CHUNK_S + OVERLAP_S
+        piece = src.with_name(f"piece{n}.wav")
+        _cut(src, start, length, piece)
+
+        def listening(end_s: float, _total: float | None = None, start=start, n=n) -> None:
+            heard = min(total, start + end_s)
+            st.set(f"Transcribing part {n} of {len(starts)}, {_clock(heard)} of {_clock(total)} heard",
+                   DL_END + (LISTEN_END - DL_END) * heard / total)
+
+        st.set(f"Transcribing part {n} of {len(starts)}, {_clock(start)} of {_clock(total)} heard", DL_END + (LISTEN_END - DL_END) * start / total)
+        lang, segs = engine.transcribe(piece, listening)
+        piece.unlink(missing_ok=True)
+        language = language or lang
+        merge_piece(kept, segs, start, None if last else start + CHUNK_S)
+    return language or "en", kept
 
 
 # How the bar is shared out: fetching the file, then listening, then saving. Listening is the long part.
@@ -212,14 +292,19 @@ def _run(client: httpx.Client, job: dict, media_id: int, info: dict, engine: Tra
         st.set("Pulling the speech out of the video", DL_END)
         src = _audio_only(src)
 
-        def listening(end_s: float, total_s: float | None = None) -> None:
-            if total_s:
-                st.set(f"Transcribing, {_clock(end_s)} of {_clock(total_s)} heard", DL_END + (LISTEN_END - DL_END) * min(1.0, end_s / total_s))
-            else:
-                st.set(f"Transcribing, {_clock(end_s)} heard")
+        total = _wav_seconds(src)
+        if total is None or total <= CHUNK_S + OVERLAP_S:
+            def listening(end_s: float, total_s: float | None = None) -> None:
+                total_s = total_s or total
+                if total_s:
+                    st.set(f"Transcribing, {_clock(end_s)} of {_clock(total_s)} heard", DL_END + (LISTEN_END - DL_END) * min(1.0, end_s / total_s))
+                else:
+                    st.set(f"Transcribing, {_clock(end_s)} heard")
 
-        st.set("Loading the speech model and reading the audio (no words yet; long recordings take a few minutes here)", DL_END)
-        language, segments = engine.transcribe(src, listening)
+            st.set("Loading the speech model and reading the audio", DL_END)
+            language, segments = engine.transcribe(src, listening)
+        else:
+            language, segments = _in_pieces(src, total, engine, st)
     st.set("Saving the transcript and captions", LISTEN_END)
     doc = json.dumps({"language": language, "segments": segments}, ensure_ascii=False, indent=1)
     title = info["title"]
@@ -235,13 +320,16 @@ def work_once(client: httpx.Client, engine: Transcriber) -> bool:
     job = client.post("/api/addon/jobs/lease", json={"kinds": [KIND]}).raise_for_status().json()["job"]
     if not job:
         return False
+    print(f"[transcripts] job {job['id']} (try {job.get('attempts')}): recording {job['subject'].get('media_id')}", flush=True)
     try:
         result = handle(client, job, engine)
     except Exception as e:  # noqa: BLE001  report it; core decides whether to retry
         reason, retry = explain(e)
+        print(f"[transcripts] job {job['id']} stopped: {reason}", flush=True)
         client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": reason, "retry": retry})
     else:
         client.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": result}).raise_for_status()
+        print(f"[transcripts] job {job['id']} done: {result.get('segments')} lines", flush=True)
     return True
 
 
