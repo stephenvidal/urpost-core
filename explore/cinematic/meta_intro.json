@@ -1,0 +1,22 @@
+{
+ "season": "ordinary",
+ "eyebrow": "Tribe of Fire",
+ "title": "Tuesday Night",
+ "title_accent": "Bible Study.",
+ "subtitle": " ",
+ "org": "Realms of Revelation Ecclesia",
+ "translation": "KJV",
+ "fonts": {
+  "display": "NotoSerif",
+  "display_italic": "NotoSerif-Italic",
+  "body": "Inter"
+ },
+ "title_weight": 500,
+ "title_size": 84,
+ "glow": 0.6,
+ "logo": "assets/logo/crest_standin.png",
+ "misheard": {
+  "Trabaphire": "Tribe of Fire"
+ },
+ "duration": 87.0
+}

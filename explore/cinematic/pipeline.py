@@ -27,6 +27,7 @@ def auto_topics(scs, min_gap=90.0):
     """Chapter tags with nobody choosing them: each scripture that opens a new book or chapter, at least `min_gap` s apart."""
     out, last, seen = [], -1e9, set()
     for s in scs:
+        if not s["ref"]: continue
         key = s["ref"].rsplit(":", 1)[0]
         if key in seen or s["t"] - last < min_gap and out: continue
         seen.add(key); last = s["t"]; out.append({"t": round(max(0, s["t"] - 1.5), 2), "title": key})

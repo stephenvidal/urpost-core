@@ -49,3 +49,11 @@ Fit with urPost (not built): an add-on kind `cinematic` (scopes `jobs.work`, `me
 
 ## RORE look (from Stephen's phone screenshots of rorecclesia.com, Nov 27)
 `theme_rore.json` + `meta_rore.json`: navy `#224A66` over `#101F31`, gold `#D4A540`, cream `#FFF9EC`, Noto Serif titles with the second line in gold italic (as the site's "Encounter God. / Find your place."), Inter body, wide-tracked gold eyebrows, the lion crest top right. Colours were eyeballed from screenshots; fonts are my best match (Noto Serif / Inter), not confirmed. `assets/logo/crest_standin.png` is cropped from a screenshot and is low resolution; the real logo file should replace it.
+
+## First real audio (Stephen's 87 s intro clip, Nov 28)
+`intro_transcript.json` (his typed transcript, segment starts only) + his MP3 -> `meta_intro.json` -> `pipeline.py`. Rules added:
+- **`quotes.py`**: a verse quoted without its name is found by word-trigram match against the KJV. "God did not give us the spirit of faith and of love and of a sound mind" -> 2 Timothy 1:7, shown as the real KJV text with its reference.
+- **Key lines**: segments of 2 to 9 words ending in . ! ? become a large centred card ("Satan attacks our identity.", "Continue to sow.").
+- **Quiet captions** for everything else (sentence-aware, 12 words max a line) so the screen is never only a background.
+- **`misheard`** fixes from the brand voice applied first ("Trabaphire" -> "Tribe of Fire").
+Render: 87 s in about 48 s on 4 cores (1.8x real time). Not verified: the audio was never transcribed by Whisper here, so word timing is Stephen's whole-second stamps.

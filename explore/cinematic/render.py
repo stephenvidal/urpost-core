@@ -122,6 +122,8 @@ class Scene:
         self.t_sub = text_sprite(plan["subtitle"], font(S, 28, 400), tuple(int(c * 0.78) for c in self.ink))
         self.t_org = text_sprite(plan["org"].upper(), font(S, 15, 600), tuple(int(c * 0.55) for c in self.ink), track=5, pad=8)
         self.topics = [(t["t"], text_sprite(t["title"], font(I, 38, 600, 14), ik, pad=14), text_sprite(f"PART {i + 1}", font(S, 15, 700), bi, track=5, pad=6)) for i, t in enumerate(plan["topics"])]
+        cf = font(S, 30, 400)
+        self.caps = [(c["t"], c["end"], text_sprite(c["text"], cf, tuple(int(x * .92) for x in self.ink), pad=14)) for c in plan.get("captions", [])]
         self.logo = None
         if plan.get("logo") and Path(plan["logo"]).exists():
             lg = Image.open(plan["logo"]).convert("RGBA"); lg = lg.resize((int(lg.width * 84 / lg.height), 84), Image.LANCZOS); self.logo = Sprite(lg)
@@ -131,6 +133,9 @@ class Scene:
             if len(lines) > 7: f = font(I, 38, 560, 14); lines = balanced(m["text"], f, 1060)
             if len(lines) > 9: f = font(I, 32, 560, 14); lines = balanced(m["text"], f, 1100)
             words = [len(l.split()) for l in lines]
+            if m.get("kind") == "phrase":
+                pf = font(B, 76, self.wt, 24); pl = balanced(m["text"], pf, 980)
+                self.scr.append(dict(phrase=True, t=m["t"], hold=m["hold"], lines=[text_sprite(l, pf, ik) for l in pl], lh=int(pf.size * 1.25))); continue
             self.scr.append(dict(t=m["t"], hold=m["hold"], ref=text_sprite(m["ref"].upper(), font(S, 26, 650), bi, track=8),
                                  tr=text_sprite(plan.get("translation", "KJV"), font(S, 15, 600), tuple(int(c * .55) for c in self.ink), track=4, pad=8),
                                  lines=[text_sprite(l, f, ik, glow=(0, 0, 0)) for l in lines], words=words, lh=int(f.size * 1.38), wps=m.get("wps", 2.6)))
@@ -139,7 +144,7 @@ class Scene:
     def frame(self, t: float) -> np.ndarray:
         p = self.p; dur = p["duration"]
         env = float(self.env[min(len(self.env) - 1, int(t * FPS))]) if len(self.env) else 0.0
-        scr = next((s for s in self.scr if s["t"] - 0.2 <= t <= s["t"] + s["hold"] + 0.9), None)
+        scr = next((s for s in reversed(self.scr) if s["t"] - 0.2 <= t <= s["t"] + s["hold"] + 0.9), None)
         calm = 0.0 if not scr else ease((t - scr["t"]) / 1.0) * (1 - ease((t - scr["t"] - scr["hold"]) / 0.9)) if t > scr["t"] else 0.0
         f = self.base.copy()
         # three drifting glows; the middle one breathes with the voice, and everything quiets while a verse is up
@@ -180,8 +185,15 @@ class Scene:
                 o = ease((t - ts) / 0.9) * (1 - smooth((t - ts - 4.6) / 1.0)); xo = (1 - ease((t - ts) / 0.9)) * -30
                 bar = int(46 * ease((t - ts) / 0.8)); f[H - 160:H - 160 + bar, 72:75] += self.brand * o
                 tp.blit(f, 82 + xo, H - 166, o); tt.blit(f, 82 + xo - 4, H - 146, o)
+        # a spoken key line, large and alone
+        if scr and scr.get("phrase") and t >= scr["t"]:
+            lt = t - scr["t"]; o = ease(lt / 0.8) * (1 - smooth((lt - scr["hold"]) / 0.9)); n = len(scr["lines"])
+            y0 = (H - n * scr["lh"]) / 2 - 36 + (1 - ease(lt / 0.9)) * 18
+            for i, ln in enumerate(scr["lines"]): ln.blit(f, (W - ln.w) / 2, y0 + i * scr["lh"], o)
+            lw = int(90 * ease((lt - 0.3) / 0.9)); yy = int(y0 + n * scr["lh"] + 58)
+            if lw > 1: f[yy:yy + 2, int(W / 2 - lw / 2):int(W / 2 + lw / 2)] += self.brand * 0.9 * o
         # scripture card
-        if scr and t >= scr["t"]:
+        elif scr and t >= scr["t"]:
             lt = t - scr["t"]; o_all = ease(lt / 0.9) * (1 - smooth((lt - scr["hold"]) / 0.9))
             n = len(scr["lines"]); blockh = n * scr["lh"] + 150; y0 = (H - blockh) / 2 + 10
             scr["ref"].blit(f, (W - scr["ref"].w) / 2, y0 - 30 + (1 - ease(lt / 0.9)) * 10, o_all)
@@ -194,6 +206,13 @@ class Scene:
                 oi = ease((lt - at) / 0.8) * o_all
                 ln.blit(f, (W - ln.w) / 2, y0 + 84 + i * scr["lh"] + (1 - ease((lt - at) / 0.8)) * 16, oi); seen += nw
             scr["tr"].blit(f, (W - scr["tr"].w) / 2, y0 + 84 + n * scr["lh"] + 34, o_all * ease((lt - at) / 0.8))
+        if not scr or t < scr["t"]:
+            for a, b, sp in self.caps:
+                if a <= t <= b + 0.5:
+                    o = ease((t - a) / 0.5) * (1 - smooth((t - b) / 0.5)) * 0.95
+                    if sp.w > W - 160:   # a long line: shrink-free fallback, show left-aligned within margins
+                        sp.blit(f, 80, H - 150 + (1 - ease((t - a) / 0.5)) * 8, o)
+                    else: sp.blit(f, (W - sp.w) / 2, H - 150 + (1 - ease((t - a) / 0.5)) * 8, o)
         # footer: church name and a progress hairline
         self.t_org.blit(f, (W - self.t_org.w) / 2, H - 46, 0.9)
         if self.logo: self.logo.blit(f, W - self.logo.w - 44, 36, 0.92 * ease((t - 0.2) / 1.5))
