@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from conftest import FFMPEG, needs_ffmpeg
-from test_cinematic import app, jobs, owner, service, turn_on  # noqa: F401  (fixtures)
+from test_cinematic import app, jobs, no_check, owner, service, turn_on  # noqa: F401  (fixtures)
 
 ADDON = Path(__file__).parents[2] / "addons" / "cinematic"
 sys.path.insert(0, str(ADDON))
@@ -68,6 +68,7 @@ def test_loose_quotes_place_notes_but_key_lines_must_be_word_for_word():
 @needs_assets
 def test_the_addon_renders_and_hands_back_a_draft(owner, app, tmp_path):  # noqa: F811
     cid, media = service(owner, data=audio(tmp_path))
+    no_check(owner)
     k = turn_on(owner, "cinematic")
     tid = k.post(f"/api/addon/media/{media}/derived", params={"filename": "transcript.json", "kind": "document"},
                  content=json.dumps(WORDS).encode(), headers={"content-type": "application/json"}).json()["id"]

@@ -633,6 +633,28 @@ class StreamboxFeed(Base):
     detail: Mapped[dict] = mapped_column(JSON, default=dict)  # codecs, duration, segment count
 
 
+class TranscriptReview(Base):
+    """A check of one transcript before it is used (proofread.py): places the church's AI thinks were misheard, and
+    words the speech tool itself wasn't sure of, each with a suggestion. A person accepts, edits or keeps each one;
+    saving writes the corrected words into the transcript and may teach the brand voice's transcript fixes."""
+
+    __tablename__ = "transcript_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    recording_id: Mapped[int] = mapped_column(Integer, index=True)
+    transcript_id: Mapped[int] = mapped_column(Integer, index=True)
+    job_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open | saved | clean (nothing to check) | stale
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    model: Mapped[str] = mapped_column(String(120), default="")  # the AI that suggested; empty: only the speech tool's doubts
+    then_content_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # a cinematic version waits for this check
+    then_by: Mapped[str] = mapped_column(String(20), default="person")
+    result: Mapped[dict] = mapped_column(JSON, default=dict)  # what saving changed and taught
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    saved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class ServerState(Base):
     """Small values the server keeps for itself, such as how far the alerts have read. Not organization data."""
 
@@ -646,4 +668,5 @@ ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
     AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed, LiveComment, Invite,
+    TranscriptReview,
 )

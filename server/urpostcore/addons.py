@@ -25,7 +25,7 @@ TOKEN_PREFIX = "upa_"
 
 # Work that needs little CPU. Everything else waits while a broadcast is on air or about to start, because the
 # VPS has one CPU and a live push must never be starved. (A job already running keeps going at low priority.)
-LIGHT_KINDS = frozenset({"draft"})  # never "clip": rendering video is the heaviest work there is
+LIGHT_KINDS = frozenset({"draft", "proofread"})  # never "clip": rendering video is the heaviest work there is
 YIELD_MIN = 20
 
 # When a job of the first kind succeeds, the second is queued for the same subject (only if an add-on takes it).
@@ -59,7 +59,7 @@ BUNDLED = {
         Bundled("cinematic", "Cinematic Bible study",
                 "Re-makes a recorded study as a calm motion-graphics video: scripture on screen as it is read, key lines and "
                 "study notes picked by your AI (the AI drafts key), your colours. Comes back as a draft for you to approve.",
-                ("cinematic",), ("jobs.work", "media.read", "media.attach", "drafts.create"), settings_from="ai-drafts"),
+                ("cinematic", "proofread"), ("jobs.work", "media.read", "media.attach", "drafts.create"), settings_from="ai-drafts"),
     )
 }
 

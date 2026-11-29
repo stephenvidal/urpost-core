@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -58,6 +59,7 @@ class WhisperTranscriber:
     def __init__(self, model: str | None = None) -> None:
         self.model_name = model or os.environ.get("URPOST_WHISPER_MODEL", "small")
         self._model = None
+        self.hotwords = ""  # the church's names, so the speech tool expects them (set per job from core's dictionary)
 
     def transcribe(self, path: Path, on_segment: Callable[[float, float | None], None]) -> tuple[str, list[dict]]:
         if self._model is None:
@@ -68,11 +70,12 @@ class WhisperTranscriber:
             threads = int(os.environ.get("URPOST_WHISPER_THREADS", "0"))  # 0 = all; on a shared CPU, 1 leaves room
             self._model = WhisperModel(self.model_name, device="auto", compute_type="auto", cpu_threads=threads)
         # Word times let the cinematic add-on show a verse the moment it is said, not when its sentence began.
-        parts, info = self._model.transcribe(str(path), vad_filter=True, word_timestamps=True)
+        parts, info = self._model.transcribe(str(path), vad_filter=True, word_timestamps=True, hotwords=self.hotwords or None)
         out = []
         for seg in parts:
             row = {"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text.strip()}
-            words = [{"start": round(w.start, 2), "end": round(w.end, 2), "word": w.word.strip()}
+            # p: how sure the speech tool was of the word; the transcript check lists the least sure places
+            words = [{"start": round(w.start, 2), "end": round(w.end, 2), "word": w.word.strip(), "p": round(float(getattr(w, "probability", 1.0)), 2)}
                      for w in (getattr(seg, "words", None) or []) if (w.word or "").strip()]
             if words:
                 row["words"] = words
@@ -94,6 +97,108 @@ def to_vtt(segments: Iterable[dict]) -> str:
 def to_srt(segments: Iterable[dict]) -> str:
     cues = [f"{i}\n{_stamp(s['start'], ',')} --> {_stamp(s['end'], ',')}\n{s['text']}\n" for i, s in enumerate(segments, 1)]
     return "\n".join(cues)
+
+
+# ---- The church's dictionary ------------------------------------------------------------------------------------
+# A copy of server/urpostcore/transcript_fix.py (this add-on ships as one file); tests/test_proofread.py checks they agree.
+_EDGE = re.compile(r"^(\W*)(.*?)(\W*)$", re.S)
+
+
+def norm(w: str) -> str:
+    return re.sub(r"[^\w']+", "", w.lower()).strip("'")
+
+
+def tokens(text: str) -> list[str]:
+    return [t for t in (norm(x) for x in text.split()) if t]
+
+
+def _pattern(heard: list[str]) -> re.Pattern:
+    gap = r"[^\w']+"
+    return re.compile(r"(?<![\w'])" + gap.join(re.escape(t) for t in heard) + r"(?![\w'])", re.I)
+
+
+def _find(words: list[dict], heard: list[str], start: int = 0) -> int:
+    keys = [norm(w.get("word", "")) for w in words]
+    n = len(heard)
+    for i in range(start, len(keys) - n + 1):
+        if keys[i:i + n] == heard:
+            return i
+    return -1
+
+
+def _swap_words(words: list[dict], i: int, n: int, correct: str) -> list[dict]:
+    """Words i..i+n replaced by `correct`'s words, sharing out the old words' time by length."""
+    old = words[i:i + n]
+    lead = _EDGE.match(old[0].get("word", "")).group(1)
+    tail = _EDGE.match(old[-1].get("word", "")).group(3)
+    new = correct.split()
+    if not new:
+        return words[:i] + words[i + n:]
+    t0, t1 = float(old[0]["start"]), float(old[-1]["end"])
+    weights = [max(1, len(w)) for w in new]
+    total, at, out = sum(weights), t0, []
+    for k, (w, wt) in enumerate(zip(new, weights)):
+        end = t1 if k == len(new) - 1 else round(at + (t1 - t0) * wt / total, 2)
+        text = (lead if k == 0 else "") + w + (tail if k == len(new) - 1 else "")
+        out.append({"start": round(at, 2), "end": round(end, 2), "word": text, "p": 1.0, "fixed": True})
+        at = end
+    return words[:i] + out + words[i + n:]
+
+
+def apply(seg: dict, heard: str, correct: str, every: bool = False) -> int:
+    """Replaces `heard` with `correct` in one segment (its text and, when it has them, its timed words), in place.
+    Matching ignores case and punctuation. Returns how many places changed (at most one unless `every`)."""
+    want = tokens(heard)
+    correct = " ".join(correct.split())
+    if not want or not correct or tokens(correct) == want and correct == heard:
+        return 0
+    n = 0
+    words = seg.get("words")
+    if words:
+        i = 0
+        while True:
+            i = _find(words, want, i)
+            if i < 0:
+                break
+            words = _swap_words(words, i, len(want), correct)
+            i += len(correct.split())
+            n += 1
+            if not every:
+                break
+        if n:
+            seg["words"] = words
+    pat = _pattern(want)
+    text = seg.get("text") or ""
+    new_text, m = pat.subn(correct, text, count=0 if every else 1)
+    if m:
+        seg["text"] = new_text
+    elif n:  # the words matched but the text was worded differently: rebuild it from the words
+        seg["text"] = " ".join(w["word"] for w in seg["words"]).strip()
+    return max(n, m)
+
+
+def apply_dictionary(doc: dict, fixes: dict[str, str]) -> list[dict]:
+    """Every fix in the church's dictionary, everywhere in the transcript. Longest heard phrase first, so "Trabaphire
+    Ministries" is fixed before "Trabaphire". Returns [{heard, correct, count}] for what changed."""
+    done = []
+    for heard, correct in sorted(fixes.items(), key=lambda kv: -len(tokens(kv[0]))):
+        count = sum(apply(s, heard, correct, every=True) for s in doc.get("segments") or [])
+        if count:
+            done.append({"heard": heard, "correct": correct, "count": count})
+    return done
+
+
+
+def dictionary(client: httpx.Client) -> dict:
+    """The approved transcript fixes and names, from core. An older core without the route: no dictionary."""
+    try:
+        r = client.get("/api/addon/dictionary", timeout=20)
+        if r.status_code >= 400:
+            return {}
+        d = r.json()
+    except (httpx.HTTPError, ValueError):
+        return {}
+    return {"fixes": {f["heard"]: f["correct"] for f in d.get("fixes") or [] if f.get("heard") and f.get("correct")}, "names": d.get("names") or []}
 
 
 DOWNLOAD_TRIES = 6
@@ -292,6 +397,9 @@ def handle(client: httpx.Client, job: dict, engine: Transcriber) -> dict:
 
 
 def _run(client: httpx.Client, job: dict, media_id: int, info: dict, engine: Transcriber, st: Status) -> dict:
+    known = dictionary(client)
+    if hasattr(engine, "hotwords"):
+        engine.hotwords = ", ".join(known.get("names") or [])[:400]
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "recording"
         st.set("Starting")
@@ -315,13 +423,18 @@ def _run(client: httpx.Client, job: dict, media_id: int, info: dict, engine: Tra
         else:
             language, segments = _in_pieces(src, total, engine, st)
     st.set("Saving the transcript and captions", LISTEN_END)
-    doc = json.dumps({"language": language, "segments": segments}, ensure_ascii=False, indent=1)
+    body = {"language": language, "segments": segments}
+    fixed = apply_dictionary(body, known.get("fixes") or {})
+    if fixed:  # the church's own spellings, learned from checked transcripts (Brand voice › Transcript fixes)
+        body["fixes"] = [{**f, "by": "dictionary"} for f in fixed]
+        print(f"[transcripts] job {job['id']}: dictionary fixed {sum(f['count'] for f in fixed)} places", flush=True)
+    doc = json.dumps(body, ensure_ascii=False, indent=1)
     title = info["title"]
     ids = {"transcript_media_id": _attach(client, media_id, "transcript.json", "application/json", doc, f"Transcript: {title}")}
     if segments:  # an empty caption file is refused by the platforms, so none is made for silence
         ids["captions_vtt_media_id"] = _attach(client, media_id, "captions.vtt", "text/vtt", to_vtt(segments), f"Captions (VTT): {title}")
         ids["captions_srt_media_id"] = _attach(client, media_id, "captions.srt", "application/x-subrip", to_srt(segments), f"Captions (SRT): {title}")
-    return {"language": language, "segments": len(segments), **ids}
+    return {"language": language, "segments": len(segments), "fixed": sum(f["count"] for f in fixed), **ids}
 
 
 def work_once(client: httpx.Client, engine: Transcriber) -> bool:

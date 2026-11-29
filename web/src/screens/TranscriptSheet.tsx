@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, can, getTranscript, type Media, type Transcript } from '../api'
-import { bytes, dateShort, Icon, Notice, Sheet, useDo, useToast } from '../ui'
+import { bytes, dateShort, Icon, Notice, Sheet, useDo, useLoad, useToast } from '../ui'
+import { JobStatus } from './Library'
+import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
 import { useStore } from '../store'
 
 /** One transcript = the files made for a recording (transcript.json, captions.vtt, captions.srt). People see it once. */
@@ -62,6 +64,36 @@ export function FormatPicker({ set }: { set: TranscriptSet }) {
   )
 }
 
+/** Ask the church's AI which words look misheard, then confirm or correct them (proofread.py). */
+export function CheckSection({ recordingId, onChanged }: { recordingId: number; onChanged?: () => void }) {
+  const st = useLoad(() => api.review(recordingId))
+  const { busy, run } = useDo()
+  const v = st.data
+  const working = !!v?.job && (v.job.status === 'queued' || v.job.status === 'leased')
+  const reload = st.reload
+  useEffect(() => {
+    if (!working) return
+    const t = window.setInterval(() => void reload(), 4000)
+    return () => window.clearInterval(t)
+  }, [working, reload])
+  if (!v || !v.transcript_id || (!v.addon && !v.review)) return null
+  const rv = v.review
+  return (
+    <div className="stack-s" data-testid="check-section">
+      <span className="eyebrow">Check for misheard words</span>
+      {working ? <JobStatus job={v.job!} what="checked" verb="Checking the transcript" />
+        : v.job?.status === 'failed' ? <Notice tone="bad">The check didn't work{v.job.error ? `: ${v.job.error}` : ''}.</Notice> : null}
+      {rv?.status === 'open' && !working
+        ? <TranscriptCheck key={rv.id} review={rv} recordingId={recordingId} canSave={v.can.save} canTeach={v.can.teach} onSaved={async () => { await reload(); onChanged?.() }} />
+        : rv ? <ReviewDone review={rv} /> : !working && <span className="faint">{v.ai ? 'Your AI lists names, Bible books and words that look misheard, with what was most likely said.' : 'Without an AI key it lists only the words the speech tool was unsure of.'} You confirm or correct each one; fixes you keep teach the transcript for next time.</span>}
+      {v.can.ask && v.addon && !working && rv?.status !== 'open' && (
+        <div><button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.askReview(recordingId); await reload() }, 'Checking the transcript')}>
+          <Icon name="spark" size={16} />{rv ? 'Check again' : 'Check the transcript'}</button></div>
+      )}
+    </div>
+  )
+}
+
 /** The Studio sheet for one transcript: read it, download it in a chosen format, delete it (all its files together). */
 export function TranscriptSheet({ set, tz, onClose, onOpenRecording, onChanged }: {
   set: TranscriptSet; tz: string; onClose: () => void; onOpenRecording: (m: Media) => void; onChanged: () => Promise<void>
@@ -91,6 +123,7 @@ export function TranscriptSheet({ set, tz, onClose, onOpenRecording, onChanged }
           )}
         </div>
       )}
+      {set.recording && <CheckSection recordingId={set.recording.id} onChanged={() => { setText(null); void onChanged() }} />}
       <FormatPicker set={set} />
       {blockers.length > 0 && <Notice tone="warn"><strong>Not deleted.</strong> {blockers.join('; ')}</Notice>}
       {can(me, 'library.delete') && (

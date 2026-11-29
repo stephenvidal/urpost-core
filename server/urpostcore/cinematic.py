@@ -8,6 +8,8 @@ Settings (one per organization, ServerState `cinematic:<org>`, changed by owner/
   kinds           which schedule types get it: service, study, special (default: study only)
   auto_transcribe a recording that arrives for one of those types is transcribed by itself
   auto_recreate   ...and then re-made by itself (needs the transcript, so it turns transcription on too)
+  check_transcript  before the video is made, the church's AI checks the transcript for misheard names, books and words
+                  and a person confirms or corrects them (proofread.py); on by default
 Both switches are off until a person turns them on, and only recordings that arrive after that are picked up, so the
 whole library is never queued at once. A person can always ask for one recording by hand.
 
@@ -25,7 +27,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import addons, brand, church
+from . import addons, brand, church, proofread
 from .config import Settings
 from .models import BrandKit, ContentItem, Job, MediaItem, Organization, Revision, Series, ServerState, as_utc, now, title_of
 from .broadcast.engine import Broadcaster
@@ -36,7 +38,7 @@ log = logging.getLogger(__name__)
 
 KIND = "cinematic"
 TYPES = ("service", "study", "special")
-DEFAULTS = {"kinds": ["study"], "auto_transcribe": False, "auto_recreate": False, "since": None}
+DEFAULTS = {"kinds": ["study"], "auto_transcribe": False, "auto_recreate": False, "check_transcript": True, "since": None}
 TICK_S = 60
 COLOURS = {"primary": "#0e6b73", "accent": "#e2b45c", "light": "#f6f1e7", "dark": "#0d1630"}  # = Studio's brand kit defaults
 
@@ -52,11 +54,11 @@ def get_settings(db: Session, org_id: int) -> dict:
     kinds = [k for k in TYPES if k in (v.get("kinds") if isinstance(v.get("kinds"), list) else DEFAULTS["kinds"])]
     recreate = bool(v.get("auto_recreate"))
     return {"kinds": kinds, "auto_transcribe": bool(v.get("auto_transcribe")) or recreate, "auto_recreate": recreate,
-            "since": v.get("since")}
+            "check_transcript": v.get("check_transcript") is not False, "since": v.get("since")}
 
 
 def save_settings(db: Session, org_id: int, kinds: list[str] | None = None, auto_transcribe: bool | None = None,
-                  auto_recreate: bool | None = None) -> dict:
+                  auto_recreate: bool | None = None, check_transcript: bool | None = None) -> dict:
     cur = get_settings(db, org_id)
     was_auto = cur["auto_transcribe"] or cur["auto_recreate"]
     if kinds is not None:
@@ -68,6 +70,8 @@ def save_settings(db: Session, org_id: int, kinds: list[str] | None = None, auto
         cur["auto_transcribe"] = auto_transcribe
     if auto_recreate is not None:
         cur["auto_recreate"] = auto_recreate
+    if check_transcript is not None:
+        cur["check_transcript"] = check_transcript
     if cur["auto_recreate"]:
         cur["auto_transcribe"] = True  # a cinematic version is made from the transcript
     if (cur["auto_transcribe"] or cur["auto_recreate"]) and not was_auto:
@@ -187,6 +191,9 @@ def state(scope: Scope, settings: Settings, c: ContentItem) -> dict:
     revs = sorted(scope.all(Revision, Revision.content_id == c.id), key=lambda r: r.rev)
     using = revs[-1].media_id if revs and revs[-1].media_id and revs[-1].media_id != m.id else None
     s = get_settings(scope.db, scope.org_id)
+    rv = proofread.latest(scope, tr) if tr else None
+    pjobs = proofread.jobs_for(scope, tr.id) if tr else []
+    pjob = pjobs[-1] if pjobs and (rv is None or (rv.job_id or 0) < pjobs[-1].id) else None
     return {
         "possible": True,
         "recording_id": m.id,
@@ -199,6 +206,9 @@ def state(scope: Scope, settings: Settings, c: ContentItem) -> dict:
                      for v in versions_of(scope, m) if is_cinematic(v)],
         "using": using,
         "auto": applies(scope, c, s["kinds"]) and s["auto_recreate"],
+        "check": s["check_transcript"], "proofread_addon": proofread.KIND in kinds,
+        "review": proofread.view(rv, proofread.read_doc(settings, tr) if rv and rv.status == "open" else None) if rv and rv.status != "stale" else None,
+        "proofread_job": _job_view(pjob) if pjob else None,
     }
 
 
@@ -222,7 +232,11 @@ def request(scope: Scope, settings: Settings, c: ContentItem, by: str = "person"
         raise NotPossible("A cinematic version of this service is already being made")
     tr = transcript_of(scope, m)
     if tr is not None and has_words(settings, tr):
-        return _queue(scope, c, m, tr, by)
+        j = _next(scope, c, m, tr, by)
+        if j is None:
+            n = sum(1 for i in (proofread.latest(scope, tr).items or []) if not i.get("decision"))
+            raise NotPossible(f"Check the transcript first: {n} place{'s' if n != 1 else ''} to confirm or correct")
+        return j
     if "transcribe" not in kinds:
         raise NotPossible("It needs a transcript with word timings first: turn on the Transcripts add-on")
     for j in _jobs(scope, "transcribe", media_id=m.id):
@@ -240,6 +254,41 @@ def _queue(scope: Scope, c: ContentItem, m: MediaItem, tr: MediaItem, by: str) -
     return j
 
 
+def _context(scope: Scope, c: ContentItem) -> dict:
+    lk = look(scope, c)
+    return {k: lk[k] for k in ("title", "series", "speaker", "org", "kind")}
+
+
+def _next(scope: Scope, c: ContentItem, m: MediaItem, tr: MediaItem, by: str) -> Job | None:
+    """The step after a transcript with word times: the transcript check when the church wants one (and an add-on can
+    do it), else the video. None while a person still has places in the check to decide."""
+    if get_settings(scope.db, scope.org_id)["check_transcript"] and proofread.KIND in addons.registered_kinds(scope):
+        rv = proofread.latest(scope, tr)
+        if rv is None or rv.status == "stale":
+            if by == "auto" and any(j.status == "failed" for j in proofread.jobs_for(scope, tr.id)):
+                return None  # asked once; a person can ask again
+            return proofread.request(scope, m, tr, c.id, by, _context(scope, c))
+        if rv.status == "open":
+            if rv.then_content_id != c.id:
+                rv.then_content_id, rv.then_by = c.id, by  # saving the check goes on to the video
+            return None
+    return _queue(scope, c, m, tr, by)
+
+
+def after_review(scope: Scope, rv) -> None:  # noqa: ANN001
+    """The transcript check a cinematic version waited for was saved (or found nothing): make the video."""
+    c = scope.get(ContentItem, rv.then_content_id or 0)
+    if c is None or c.archived_at is not None or KIND not in addons.registered_kinds(scope):
+        return
+    m = recording_of(scope, c)
+    tr = scope.get(MediaItem, rv.transcript_id)
+    if m is None or tr is None or tr.parent_id != m.id:
+        return
+    if any(j.status in ("queued", "leased") for j in _jobs(scope, KIND, content_id=c.id)):
+        return
+    _queue(scope, c, m, tr, rv.then_by or "person")
+
+
 def after_transcript(scope: Scope, job: Job, result: dict) -> None:
     """A transcript asked for on the way to a cinematic version is done: queue the version (the add-on wrote word times)."""
     c = scope.get(ContentItem, (job.payload or {}).get("cinematic_content_id") or 0)
@@ -251,7 +300,7 @@ def after_transcript(scope: Scope, job: Job, result: dict) -> None:
         return
     if any(j.status in ("queued", "leased") for j in _jobs(scope, KIND, content_id=c.id)):
         return
-    _queue(scope, c, m, tr, (job.payload or {}).get("cinematic_by") or "auto")
+    _next(scope, c, m, tr, (job.payload or {}).get("cinematic_by") or "auto")
 
 
 # ---- By itself ---------------------------------------------------------------------------------------------
@@ -276,8 +325,10 @@ def auto(scope: Scope, settings: Settings) -> int:
             if _jobs(scope, KIND, content_id=c.id):
                 continue  # asked for once already
             if tr is not None and has_words(settings, tr):
-                _queue(scope, c, m, tr, "auto")
-                n += 1
+                ids = {x.id for x in proofread.jobs_for(scope, tr.id)}
+                j = _next(scope, c, m, tr, "auto")
+                if j is not None and j.id not in ids:
+                    n += 1
             elif "transcribe" in kinds and not [j for j in tjobs if tr is None or as_utc(j.created_at) >= as_utc(tr.created_at)]:
                 addons.enqueue(scope, "transcribe", {"media_id": m.id}, {"cinematic_content_id": c.id, "cinematic_by": "auto"})
                 n += 1

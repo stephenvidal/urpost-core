@@ -6,6 +6,7 @@ import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverP
 import { Designer, JobStatus } from './Library'
 import { Board, MakePostsSheet } from './Board'
 import { SeriesTag } from './Services'
+import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
 
 type Filter = 'all' | 'needs' | 'approved' | 'archived'
 type View = 'board' | 'list'
@@ -368,7 +369,7 @@ function CinematicPanel({ c }: { c: Content }) {
   const { busy, run } = useDo()
   const last = c.revisions[c.revisions.length - 1]
   const v = st.data
-  const job = v?.transcribe_job ?? v?.job ?? null
+  const job = v?.transcribe_job ?? v?.proofread_job ?? v?.job ?? null
   const working = !!job && (job.status === 'queued' || job.status === 'leased')
   const reload = st.reload
   useEffect(() => {  // follow the transcript and the render, then pick up the revision it makes
@@ -381,6 +382,7 @@ function CinematicPanel({ c }: { c: Content }) {
   const using = v.using ?? null
   const newest = v.versions?.[v.versions.length - 1]
   const may = can(me, 'jobs.create'), write = can(me, 'content.write')
+  const review = v.review ?? null
   if (!v.addon && !v.versions?.length && !v.sound_only) return null
   return (
     <div className="stack-s" data-testid="cinematic-panel">
@@ -406,11 +408,19 @@ function CinematicPanel({ c }: { c: Content }) {
       ) : newest ? <span className="faint">A cinematic version was made, but this service airs its original recording.</span>
         : <span className="faint">The teacher's voice with each scripture on screen as it is read, key lines and study notes, in your colours. It comes back as a new revision for an Admin to approve.</span>}
       {job && (working || job.status === 'failed') && (
-        working ? <JobStatus job={job} what={job.kind === 'transcribe' ? 'transcribed' : 'made'} verb={job.kind === 'transcribe' ? 'Transcribing first' : 'Making the cinematic version'} />
+        working ? <JobStatus job={job} what={job.kind === 'transcribe' ? 'transcribed' : job.kind === 'proofread' ? 'checked' : 'made'} verb={job.kind === 'transcribe' ? 'Transcribing first' : job.kind === 'proofread' ? 'Checking the transcript' : 'Making the cinematic version'} />
           : <Notice tone="bad">The last try didn't work{job.error ? `: ${job.error}` : ''}.</Notice>
       )}
+      {review && review.status === 'open' && !working && (
+        <div className="stack-s">
+          <span className="eyebrow">Check the transcript</span>
+          <TranscriptCheck key={review.id} review={review} recordingId={v.recording_id!} canSave={can(me, 'library.write')} canTeach={can(me, 'brand.write')}
+            onSaved={async () => { await reload(); await refresh() }} />
+        </div>
+      )}
+      {review && review.status !== 'open' && <ReviewDone review={review} />}
       <div className="cluster" style={{ flexWrap: 'wrap' }}>
-        {may && v.addon && !working && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.makeCinematic(c.id); await reload() }, v.transcript?.words ? 'The cinematic version is on its way' : 'Transcribing first, then the cinematic version')}>
+        {may && v.addon && !working && review?.status !== 'open' && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.makeCinematic(c.id); await reload() }, v.transcript?.words ? v.check && v.proofread_addon && review?.status !== 'saved' && review?.status !== 'clean' ? 'Checking the transcript first' : 'The cinematic version is on its way' : 'Transcribing first, then the cinematic version')}>
           <Icon name="video" size={16} />{newest ? 'Make it again' : 'Make the cinematic version'}</button>}
         {write && using && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.useCinematic(c.id, null); await refresh(); await reload() }, `Saved as revision ${last.rev + 1}: the original recording`)}>Air the original recording</button>}
         {write && !using && newest && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.useCinematic(c.id, newest.id); await refresh(); await reload() }, `Saved as revision ${last.rev + 1}: the cinematic version`)}>Air the cinematic version</button>}

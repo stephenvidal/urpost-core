@@ -119,6 +119,9 @@ class Service(BaseModel):
         return self.opening_min > 0 or bool(self.closing)
 
 
+MAX_FIXES = 80  # transcript fixes grow as transcripts are checked (proofread.py)
+
+
 class Fix(BaseModel):
     """A word the speech recognizer gets wrong, and what was really said."""
 
@@ -239,7 +242,7 @@ class BrandData(BaseModel):
     @field_validator("misheard", mode="before")
     @classmethod
     def _mis(cls, v: Any) -> list[Any]:
-        return [f for f in (v or []) if isinstance(f, (dict, Fix))][:30]
+        return [f for f in (v or []) if isinstance(f, (dict, Fix))][:MAX_FIXES]
 
     @field_validator("examples", mode="before")
     @classmethod

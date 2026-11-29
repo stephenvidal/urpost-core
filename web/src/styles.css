@@ -737,3 +737,12 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .font-row[aria-pressed='true'] { background: var(--brand-soft); }
 .chip-btn { min-height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--surface2); color: var(--ink2); font-weight: 600; }
 .chip-btn[aria-pressed='true'] { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 2px var(--brand-raw); }
+
+/* Transcript check (TranscriptCheck.tsx): one card per doubted place */
+.tc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.tc-item { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.tc-item.accept { border-color: var(--brand); }
+.tc-item.keep { opacity: .78; }
+.tc-line { margin: 0; line-height: 1.5; }
+.tc-line mark { background: var(--gold-soft); color: inherit; border-radius: 4px; padding: 0 3px; box-shadow: inset 0 -2px 0 var(--gold); }
+.tc-fix { display: flex; flex-direction: column; gap: 4px; }
