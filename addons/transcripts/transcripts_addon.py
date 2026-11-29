@@ -64,10 +64,13 @@ class WhisperTranscriber:
                 raise RuntimeError("faster-whisper isn't installed on this add-on") from e
             threads = int(os.environ.get("URPOST_WHISPER_THREADS", "0"))  # 0 = all; on a shared CPU, 1 leaves room
             self._model = WhisperModel(self.model_name, device="auto", compute_type="auto", cpu_threads=threads)
-        parts, info = self._model.transcribe(str(path), vad_filter=True)
+        parts, info = self._model.transcribe(str(path), vad_filter=True, word_timestamps=True)
         out = []
-        for seg in parts:
-            out.append({"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text.strip()})
+        for seg in parts:   # word times let captions and on-screen text follow the speaker exactly (cinematic re-render)
+            row = {"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text.strip()}
+            if getattr(seg, "words", None):
+                row["words"] = [{"w": w.word.strip(), "start": round(w.start, 2), "end": round(w.end, 2)} for w in seg.words]
+            out.append(row)
             on_segment(seg.end, getattr(info, 'duration', None))
         return info.language, out
 

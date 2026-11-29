@@ -67,3 +67,10 @@ Both are open source (MIT/Apache), pure Rust, alpha (EffectCraft's first commit 
 - **EffectCraft** (After Effects-like compositor): `.ecproj` is versioned JSON; `effectcraft-cli` renders headless (`render --comp C --out f.mp4 --format h264`), sets properties (`set`), runs AE-style JavaScript (`script`, `run_script` over MCP), has Glow, CC Light Rays, Lens Flare, Add Grain, Fractal Noise among 308 effects, H.264/AAC with its own encoders, CPU or `--gpu`. Fit: a person designs the Bible-study template once in the app (layers named `verse`, `ref`, `keyline`, `lowerthird`...); the pipeline copies it, fills the text and in/out times from `plan.json` with a script, renders headless, and core muxes the audio. Same template + plan + pinned version = repeatable.
 - **FilmCraft** (NLE): useful later for loudness/ducking or captions, not needed for this render.
 - Unknowns: render speed for a 60-min comp on the church PC, Linux stability, behaviour of a version upgrade on an old template. The build here was blocked by this sandbox's safety check (compiling and running third-party code), so nothing was measured.
+
+## Timing (Nov 28): why text came early or left early, and the fix
+The two real-audio videos used Stephen's typed transcript: whole-second segment starts and no word times, so each line's end, and where a long line splits, were estimates. Fix, now in the code:
+- The transcripts add-on writes word times (`word_timestamps=True`, `segments[].words[]`), only on this branch.
+- `build_plan.py` uses them when present: a caption, key line or quoted verse appears 0.12 s before its first word and stays until 0.35 s after its last; captions hand over one at a time and a line never leaves before its last word.
+- `pipeline.sync_check` checks every on-screen item against its words; `--require-words` refuses to render when anything would show early (more than 0.35 s), leave early, or has no word times. The typed transcript fails it (13 items unchecked), as it should.
+Not yet done: running Whisper on the real audio (model downloads are blocked from this environment), so the fix is tested only with a fabricated word-timed transcript.

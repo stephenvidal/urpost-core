@@ -7,6 +7,13 @@ from bible import Bible
 import scripture
 
 PHRASE_MAX, PHRASE_MIN = 9, 2
+LEAD, TAIL = 0.12, 0.35     # a card or caption shows 0.12 s before its first word and stays 0.35 s after its last
+
+
+def wt(seg):
+    """(first word start, last word end) from real word timings, else None."""
+    ws = seg.get("words")
+    return (ws[0]["start"], ws[-1]["end"]) if ws else None
 
 
 def clean(doc, misheard):
@@ -24,7 +31,9 @@ def phrases(doc, taken):
     for seg in doc["segments"]:
         text = re.sub(r"\s+", " ", seg["text"]).strip(); n = len(text.split())
         if PHRASE_MIN <= n <= PHRASE_MAX and text[-1] in ".!?" and not any(abs(seg["start"] - t) < 1.0 for t in taken):
-            out.append(dict(ref="", kind="phrase", t=round(seg["start"], 2), hold=round(max(2.6, seg["end"] - seg["start"] + 1.4), 2), text=text, spoken=""))
+            w = wt(seg)
+            if w: out.append(dict(ref="", kind="phrase", t=round(w[0] - LEAD, 2), hold=round(w[1] - w[0] + LEAD + 1.2, 2), text=text, spoken="", words=[round(w[0], 2), round(w[1], 2)]))
+            else: out.append(dict(ref="", kind="phrase", t=round(seg["start"], 2), hold=round(max(2.6, seg["end"] - seg["start"] + 1.4), 2), text=text, spoken=""))
     return out
 
 
@@ -42,7 +51,8 @@ def build(transcript, bible_path, meta):
             m = qi.match(seg["text"])
             if m:
                 (bk, ch, vs), n, fr = m; txt = b.verse(bk, ch, vs)
-                scs.append(dict(ref=f"{bk} {ch}:{vs}", t=round(seg["start"], 2), hold=round(max(8.0, min(20.0, len(txt.split()) / 2.6 + 4)), 2), text=re.sub(r"[{}¶]", "", txt), spoken=seg["text"], kind="quote", match=round(fr, 2)))
+                w = wt(seg); t0 = w[0] - LEAD if w else seg["start"]
+                scs.append(dict(ref=f"{bk} {ch}:{vs}", t=round(t0, 2), **({"words": [round(w[0], 2), round(w[1], 2)]} if w else {}), hold=round(max(8.0, min(20.0, len(txt.split()) / 2.6 + 4)), 2), text=re.sub(r"[{}¶]", "", txt), spoken=seg["text"], kind="quote", match=round(fr, 2)))
         scs.sort(key=lambda s: s["t"])
     for a, b2 in zip(scs, scs[1:]): a["hold"] = round(max(2.5, min(a["hold"], b2["t"] - a["t"] - 0.6)), 2)
     ph = phrases(doc, [s["t"] for s in scs])
@@ -51,7 +61,7 @@ def build(transcript, bible_path, meta):
     # quiet captions for what is not on a card, so the screen is never just a background while someone teaches
     caps = []
     for seg in doc["segments"]:
-        if any(m["t"] - 0.3 <= seg["start"] <= m["t"] + m["hold"] for m in allm): continue
+        if any(seg["start"] - 0.3 <= m["t"] <= seg["end"] or m["t"] - 0.3 <= seg["start"] <= m["t"] + m["hold"] for m in allm): continue
         chunks = []
         for sent in re.findall(r"[^.!?]+[.!?]*", re.sub(r"\s+", " ", seg["text"]).strip()):
             ws = sent.split()
@@ -60,9 +70,19 @@ def build(transcript, bible_path, meta):
             new = [ws[i:i + size] for i in range(0, len(ws), size)]
             if chunks and len(new[0]) < 3 and len(new) == 1: chunks[-1] += new[0]      # a lone "Faith!" rides with the line before it
             else: chunks += new
-        tot = sum(len(c) for c in chunks); acc, dur = 0, max(2.0, seg["end"] - seg["start"])
+        ws = seg.get("words"); acc = 0
+        if ws and len(ws) == sum(len(c) for c in chunks):     # real word times: each line shows exactly while it is spoken
+            for c in chunks:
+                a, b = ws[acc]["start"], ws[acc + len(c) - 1]["end"]
+                caps.append(dict(t=round(a - LEAD, 2), end=round(b + TAIL, 2), text=" ".join(c), words=[round(a, 2), round(b, 2)])); acc += len(c)
+            continue
+        tot = sum(len(c) for c in chunks); dur = max(2.0, seg["end"] - seg["start"])
         for c in chunks:
             caps.append(dict(t=round(seg["start"] + dur * acc / tot, 2), end=round(seg["start"] + dur * (acc + len(c)) / tot, 2), text=" ".join(c))); acc += len(c)
+    caps.sort(key=lambda c: c["t"])
+    for a, b2 in zip(caps, caps[1:]):    # one line at a time, and a line never leaves before its last word is said
+        if "words" in a and b2["t"] < a["words"][1] + 0.02: b2["t"] = round(a["words"][1] + 0.02, 2)
+        a["end"] = round(min(a["end"], b2["t"] - 0.02), 2)
     return dict(captions=caps, duration=meta.get("duration") or doc["segments"][-1]["end"] + 2.0, scriptures=allm, **{k: v for k, v in meta.items() if k not in ("misheard", "duration")})
 
 if __name__ == "__main__":

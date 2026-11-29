@@ -34,6 +34,21 @@ def auto_topics(scs, min_gap=90.0):
     return out
 
 
+def sync_check(plan, tol=0.35):
+    """Every caption and card that shows spoken words must appear no earlier than `tol` s before the first word and stay
+    until the last word has been said. Items without word timings can't be checked and are listed as such."""
+    bad, unchecked = [], 0
+    for kind, items in (("caption", plan.get("captions", [])), ("card", plan.get("scriptures", []))):
+        for it in items:
+            w = it.get("words")
+            if not w:
+                unchecked += 1; continue
+            shown_from, shown_to = it["t"], it.get("end", it["t"] + it.get("hold", 0))
+            if shown_from < w[0] - tol: bad.append(f"{kind} '{it['text'][:40]}' shows {w[0] - shown_from:.2f} s early")
+            if shown_to < w[1]: bad.append(f"{kind} '{it['text'][:40]}' leaves {w[1] - shown_to:.2f} s before it is said")
+    return {"ok": not bad and unchecked == 0, "problems": bad, "unchecked": unchecked}
+
+
 def transcribe(audio: Path, out: Path):
     from faster_whisper import WhisperModel   # same engine as the transcripts add-on
     model = WhisperModel("small", compute_type="int8")
@@ -44,7 +59,7 @@ def transcribe(audio: Path, out: Path):
 
 
 def run(recording: Path, work: Path, meta: dict, transcript: Path | None = None, bible: Path = HERE / "assets/bible/kjv.json",
-        theme: Path | None = None, workers: int = 4, limit: float | None = None) -> dict:
+        theme: Path | None = None, workers: int = 4, limit: float | None = None, require_words: bool = False) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     audio = work / "audio.wav"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(recording), "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(audio)], check=True)
@@ -55,16 +70,19 @@ def run(recording: Path, work: Path, meta: dict, transcript: Path | None = None,
     plan["topics"] = meta.get("topics") or auto_topics(plan["scriptures"])
     if theme: plan["theme"] = json.loads(Path(theme).read_text())
     plan["version"] = VERSION
+    plan["sync"] = sync_check(plan)
+    if require_words and not plan["sync"]["ok"]:
+        raise SystemExit(f"sync check failed, nothing rendered: {plan['sync']}")
     pj = json.dumps(plan, sort_keys=True, ensure_ascii=False, indent=1)
     (work / "plan.json").write_text(pj)
     stats = render.render(json.loads(pj), audio, work / "cinematic.mp4", workers, limit)
     man = dict(version=VERSION, recording_sha256=sha_file(recording), transcript_sha256=sha_file(tr), bible_sha256=sha_file(Path(bible)),
-               plan_sha256=sha(pj.encode()), scriptures=[(s["ref"], s["t"]) for s in plan["scriptures"]], topics=plan["topics"], render=stats)
+               plan_sha256=sha(pj.encode()), sync=plan["sync"], scriptures=[(s["ref"], s["t"]) for s in plan["scriptures"]], topics=plan["topics"], render=stats)
     (work / "manifest.json").write_text(json.dumps(man, indent=1)); return man
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("recording"); ap.add_argument("work"); ap.add_argument("--meta", required=True)
-    ap.add_argument("--transcript"); ap.add_argument("--theme"); ap.add_argument("--workers", type=int, default=4); ap.add_argument("--limit", type=float)
+    ap.add_argument("--transcript"); ap.add_argument("--theme"); ap.add_argument("--workers", type=int, default=4); ap.add_argument("--limit", type=float); ap.add_argument("--require-words", action="store_true")
     a = ap.parse_args()
-    print(json.dumps(run(Path(a.recording), Path(a.work), json.loads(a.meta), a.transcript and Path(a.transcript), theme=a.theme and Path(a.theme), workers=a.workers, limit=a.limit), indent=1))
+    print(json.dumps(run(Path(a.recording), Path(a.work), json.loads(a.meta), a.transcript and Path(a.transcript), theme=a.theme and Path(a.theme), workers=a.workers, limit=a.limit, require_words=a.require_words), indent=1))
