@@ -25,7 +25,7 @@ def _view(request: Request, auth: Auth) -> dict:
     s = cinematic.get_settings(auth.scope.db, auth.scope.org_id)
     kinds = addons.registered_kinds(auth.scope)
     return {**s, "types": list(cinematic.TYPES), "addon": cinematic.KIND in kinds, "transcribe_addon": "transcribe" in kinds,
-            "ai": _ai_ready(request, auth.scope), "can_edit": security.can(auth.role, "library.settings")}
+            "proofread_addon": "proofread" in kinds, "ai": _ai_ready(request, auth.scope), "can_edit": security.can(auth.role, "library.settings")}
 
 
 @router.get("/api/cinematic/settings")
@@ -37,15 +37,16 @@ class SettingsIn(BaseModel):
     kinds: list[str] | None = None
     auto_transcribe: bool | None = None
     auto_recreate: bool | None = None
+    check_transcript: bool | None = None
 
 
 @router.put("/api/cinematic/settings")
 def save_settings(body: SettingsIn, request: Request, auth: Auth = Depends(require("library.settings"))):
     try:
-        s = cinematic.save_settings(auth.scope.db, auth.scope.org_id, body.kinds, body.auto_transcribe, body.auto_recreate)
+        s = cinematic.save_settings(auth.scope.db, auth.scope.org_id, body.kinds, body.auto_transcribe, body.auto_recreate, body.check_transcript)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    auth.scope.audit("cinematic.settings", "", kinds=s["kinds"], auto_transcribe=s["auto_transcribe"], auto_recreate=s["auto_recreate"])
+    auth.scope.audit("cinematic.settings", "", kinds=s["kinds"], auto_transcribe=s["auto_transcribe"], auto_recreate=s["auto_recreate"], check_transcript=s["check_transcript"])
     return _view(request, auth)
 
 

@@ -16,7 +16,7 @@ export function CinematicScreen() {
   const s = useLoad(() => api.cinematicSettings())
   const { busy, run } = useDo()
   const v = s.data
-  const save = (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate'>>, msg: string) =>
+  const save = (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate' | 'check_transcript'>>, msg: string) =>
     void run(async () => { await api.saveCinematic(b); await s.reload() }, msg)
   const edit = !!v?.can_edit
   return (
@@ -42,6 +42,18 @@ export function CinematicScreen() {
               ))}
             </div>
             <p className="faint">A schedule's type is set in Services › Schedules. Any one service can still be re-made by hand from its sheet.</p>
+          </Section>
+          <Section title="Before the video">
+            <div className="list">
+              <label className="row" style={{ cursor: edit ? 'pointer' : 'default', alignItems: 'flex-start' }}>
+                <input type="checkbox" style={BOX} checked={v.check_transcript} disabled={!edit || busy}
+                  onChange={(e) => save({ check_transcript: e.target.checked }, e.target.checked ? 'Transcripts are checked first' : 'Videos are made without a check')} />
+                <span className="row-main"><span className="row-title">Check the transcript first</span><span className="faint">
+                  {v.ai ? 'Your AI lists names, Bible books and words that look misheard, and the words the speech tool doubted. A person confirms or corrects each one, then the video is made.' : 'With no AI key, only the words the speech tool doubted are listed. A person confirms or corrects each one, then the video is made.'}
+                  {' '}Fixes marked “Remember” go into Brand voice › Transcript fixes, so new transcripts are corrected by themselves once it is approved.</span></span>
+              </label>
+            </div>
+            {v.check_transcript && v.auto_recreate && <p className="faint">With “Make the cinematic version” on, the video waits for a person to finish the check. A transcript with nothing to check goes straight on.</p>}
           </Section>
           <Section title="By itself">
             <div className="list">

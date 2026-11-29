@@ -192,7 +192,7 @@ function DraftEditor({ state, onChanged }: { state: BrandState; onChanged: () =>
             {editable && <button className="icon-btn" aria-label="Remove this fix" onClick={() => set({ misheard: f.misheard.filter((_, j) => j !== i) })}><Icon name="x" size={18} /></button>}
           </div>
         ))}
-        {editable && f.misheard.length < 40 && (
+        {editable && f.misheard.length < 80 && (
           <div><button className="btn" onClick={() => set({ misheard: [...f.misheard, { heard: '', correct: '' }] })}><Icon name="plus" size={18} />Add a fix</button></div>
         )}
       </Fold>

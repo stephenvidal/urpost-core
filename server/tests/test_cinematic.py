@@ -71,6 +71,11 @@ def transcript(c, media, segments=WORDS) -> int:
     return r.json()["id"]
 
 
+def no_check(c) -> None:
+    """These tests follow the chain without the transcript check (test_proofread.py covers it)."""
+    assert c.put("/api/cinematic/settings", json={"check_transcript": False}).json()["check_transcript"] is False
+
+
 def jobs(c, kind):
     return [j for j in c.get("/api/jobs").json() if j["kind"] == kind]
 
@@ -121,7 +126,7 @@ def test_auto_recreate_turns_transcription_on_and_only_owners_and_admins_change_
 
 def test_the_cinematic_addon_is_included_and_reads_the_ai_drafts_key(owner, app):
     row = next(b for b in owner.get("/api/addons/bundled").json() if b["slug"] == "cinematic")
-    assert row["installed"] and row["kinds"] == ["cinematic"] and "approve" not in " ".join(row["scopes"])
+    assert row["installed"] and row["kinds"] == ["cinematic", "proofread"] and "approve" not in " ".join(row["scopes"])
     owner.put("/api/addons/bundled/ai-drafts/settings", json={"provider": "anthropic", "model": "m", "api_key": "sk-test"})
     worker = turn_on(owner, "cinematic")
     got = worker.get("/api/addon/settings").json()["settings"]
@@ -131,6 +136,7 @@ def test_the_cinematic_addon_is_included_and_reads_the_ai_drafts_key(owner, app)
 
 # ---- Asking by hand ---------------------------------------------------------------------------------------------
 def test_asking_needs_the_addon_and_goes_through_a_transcript_with_word_times(owner):
+    no_check(owner)
     cid, media = service(owner)
     assert owner.post(f"/api/content/{cid}/cinematic").status_code == 409  # add-on off
     cine = turn_on(owner, "cinematic")
@@ -160,6 +166,7 @@ def test_an_old_transcript_without_word_times_is_heard_again(owner):
 
 
 def test_a_transcript_with_words_goes_straight_to_the_cinematic_job(owner):
+    no_check(owner)
     cid, media = service(owner)
     transcript(owner, media)
     turn_on(owner, "cinematic")
@@ -169,6 +176,7 @@ def test_a_transcript_with_words_goes_straight_to_the_cinematic_job(owner):
 
 # ---- The hand-back ------------------------------------------------------------------------------------------------
 def test_the_video_comes_back_as_an_unapproved_draft_and_a_person_can_go_back_to_the_recording(owner):
+    no_check(owner)
     cid, media = service(owner)
     transcript(owner, media)
     worker = turn_on(owner, "cinematic")
@@ -192,6 +200,7 @@ def test_the_video_comes_back_as_an_unapproved_draft_and_a_person_can_go_back_to
 
 
 def test_only_the_leased_job_can_hand_back_and_only_its_own_file(owner):
+    no_check(owner)
     cid, media = service(owner)
     transcript(owner, media)
     worker = turn_on(owner, "cinematic")
@@ -206,6 +215,7 @@ def test_only_the_leased_job_can_hand_back_and_only_its_own_file(owner):
 
 # ---- By itself -------------------------------------------------------------------------------------------------
 def test_auto_picks_up_new_recordings_of_the_chosen_types_once(owner):
+    no_check(owner)
     turn_on(owner, "cinematic")
     tw = turn_on(owner, "transcripts")
     old, _ = service(owner, "study")  # arrived before the switch: left alone
@@ -259,6 +269,7 @@ def test_cinematic_work_waits_while_a_broadcast_is_near(owner, monkeypatch):
 # ---- What airs -------------------------------------------------------------------------------------------------
 @needs_ffmpeg
 def test_approving_the_cinematic_revision_moves_the_broadcast_to_that_file(live, short_video):
+    no_check(live)
     s = make_series(live, name="Tuesday study", kind="study")
     media = add_recording(live, short_video, "Tuesday study")
     cid = live.post("/api/content/from-media", json={"media_id": media, "series_id": s["id"]}).json()["id"]

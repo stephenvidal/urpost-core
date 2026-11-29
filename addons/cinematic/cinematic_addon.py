@@ -41,9 +41,11 @@ sys.path.insert(0, str(HERE.parent / "drafts"))  # the AI providers are the AI d
 
 import editorial  # noqa: E402
 import pipeline  # noqa: E402
+import proofread_ai  # noqa: E402
 import render  # noqa: E402
 
 KIND = "cinematic"
+PROOFREAD = "proofread"  # the transcript check before the video (proofread_ai.py)
 PIECE = 8 * 2**20  # core's upload pieces are at most 8 MB; a tunnel in front of it caps one request near 100 MB
 
 SCHEMA = {
@@ -294,11 +296,40 @@ def _run(client: httpx.Client, job: dict, work: Path, st: Status, writer_for, wo
             "render_s": man["render"]["render_s"], "ai": bool(man["model"])}
 
 
+def proofread(client: httpx.Client, job: dict, writer_for=None) -> dict:  # noqa: ANN001
+    """The transcript check: the AI's suggestions go back as they are; core keeps only what it finds in the transcript
+    and adds the speech tool's own doubts. Without an AI key there are no suggestions, only those doubts."""
+    p = job.get("payload") or {}
+    doc = client.get(f"/api/addon/media/{job['subject']['transcript_id']}/file").raise_for_status().json()
+    writer = _writer(client, writer_for)
+    if writer is None:
+        return {"items": [], "model": "", "parts": 0}
+
+    def part(k: int, n: int) -> None:
+        client.post(f"/api/addon/jobs/{job['id']}/heartbeat", json={"progress": (k - 1) / n, "stage": f"Reading the transcript, part {k} of {n}"})
+
+    try:
+        return proofread_ai.check(writer, doc, p.get("context") or {}, p.get("dictionary") or {}, part)
+    except Exception as e:  # noqa: BLE001  the drafts add-on's AIError carries retry
+        raise CinematicError(f"AI: {e}", retry=getattr(e, "retry", True)) from e
+
+
 def work_once(client: httpx.Client, writer_for=None, workers: int | None = None) -> bool:  # noqa: ANN001
     """Takes at most one job. Returns whether there was one."""
-    job = client.post("/api/addon/jobs/lease", json={"kinds": [KIND]}).raise_for_status().json()["job"]
+    job = client.post("/api/addon/jobs/lease", json={"kinds": [KIND, PROOFREAD]}).raise_for_status().json()["job"]
     if not job:
         return False
+    if job["kind"] == PROOFREAD:
+        print(f"[cinematic] job {job['id']}: checking transcript {job['subject'].get('transcript_id')}", flush=True)
+        try:
+            result = proofread(client, job, writer_for)
+        except CinematicError as e:
+            client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": str(e)[:900], "retry": e.retry})
+        except Exception as e:  # noqa: BLE001
+            client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": f"{type(e).__name__}: {e}"[:300]})
+        else:
+            client.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": result}).raise_for_status()
+        return True
     print(f"[cinematic] job {job['id']} (try {job.get('attempts')}): service {job['subject'].get('content_id')}", flush=True)
     with tempfile.TemporaryDirectory(prefix="urpost-cinematic-", dir=os.environ.get("URPOST_CINEMATIC_TMP") or None) as tmp:
         try:

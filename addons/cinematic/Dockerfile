@@ -9,6 +9,6 @@ COPY cinematic/fetch_assets.sh /tmp/fetch_assets.sh
 RUN sh /tmp/fetch_assets.sh /app/assets && rm /tmp/fetch_assets.sh
 COPY drafts/drafts_addon.py drafts/article.py /drafts/
 COPY cinematic/engine engine/
-COPY cinematic/cinematic_addon.py .
+COPY cinematic/cinematic_addon.py cinematic/proofread_ai.py ./
 ENV PYTHONUNBUFFERED=1 URPOST_CINEMATIC_ASSETS=/app/assets
 CMD ["python", "cinematic_addon.py"]

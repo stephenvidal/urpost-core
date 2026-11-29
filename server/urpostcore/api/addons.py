@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import addons, brand, offload, security, uploads
+from .. import addons, brand, offload, proofread, security, uploads
 from ..deps import Auth, get_db, require
 from ..models import Upload, AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, as_utc, now
 from ..scope import Scope
@@ -274,8 +274,11 @@ class DoneIn(BaseModel):
 
 
 @router.post("/api/addon/jobs/{job_id}/complete")
-def complete(job_id: int, body: DoneIn, a: AddonAuth = Depends(addon("jobs.work"))):
-    addons.complete(a.scope, _mine(a, job_id), body.result)
+def complete(job_id: int, body: DoneIn, request: Request, a: AddonAuth = Depends(addon("jobs.work"))):
+    j = _mine(a, job_id)
+    addons.complete(a.scope, j, body.result)
+    if j.kind == proofread.KIND:  # the transcript check: core keeps only what it can find in the transcript
+        proofread.after_job(a.scope, request.app.state.settings, j, body.result)
     return {"ok": True}
 
 
@@ -419,6 +422,14 @@ def addon_brand(a: AddonAuth = Depends(addon("drafts.create"))):
             "opening_s": round(data.service.opening_min * 60) if found else 0,
             "avoid_words": data.avoid_words if found else [],
             "speaker": next((sp.refer_as or " ".join(x for x in (sp.title, sp.name) if x) for sp in data.speakers if sp.usual and (sp.refer_as or sp.name)), "") if found else ""}
+
+
+@router.get("/api/addon/dictionary")
+def addon_dictionary(a: AddonAuth = Depends(addon("media.read"))):
+    """The church's transcript fixes and the names to listen for, from the approved brand voice. The transcripts add-on
+    corrects new transcripts with it; media.read is enough, because it holds no words a person wrote for posts."""
+    d = proofread.dictionary(a.scope)
+    return {"fixes": [{"heard": h, "correct": c} for h, c in d["fixes"].items()], "names": d["names"], "rev": d["brand_rev"]}
 
 
 @router.get("/api/addon/media/{media_id}/file")
