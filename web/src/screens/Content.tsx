@@ -1,9 +1,9 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, ApiError, api, can, clipOf, type Airs, type ArticleCheck, type ClipCut, type Content } from '../api'
+import { aiOf, ApiError, api, can, clipOf, type Airs, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
-import { Designer } from './Library'
+import { Designer, JobStatus } from './Library'
 import { Board, MakePostsSheet } from './Board'
 import { SeriesTag } from './Services'
 
@@ -151,6 +151,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           ) : <Prose text={last.body} />}
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
+          {service && <CinematicPanel c={c} />}
           {c.kind === 'broadcast' ? <CoverPanel c={c} /> : <LegacyThumbnailPanel c={c} />}
           {service && !onCalendar && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
           <div className="cluster">
@@ -360,6 +361,66 @@ function seconds(t: string): number | null {
 }
 
 /** The clip's video: the one the latest revision carries (what gets approved and posted), and the cut to make another. */
+/** The service's cinematic version: make one, follow it, watch it, and choose which video the service airs. */
+function CinematicPanel({ c }: { c: Content }) {
+  const { me, refresh } = useStore()
+  const st = useLoad(() => api.cinematic(c.id))
+  const { busy, run } = useDo()
+  const last = c.revisions[c.revisions.length - 1]
+  const v = st.data
+  const job = v?.transcribe_job ?? v?.job ?? null
+  const working = !!job && (job.status === 'queued' || job.status === 'leased')
+  const reload = st.reload
+  useEffect(() => {  // follow the transcript and the render, then pick up the revision it makes
+    if (!working) return
+    const t = window.setInterval(() => { void reload(); void refresh() }, 5000)
+    return () => window.clearInterval(t)
+  }, [working, reload, refresh])
+  if (!v || !v.possible) return null
+  const info = (last.data as { cinematic?: CinematicInfo } | null)?.cinematic
+  const using = v.using ?? null
+  const newest = v.versions?.[v.versions.length - 1]
+  const may = can(me, 'jobs.create'), write = can(me, 'content.write')
+  if (!v.addon && !v.versions?.length && !v.sound_only) return null
+  return (
+    <div className="stack-s" data-testid="cinematic-panel">
+      <span className="eyebrow">Cinematic version</span>
+      {v.sound_only && !using && <Notice tone="warn">This is a sound recording, so it can't go live as it is. Make its cinematic version and approve that, and the service airs as that video.</Notice>}
+      {using ? (
+        <>
+          <div className="clip-frame" style={{ aspectRatio: '16 / 9', width: '100%', maxWidth: '100%' }}>
+            <video key={using} src={`/api/library/${using}/file`} poster={info?.poster_id ? `/api/library/${info.poster_id}/file` : undefined} controls playsInline preload="metadata" />
+          </div>
+          <span className="faint">
+            The service airs this video{last.approved ? '' : ' once revision ' + last.rev + ' is approved'}.
+            {info?.shown && ` On screen: ${info.shown.centre} scripture and key lines, ${info.shown.notes} study notes, ${info.shown.parts} parts.`}
+            {info?.sync && (info.sync.ok ? ' Timing check passed.' : ' Timing check found problems.')}
+            {info && !info.model && ' No AI key was set, so only the scripture it heard is shown.'}
+          </span>
+          {!!info?.dropped?.length && (
+            <details><summary className="faint">Left out ({info.dropped.length})</summary>
+              <ul className="muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{info.dropped.map((d, i) => <li key={i}>{d[0]}: “{d[1]}” ({d[2]})</li>)}</ul>
+            </details>
+          )}
+        </>
+      ) : newest ? <span className="faint">A cinematic version was made, but this service airs its original recording.</span>
+        : <span className="faint">The teacher's voice with each scripture on screen as it is read, key lines and study notes, in your colours. It comes back as a new revision for an Admin to approve.</span>}
+      {job && (working || job.status === 'failed') && (
+        working ? <JobStatus job={job} what={job.kind === 'transcribe' ? 'transcribed' : 'made'} verb={job.kind === 'transcribe' ? 'Transcribing first' : 'Making the cinematic version'} />
+          : <Notice tone="bad">The last try didn't work{job.error ? `: ${job.error}` : ''}.</Notice>
+      )}
+      <div className="cluster" style={{ flexWrap: 'wrap' }}>
+        {may && v.addon && !working && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.makeCinematic(c.id); await reload() }, v.transcript?.words ? 'The cinematic version is on its way' : 'Transcribing first, then the cinematic version')}>
+          <Icon name="video" size={16} />{newest ? 'Make it again' : 'Make the cinematic version'}</button>}
+        {write && using && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.useCinematic(c.id, null); await refresh(); await reload() }, `Saved as revision ${last.rev + 1}: the original recording`)}>Air the original recording</button>}
+        {write && !using && newest && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.useCinematic(c.id, newest.id); await refresh(); await reload() }, `Saved as revision ${last.rev + 1}: the cinematic version`)}>Air the cinematic version</button>}
+      </div>
+      {!v.addon && <span className="faint">Turn on Cinematic Bible study in Settings › Add-ons to make a new one.</span>}
+      {v.auto && !newest && !working && <span className="faint">This service's type is set to get one by itself once its transcript is ready.</span>}
+    </div>
+  )
+}
+
 function ClipPanel({ c }: { c: Content }) {
   const { me, refresh } = useStore()
   const ai = aiOf(c.revisions[0])!

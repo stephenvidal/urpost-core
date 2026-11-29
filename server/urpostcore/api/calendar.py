@@ -148,6 +148,8 @@ def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("sche
     if body.privacy not in ("public", "unlisted", "private"):
         raise HTTPException(422, "Privacy must be public, unlisted or private")
     if live:
+        if bcaster.sound_only(bcaster.live_media(auth.scope.db, content, r)):
+            raise HTTPException(409, "This is a sound recording, so it can't go live as it is. Make its cinematic version and approve that first")
         _live_channels(request, auth, dest)
     _already(auth, content, live, _aware(body.scheduled_at), dest)
     e = auth.scope.add(
@@ -163,7 +165,7 @@ def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("sche
     row = _row(auth, e)
     if live:
         # Not a refusal: a person may fix the file before the day. Pre-flight checks it again.
-        m = bcaster.live_media(auth.scope.db, auth.scope.get(ContentItem, body.content_id))
+        m = bcaster.live_media(auth.scope.db, auth.scope.get(ContentItem, body.content_id), r)
         problem = live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
         if problem:
             row["warnings"] = [f"“{m.title}”: {problem}"]

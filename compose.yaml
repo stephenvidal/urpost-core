@@ -44,6 +44,7 @@ services:
       - transcripts-key:/addon-keys/transcripts
       - drafts-key:/addon-keys/ai-drafts
       - clips-key:/addon-keys/clips
+      - cinematic-key:/addon-keys/cinematic
       - streambox-rec:/recordings
     healthcheck:
       test: ["CMD", "python", "-m", "urpostcore.healthcheck", "serve"]
@@ -144,10 +145,36 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Cinematic Bible study: re-draws a recorded study as video (heavy: it waits while a service is near, and runs at low
+  # priority). On the 1-vCPU VPS an hour takes hours; URPOST_CINEMATIC_REPLICAS=0 when it runs on the church computer.
+  cinematic:
+    image: ${URPOST_IMAGE:-urpost-core:dev}-cinematic
+    deploy:
+      replicas: ${URPOST_CINEMATIC_REPLICAS:-1}
+    build:
+      context: addons
+      dockerfile: cinematic/Dockerfile
+    restart: unless-stopped
+    init: true
+    cpu_shares: 128
+    mem_limit: 1536m
+    environment:
+      URPOST_URL: http://core:8200
+      URPOST_ADDON_TOKEN_FILE: /key/token
+      URPOST_CINEMATIC_WORKERS: "1"
+    volumes:
+      - cinematic-key:/key:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   urpost-data: {}
   transcripts-key: {}
   drafts-key: {}
   clips-key: {}
+  cinematic-key: {}
   whisper-models: {}
   streambox-rec: {}

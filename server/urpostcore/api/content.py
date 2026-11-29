@@ -220,8 +220,9 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
     if m is None or m.removed_at:
         raise HTTPException(404, "No such library item")
     is_video = (m.content_type or "").startswith("video/") or m.filename.lower().rsplit(".", 1)[-1] in VIDEO_EXT
-    if m.parent_id is not None or not is_video:
-        raise HTTPException(422, "Only an uploaded video can be used as a service")
+    sound = request.app.state.broadcaster.sound_only(m)  # a recorded study with no picture airs as its cinematic version
+    if m.parent_id is not None or not (is_video or sound):
+        raise HTTPException(422, "Only an uploaded video or sound recording can be used as a service")
     for c in auth.scope.all(ContentItem, ContentItem.media_id == m.id, ContentItem.kind == "broadcast", ContentItem.archived_at.is_(None)):
         return {**detail(auth, c), "created": False}
     series = slot = None
@@ -240,7 +241,8 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
     tz = svc.org_tz(auth.scope.db, auth.scope.org_id)
     title = body.title.strip()
     if not title:
-        stem = m.title.rsplit(".", 1)[0] if m.title.lower().endswith(tuple("." + e for e in VIDEO_EXT)) else m.title
+        from ..broadcast.engine import SOUND_EXT
+        stem = m.title.rsplit(".", 1)[0] if m.title.lower().endswith(tuple("." + e for e in VIDEO_EXT + SOUND_EXT)) else m.title
         title = (svc.fill_text(series.default_title, as_utc(slot.scheduled_at), tz) if series and slot and series.default_title else None) or stem
     c = auth.scope.add(ContentItem(kind="broadcast", title=title[:300], media_id=m.id, series_id=series.id if series else None,
                                    not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None,
@@ -249,7 +251,8 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
     auth.scope.add(Revision(content_id=c.id, rev=1, body=(svc.fill_text(series.default_description, as_utc(slot.scheduled_at), tz) if series and slot else series.default_description if series else "") or "",
                             data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
     auth.scope.audit("content.from_media", str(c.id), media_id=m.id, series=series.id if series else None, slot=slot.id if slot else None)
-    problem = live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
+    problem = "Sound only: make its cinematic version and approve that to air it." if sound else \
+        live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
     if series is not None:
         svc.tick_org(auth.scope, request.app.state.broadcaster)
     return {**detail(auth, c), "created": True, "format_problem": problem or None}

@@ -35,6 +35,24 @@ services:
       - /tmp:size=4g
     logging: *logs
 
+  # Cinematic Bible study: draws the video with every CPU here (an hour takes about an hour on 4 cores). Make its key in
+  # Add-ons › Add (work `cinematic`; take jobs, read and add library files, write drafts) and save it as keys/cinematic/token.
+  # Start it with `docker compose --profile cinematic up -d`, and set URPOST_CINEMATIC_REPLICAS=0 on the VPS so the two
+  # do not race for the same work.
+  cinematic:
+    image: ghcr.io/stephenvidal/urpost-core:main-cinematic
+    restart: unless-stopped
+    init: true
+    profiles: ["cinematic"]
+    environment:
+      URPOST_URL: ${URPOST_URL:?set URPOST_URL in .env}
+      URPOST_ADDON_TOKEN_FILE: /key/token
+      URPOST_CINEMATIC_TMP: /work
+    volumes:
+      - ./keys/cinematic:/key:ro
+      - cinematic-work:/work
+    logging: *logs
+
   # Moves aired recordings to a NAS share and back (docs: addons/nas/README.md). Remove this service if the church
   # computer can't reach the NAS. Only started with `docker compose --profile nas up -d`, after URPOST_NAS_PATH
   # in .env names the share as this computer sees it.
@@ -53,4 +71,5 @@ services:
     logging: *logs
 
 volumes:
+  cinematic-work: {}
   whisper-models: {}

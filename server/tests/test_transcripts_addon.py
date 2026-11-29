@@ -232,3 +232,8 @@ def test_a_long_recording_is_heard_in_pieces_with_bounded_size(tmp_path, monkeyp
     assert heard == [35, 30]  # 20 s + 15 s overlap, then the last 30 s (no piece shorter than the overlap)
     assert [(s["start"], s["text"]) for s in segs] == [(2, "part 1"), (22, "part 2")]
     assert "part 2 of 2" in st.stage and st.progress > 0.9
+
+
+def test_word_times_move_with_their_piece_into_recording_time():
+    kept = ta.merge_piece([], [{"start": 1, "end": 2, "text": "Amen", "words": [{"start": 1.0, "end": 1.5, "word": "Amen"}]}], 300, None)
+    assert kept[0]["words"] == [{"start": 301.0, "end": 301.5, "word": "Amen"}]

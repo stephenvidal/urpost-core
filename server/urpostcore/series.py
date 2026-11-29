@@ -109,6 +109,8 @@ def candidates(scope: Scope, bcaster, series_id: int) -> list[tuple[ContentItem,
         r = _latest(scope, c.id)
         if r is None or scope.one(Approval, Approval.revision_id == r.id) is None:
             continue  # an edit in progress waits until a person approves it
+        if bcaster.sound_only(bcaster.live_media(scope.db, c, r)):
+            continue  # sound only: it waits for its cinematic version to be approved
         if any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
             continue
         out.append((c, r))
