@@ -1,0 +1,34 @@
+{
+ "season": "ordinary",
+ "eyebrow": "Tribe of Fire",
+ "title": "Tuesday Night",
+ "title_accent": "Bible Study.",
+ "subtitle": " ",
+ "org": "Realms of Revelation Ecclesia",
+ "translation": "KJV",
+ "fonts": {
+  "display": "NotoSerif",
+  "display_italic": "NotoSerif-Italic",
+  "body": "Inter"
+ },
+ "title_weight": 500,
+ "title_size": 84,
+ "glow": 0.6,
+ "logo": "assets/logo/crest_standin.png",
+ "misheard": {
+  "Trabaphire": "Tribe of Fire"
+ },
+ "duration": 87.0,
+ "style": "v2",
+ "bug": "Tribe of Fire  \u00b7  Tuesday Bible Study",
+ "speaker": "Bishop Marlon Curtis",
+ "speaker_role": "Realms of Revelation Ecclesia",
+ "emblem": "Tribe of Fire",
+ "outro": 5.0,
+ "outro_lines": [
+  "rorecclesia.com",
+  "Saturday worship 11 AM  \u00b7  Tuesday Bible study 7:30 PM"
+ ],
+ "intro": 7.5,
+ "editorial": "editorial_intro.json"
+}

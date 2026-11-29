@@ -44,7 +44,11 @@ class Kinetic:
 
 class Scene2:
     def __init__(self, plan, env):
-        self.p, self.env = plan, env
+        self.p = plan
+        self.env, self.bands = (env["env"], env.get("bands")) if isinstance(env, dict) else (env, None)
+        self.rail = bool(plan.get("notes"))
+        self.cx = 470 if self.rail else W / 2          # with study notes on the right, the stage is the left two-thirds
+        self.sw = 760 if self.rail else 1000
         s = {**SEASONS[plan.get("season", "advent")], **plan.get("theme", {})}
         self.hero, self.gold, self.bgc, self.ink = rgb(s["hero"]), rgb(s["brand"]), rgb(s["bg"]), rgb(s["ink"])
         self.gc = rgb(s.get("glow", s["brand"]))
@@ -92,16 +96,23 @@ class Scene2:
         self.cards = []
         for m in plan["scriptures"]:
             if m.get("kind") == "phrase":
-                k = Kinetic(m["text"], font(B, 70, wt, 24), font(I, 70, wt, 24), ik, gi, 1000)
+                k = Kinetic(m["text"], font(B, 64 if self.rail else 70, wt, 24), font(I, 64 if self.rail else 70, wt, 24), ik, gi, self.sw)
                 self.cards.append(dict(kind="phrase", t=m["t"], hold=m["hold"], k=k, at=m.get("word_t")))
             else:
-                f = font(I, 40, 450, 24); lines = balanced(m["text"], f, 860)
-                if len(lines) > 6: f = font(I, 33, 450, 24); lines = balanced(m["text"], f, 900)
-                if len(lines) > 8: f = font(I, 28, 450, 24); lines = balanced(m["text"], f, 940)
+                vw = 640 if self.rail else 860
+                f = font(I, 38, 450, 24); lines = balanced(m["text"], f, vw)
+                if len(lines) > 6: f = font(I, 32, 450, 24); lines = balanced(m["text"], f, vw + 40)
+                if len(lines) > 8: f = font(I, 27, 450, 24); lines = balanced(m["text"], f, vw + 80)
                 cite = text_sprite(f"{m['ref']}  ·  {plan.get('translation', 'KJV')}".upper(), font(S, 17, 650), gi, track=5, pad=8)
                 q = text_sprite("“", font(B, 220, 400, 96), gi, pad=0)
                 self.cards.append(dict(kind="verse", t=m["t"], hold=m["hold"], lines=[text_sprite(l, f, ik, pad=16) for l in lines],
-                                       words=[len(l.split()) for l in lines], lh=int(f.size * 1.42), cite=cite, q=q, wps=m.get("wps", 2.6)))
+                                       words=[len(l.split()) for l in lines], lh=int(f.size * 1.42), cite=cite, q=q, wps=m.get("wps", 2.6), spoken=m.get("words")))
+        nf, hf = font(S, 22, 450), font(B, 26, 500, 24)
+        self.notes_head = text_sprite("STUDY NOTES", font(S, 13, 650), gi, track=5, pad=6)
+        self.notes = []
+        for i, n in enumerate(plan.get("notes", [])):
+            ls = [text_sprite(l, nf, ik, pad=4) for l in balanced(n["text"], nf, 270)]
+            self.notes.append(dict(t=n["t"], num=text_sprite(str(i + 1), hf, gi, pad=4), lines=ls, h=len(ls) * 30 + 26))
         cf = font(S, 27, 450)
         self.caps = [(c["t"], c["end"], text_sprite(c["text"], cf, ik, pad=0)) for c in plan.get("captions", [])]
         # quiet stretches get the emblem instead of an empty screen
@@ -166,8 +177,8 @@ class Scene2:
             ky = 300; self.title.blit(f, (W - self.title.width) / 2, ky, t - 1.0, o, step=0.16, dur=0.9)
             self._rule(f, W / 2 - 60 * ease((t - 2.2) / 1.2), ky + self.title.h + 26, 120 * ease((t - 2.2) / 1.2), 2, self.gold, 0.9 * o)
         # ---- lower third: who is speaking, once, after the opening
-        if self.lt and ti + 0.8 <= t <= ti + 8.5:
-            lt = t - ti - 0.8; o = 1 - smooth((lt - 6.8) / 0.9); n1, n2, wd = self.lt
+        if self.lt and ti + 0.8 <= t <= ti + 7.4:
+            lt = t - ti - 0.8; o = 1 - smooth((lt - 5.6) / 0.9); n1, n2, wd = self.lt
             pw = int(wd * ease(lt / 0.8)); y = H - M - 160
             if pw > 2:
                 f[y:y + 100, M + 40:M + 40 + pw] = f[y:y + 100, M + 40:M + 40 + pw] * (1 - 0.62 * o) + self.bgc * 0.62 * o
@@ -186,17 +197,19 @@ class Scene2:
             lt = t - card["t"]; out = 1 - smooth((lt - card["hold"]) / 0.9)
             if card["kind"] == "phrase":
                 kk = card["k"]; y0 = (H - kk.h) / 2 - 20
-                kk.blit(f, (W - kk.width) / 2, y0, lt, out, at=card["at"] if card["at"] and len(card["at"]) == kk.n else None)
+                kk.blit(f, self.cx - kk.width / 2, y0, lt, out, at=card["at"] if card["at"] and len(card["at"]) == kk.n else None)
                 wv = 140 * ease((lt - 0.2 - ((card["at"] or [0])[-1] if card["at"] else kk.n * 0.11)) / 0.9)
-                self._rule(f, W / 2 - wv / 2, y0 + kk.h + 30, wv, 2, self.gold, 0.9 * out)
+                self._rule(f, self.cx - wv / 2, y0 + kk.h + 30, wv, 2, self.gold, 0.9 * out)
             else:
-                n = len(card["lines"]); bh = n * card["lh"]; x0 = int((W - max(l.w - 32 for l in card["lines"])) / 2) + 24; y0 = (H - bh) / 2 - 14
+                n = len(card["lines"]); bh = n * card["lh"]; x0 = int(self.cx - max(l.w - 32 for l in card["lines"]) / 2) + 24; y0 = (H - bh) / 2 - 14
                 o_all = ease(lt / 0.9) * out
                 card["q"].blit(f, x0 - 112, y0 - 64, 0.5 * o_all)
                 self._rule(f, x0 - 34, y0 + 6, 3, (bh + 30) * ease(lt / 1.1), self.gold, o_all)
-                tw = sum(card["words"]); span = min(tw / card["wps"] * 0.9, 0.7 * card["hold"] - 0.9); seen = 0
+                tw = sum(card["words"]); seen = 0
+                # quoted aloud: the lines fill in across the time the speaker is saying it; otherwise at a reading pace
+                span = max(1.0, card["spoken"][1] - card["spoken"][0] - 0.8) if card.get("spoken") else min(tw / card["wps"] * 0.9, 0.7 * card["hold"] - 0.9)
                 for i, (ln, nw) in enumerate(zip(card["lines"], card["words"])):
-                    at = 0.6 + seen / tw * span; e = ease((lt - at) / 0.8)
+                    at = (0.1 if card.get("spoken") else 0.6) + seen / tw * span; e = ease((lt - at) / 0.8)
                     ln.blit(f, x0 - 16 + (1 - e) * 14, y0 + i * card["lh"] - 16, e * out); seen += nw
                 card["cite"].blit(f, x0 - 8, y0 + bh + 26, ease((lt - 0.8) / 0.9) * out)
         # ---- captions: a quiet lower-third band
@@ -212,9 +225,31 @@ class Scene2:
         for a, b in self.idle:
             if a <= t <= b:
                 o = ease((t - a) / 1.5) * (1 - smooth((t - b + 1.2) / 1.2)) * (0.55 + 0.15 * math.sin(t * 0.9))
-                ex = (W - self.emblem.w) / 2; ey = H / 2 - self.emblem.h / 2
+                ex = self.cx - self.emblem.w / 2; ey = H / 2 - self.emblem.h / 2
                 self.emblem.blit(f, ex, ey, o)
                 self._rule(f, ex - 70, H / 2, 70 * ease((t - a) / 2), 1, self.gold, o); self._rule(f, ex + self.emblem.w, H / 2, 70 * ease((t - a) / 2), 1, self.gold, o)
+        # ---- study notes: they build up on the right as they are taught
+        if self.notes and t >= self.notes[0]["t"] - 0.5:
+            ro = ease((t - self.notes[0]["t"] + 0.5) / 1.0) * (1 - smooth((t - self.out_t + 1.0) / 0.9))
+            self._rule(f, 872, 150, 1, 420 * ease((t - self.notes[0]["t"] + 0.5) / 1.2), self.gold, 0.45 * ro)
+            self.notes_head.blit(f, 900, 140, ro)
+            shown = [n for n in self.notes if n["t"] <= t][-4:]
+            y = 180
+            for j, n in enumerate(shown):
+                e = ease((t - n["t"]) / 0.8); newest = j == len(shown) - 1
+                o = ro * e * (1.0 if newest else 0.62)
+                n["num"].blit(f, 896, y - 2 + (1 - e) * 10, o)
+                for k2, l in enumerate(n["lines"]): l.blit(f, 930 + (1 - e) * 14, y + 2 + k2 * 30 + (1 - e) * 10, o)
+                y += n["h"]
+        # ---- the voice line: thin mirrored bars that move with the speaker, quiet and low
+        if self.bands is not None:
+            vo = 0.55 * ease((t - ti) / 1.2) * (1 - smooth((t - self.out_t) / 0.8)) * (1 - 0.4 * calm)
+            if vo > 0.01:
+                bv = self.bands[min(len(self.bands) - 1, int(t * FPS))]; n = len(bv); vals = np.concatenate([bv[::-1], bv])
+                bx = self.cx - (2 * n) * 7 / 2; base = H - M - 30
+                for i, v in enumerate(vals):
+                    hgt = 1 + v * 13
+                    self._rule(f, bx + i * 7, base - hgt, 3, 2 * hgt, self.gold, vo * (0.5 + 0.5 * v))
         # ---- outro: the church, the website, service times
         if t >= self.out_t:
             lt = t - self.out_t; o = ease(lt / 0.8)

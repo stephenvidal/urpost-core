@@ -38,7 +38,7 @@ def sync_check(plan, tol=0.35):
     """Every caption and card that shows spoken words must appear no earlier than `tol` s before the first word and stay
     until the last word has been said. Items without word timings can't be checked and are listed as such."""
     bad, unchecked = [], 0
-    for kind, items in (("caption", plan.get("captions", [])), ("card", plan.get("scriptures", []))):
+    for kind, items in (("caption", plan.get("captions", [])), ("card", plan.get("scriptures", [])), ("note", [dict(n, end=1e9) for n in plan.get("notes", [])])):
         for it in items:
             w = it.get("words")
             if not w:
@@ -67,7 +67,7 @@ def run(recording: Path, work: Path, meta: dict, transcript: Path | None = None,
     if transcript: tr.write_bytes(Path(transcript).read_bytes())
     else: transcribe(audio, tr)
     plan = build_plan.build(tr, bible, meta)
-    plan["topics"] = meta.get("topics") or auto_topics(plan["scriptures"])
+    plan["topics"] = plan.get("topics") or meta.get("topics") or auto_topics(plan["scriptures"])
     if theme: plan["theme"] = json.loads(Path(theme).read_text())
     plan["version"] = VERSION
     plan["sync"] = sync_check(plan)

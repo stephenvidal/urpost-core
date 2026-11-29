@@ -41,6 +41,8 @@ def phrases(doc, taken):
 
 
 def build(transcript, bible_path, meta):
+    if meta.get("editorial"):
+        return build_editorial(transcript, bible_path, meta)
     doc = clean(json.loads(Path(transcript).read_text()), meta.get("misheard")); b = Bible(bible_path)
     ms = scripture.find(doc, b)
     scs = [dict(ref=m.ref, t=round(m.t, 2), hold=round(m.hold, 2),
@@ -90,3 +92,14 @@ def build(transcript, bible_path, meta):
 
 if __name__ == "__main__":
     meta = json.loads(sys.argv[3]); print(json.dumps(build(sys.argv[1], sys.argv[2], meta), indent=1))
+
+
+def build_editorial(transcript, bible_path, meta):
+    """The AI editor chose what to show; code timed and placed it (editorial.py). No verbatim captions unless asked."""
+    import editorial
+    doc = json.loads(Path(transcript).read_text()); b = Bible(bible_path)
+    ed = meta["editorial"] if isinstance(meta["editorial"], dict) else json.loads(Path(meta["editorial"]).read_text())
+    centre, notes, parts, dropped = editorial.apply(doc, ed, b, misheard=meta.get("misheard"))
+    rest = {k: v for k, v in meta.items() if k not in ("misheard", "duration", "editorial")}
+    return dict(rest, captions=[], scriptures=centre, notes=notes, topics=parts, editorial={"model": ed.get("model", ""), "picks": ed, "dropped": dropped},
+                duration=meta.get("duration") or doc["segments"][-1]["end"] + 2.0)

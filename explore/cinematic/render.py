@@ -230,6 +230,25 @@ def envelope(audio: Path) -> np.ndarray:
 
 
 _scene = None
+def bands(audio: Path, n=20) -> np.ndarray:
+    """Per-frame loudness in n log-spaced bands (80 Hz to 5 kHz), 0..1, with a soft attack and slow release, for the voice line."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", "22050", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, np.float32); hop = 22050 // FPS; win = 2048; m = max(1, (len(x) - win) // hop)
+    edges = np.geomspace(80, 5000, n + 1); fr = np.fft.rfftfreq(win, 1 / 22050); idx = [np.where((fr >= a) & (fr < b))[0] for a, b in zip(edges, edges[1:])]
+    w = np.hanning(win).astype(np.float32); out = np.zeros((m + 1, n), np.float32)
+    for i in range(m):
+        sp = np.abs(np.fft.rfft(x[i * hop:i * hop + win] * w)); out[i] = [sp[j].mean() if len(j) else 0 for j in idx]
+    db = 20 * np.log10(out + 1e-6); lo, hi = np.percentile(db, 20), np.percentile(db, 99)
+    v = np.clip((db - lo) / (hi - lo + 1e-6), 0, 1); s = np.zeros_like(v)
+    for i in range(1, len(v)): s[i] = np.where(v[i] > s[i - 1], s[i - 1] + (v[i] - s[i - 1]) * 0.55, s[i - 1] * 0.86)
+    return s
+
+
+def analyse(audio: Path, plan: dict):
+    env = envelope(audio)
+    return {"env": env, "bands": bands(audio)} if plan.get("style") == "v2" else env
+
+
 def make_scene(plan, env):
     if plan.get("style") == "v2":
         from render2 import Scene2
@@ -248,7 +267,7 @@ def _piece(args):
 
 
 def render(plan: dict, audio: Path, out: Path, workers: int = 4, limit: float | None = None):
-    env = envelope(audio); dur = plan["duration"] = min(plan["duration"], limit) if limit else plan["duration"]
+    env = analyse(audio, plan); dur = plan["duration"] = min(plan["duration"], limit) if limit else plan["duration"]
     total = int(dur * FPS); step = FPS * 10; tmp = Path(tempfile.mkdtemp(prefix="cine_"))
     jobs = [(plan, env, a, min(total, a + step), str(tmp / f"p{a:07d}.mp4")) for a in range(0, total, step)]
     t0 = time.time()
@@ -265,6 +284,6 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int, default=4); ap.add_argument("--limit", type=float); ap.add_argument("--still", type=float, nargs="*")
     a = ap.parse_args(); plan = json.loads(Path(a.plan).read_text())
     if a.still is not None:
-        sc = make_scene(plan, envelope(Path(a.audio)))
+        sc = make_scene(plan, analyse(Path(a.audio), plan))
         for t in a.still: Image.fromarray(sc.frame(t)).save(f"{a.out}_{t:05.1f}.png")
     else: print(json.dumps(render(plan, Path(a.audio), Path(a.out), a.workers, a.limit)))
