@@ -37,9 +37,9 @@ class Kinetic:
                 self.items.append([text_sprite(w, fnt, c, pad=20), x - 20, li * self.lh - 20]); x += wl + sp
         self.h = len(lines) * self.lh; self.width = width; self.n = len(self.items)
 
-    def blit(self, f, x0, y0, t, op=1.0, step=0.11, dur=0.7):
+    def blit(self, f, x0, y0, t, op=1.0, step=0.11, dur=0.7, at=None):
         for i, (s, x, y) in enumerate(self.items):
-            e = ease((t - i * step) / dur); s.blit(f, x0 + x, y0 + y + (1 - e) * 14, e * op)
+            e = ease((t - (at[i] if at else i * step)) / (0.35 if at else dur)); s.blit(f, x0 + x, y0 + y + (1 - e) * 14, e * op)
 
 
 class Scene2:
@@ -93,7 +93,7 @@ class Scene2:
         for m in plan["scriptures"]:
             if m.get("kind") == "phrase":
                 k = Kinetic(m["text"], font(B, 70, wt, 24), font(I, 70, wt, 24), ik, gi, 1000)
-                self.cards.append(dict(kind="phrase", t=m["t"], hold=m["hold"], k=k))
+                self.cards.append(dict(kind="phrase", t=m["t"], hold=m["hold"], k=k, at=m.get("word_t")))
             else:
                 f = font(I, 40, 450, 24); lines = balanced(m["text"], f, 860)
                 if len(lines) > 6: f = font(I, 33, 450, 24); lines = balanced(m["text"], f, 900)
@@ -186,8 +186,8 @@ class Scene2:
             lt = t - card["t"]; out = 1 - smooth((lt - card["hold"]) / 0.9)
             if card["kind"] == "phrase":
                 kk = card["k"]; y0 = (H - kk.h) / 2 - 20
-                kk.blit(f, (W - kk.width) / 2, y0, lt, out)
-                wv = 140 * ease((lt - 0.2 - kk.n * 0.11) / 0.9)
+                kk.blit(f, (W - kk.width) / 2, y0, lt, out, at=card["at"] if card["at"] and len(card["at"]) == kk.n else None)
+                wv = 140 * ease((lt - 0.2 - ((card["at"] or [0])[-1] if card["at"] else kk.n * 0.11)) / 0.9)
                 self._rule(f, W / 2 - wv / 2, y0 + kk.h + 30, wv, 2, self.gold, 0.9 * out)
             else:
                 n = len(card["lines"]); bh = n * card["lh"]; x0 = int((W - max(l.w - 32 for l in card["lines"])) / 2) + 24; y0 = (H - bh) / 2 - 14

@@ -32,7 +32,10 @@ def phrases(doc, taken):
         text = re.sub(r"\s+", " ", seg["text"]).strip(); n = len(text.split())
         if PHRASE_MIN <= n <= PHRASE_MAX and text[-1] in ".!?" and not any(abs(seg["start"] - t) < 1.0 for t in taken):
             w = wt(seg)
-            if w: out.append(dict(ref="", kind="phrase", t=round(w[0] - LEAD, 2), hold=round(w[1] - w[0] + LEAD + 1.2, 2), text=text, spoken="", words=[round(w[0], 2), round(w[1], 2)]))
+            if w:
+                t0 = w[0] - LEAD; per = [round(x["start"] - t0, 2) for x in seg["words"]]   # each word lands when it is said
+                out.append(dict(ref="", kind="phrase", t=round(t0, 2), hold=round(w[1] - w[0] + LEAD + 1.2, 2), text=text, spoken="",
+                                words=[round(w[0], 2), round(w[1], 2)], **({"word_t": per} if len(per) == len(text.split()) else {})))
             else: out.append(dict(ref="", kind="phrase", t=round(seg["start"], 2), hold=round(max(2.6, seg["end"] - seg["start"] + 1.4), 2), text=text, spoken=""))
     return out
 

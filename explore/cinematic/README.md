@@ -74,3 +74,7 @@ The two real-audio videos used Stephen's typed transcript: whole-second segment 
 - `build_plan.py` uses them when present: a caption, key line or quoted verse appears 0.12 s before its first word and stays until 0.35 s after its last; captions hand over one at a time and a line never leaves before its last word.
 - `pipeline.sync_check` checks every on-screen item against its words; `--require-words` refuses to render when anything would show early (more than 0.35 s), leave early, or has no word times. The typed transcript fails it (13 items unchecked), as it should.
 Not yet done: running Whisper on the real audio (model downloads are blocked from this environment), so the fix is tested only with a fabricated word-timed transcript.
+
+## Real word timing (Nov 28, Hugging Face allowed)
+`whisper_words.py` (faster-whisper small, CPU int8: 12 s for the 87 s clip, including load) gives word times; `align.py` keeps Stephen's corrected words and takes the times from the audio (difflib; misheard "Same" takes the time of "Satan"); 107 of 107 words placed. The typed stamps were up to 13.7 s off (2 Timothy 1:7: typed 0:54, spoken 67.8 s). With `--require-words` the sync check passes with 0 problems and 0 unchecked, and key-line words now appear on the exact word that is spoken (`word_t`).
+Lesson for the add-on: decode with ffmpeg and pass samples to faster-whisper; PyAV's `metadata_errors` mismatch broke it here too.
