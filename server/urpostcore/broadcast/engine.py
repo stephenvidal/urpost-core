@@ -173,6 +173,9 @@ def overlap_s(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> flo
     """Seconds when both feeds were off air at once: what viewers lost with a backup feed running."""
     return sum(max(0.0, min(e1, e2) - max(s1, s2)) for s1, e1 in a for s2, e2 in b)
 
+SOUND_EXT = ("mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "wma")
+
+
 class Broadcaster:
     def __init__(self, settings: Settings, session_factory: sessionmaker[Session], box: SecretBox,
                  providers: dict[str, Provider] | None = None, clock: Callable[[], datetime] = utcnow) -> None:
@@ -188,10 +191,21 @@ class Broadcaster:
         self._stop = threading.Event()
 
     # ---- Which entries are live broadcasts ------------------------------------------------------
-    def live_media(self, db: Session, content: ContentItem | None) -> MediaItem | None:
-        """A broadcast item with a recording in the library goes out live; without one it is only a post."""
+    @staticmethod
+    def sound_only(m: MediaItem | None) -> bool:
+        """A recording with no picture (a study recorded as audio). It can't be pushed live as it is; it airs as its
+        cinematic version once that revision is approved."""
+        return m is not None and ((m.content_type or "").startswith("audio/") or m.filename.lower().rsplit(".", 1)[-1] in SOUND_EXT)
+
+    def live_media(self, db: Session, content: ContentItem | None, rev: Revision | None = None) -> MediaItem | None:
+        """A broadcast item with a recording in the library goes out live; without one it is only a post. A revision
+        with its own recording (a cinematic version of the service) airs that exact file once it is the approved one."""
         if content is None or content.kind != "broadcast" or not content.media_id:
             return None
+        if rev is not None and rev.media_id and rev.media_id != content.media_id:
+            own = db.get(MediaItem, rev.media_id)
+            if own is not None and own.kind == "recording":
+                return own
         m = db.get(MediaItem, content.media_id)
         return m if m is not None and m.kind == "recording" else None
 
@@ -200,7 +214,7 @@ class Broadcaster:
         broadcast is final and is never touched; its entry can't be changed anyway."""
         db = scope.db
         content = db.get(ContentItem, entry.content_id)
-        m = self.live_media(db, content)
+        m = self.live_media(db, content, db.get(Revision, entry.revision_id) if entry.revision_id else None)
         if m is None:
             return None
         bc = scope.one(Broadcast, Broadcast.entry_id == entry.id)
@@ -211,6 +225,8 @@ class Broadcaster:
             if bc.status in {"primed", "priming"} and (changed or entry.status == "cancelled"):
                 self.cancel_destinations(db, bc)  # the event was made for the old time, text or is not wanted
             self._drop_unwanted(db, bc, entry)
+            if bc.media_id != m.id:
+                bc.duration_s = None  # another file (the cinematic version, or back to the recording): measure it again
             bc.revision_id, bc.media_id, bc.publish_at = entry.revision_id, m.id, entry.scheduled_at
             if entry.status == "cancelled":
                 bc.status = "canceled"

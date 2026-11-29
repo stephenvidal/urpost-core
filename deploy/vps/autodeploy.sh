@@ -23,7 +23,7 @@ HUB_VIEWER=${AUTODEPLOY_HUB_VIEWER:-/opt/urpost-hub/bin/viewer-api}   # read-onl
 QUIET_MIN=${AUTODEPLOY_QUIET_MIN:-120}
 IMAGE_REPO=${URPOST_CORE_IMAGE_REPO:-ghcr.io/stephenvidal/urpost-core}
 KEEP_IMAGES=${AUTODEPLOY_KEEP_IMAGES:-3}   # each commit is ~1 GB of images
-ADDONS=(transcripts drafts clips)   # included add-ons; CI pushes each as <commit>-<name>
+ADDONS=(transcripts drafts clips cinematic)   # included add-ons; CI pushes each as <commit>-<name>
 PORT=${URPOST_CORE_PORT:-8291}
 
 mkdir -p "$STATE"

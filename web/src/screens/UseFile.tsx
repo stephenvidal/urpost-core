@@ -25,14 +25,15 @@ export function UsePanel({ m, onOpen }: { m: Media; onOpen: () => void }) {
     <Section title="Use this for…">
       {type === 'video' && <ServiceUse m={m} existing={content.find((c) => c.media_id === m.id && c.kind === 'broadcast' && !c.archived_at)} onOpen={onOpen} />}
       {type === 'image' && <PictureUse m={m} onOpen={onOpen} />}
-      {type === 'audio' && <p className="muted">Transcribe it below. The words can then write posts and captions, and describe a picture to make.</p>}
+      {type === 'audio' && <ServiceUse m={m} sound existing={content.find((c) => c.media_id === m.id && c.kind === 'broadcast' && !c.archived_at)} onOpen={onOpen} />}
+      {type === 'audio' && <p className="faint" style={{ marginTop: '.6rem' }}>Or transcribe it below. The words can then write posts and captions, and describe a picture to make.</p>}
       {type === 'video' && <p className="faint" style={{ marginTop: '.6rem' }}>Short clips, a transcript and post drafts come from the sections below.</p>}
       {(type === 'image' || type === 'video') && !can(me, 'content.write') && <p className="faint">Your role can look but not change these.</p>}
     </Section>
   )
 }
 
-function ServiceUse({ m, existing, onOpen }: { m: Media; existing?: Content; onOpen: () => void }) {
+function ServiceUse({ m, existing, onOpen, sound = false }: { m: Media; existing?: Content; onOpen: () => void; sound?: boolean }) {
   const { me, go, refresh } = useStore()
   const { busy, run } = useDo()
   const tz = me.org.timezone
@@ -46,8 +47,10 @@ function ServiceUse({ m, existing, onOpen }: { m: Media; existing?: Content; onO
   if (!can(me, 'content.write')) return null
   return (
     <div className="stack-s">
-      <span className="row-title">A live service</span>
-      <p className="muted">It plays at the time you choose as a live broadcast, exactly like a recording from the streambox. It starts as a draft: an Admin approves it first.</p>
+      <span className="row-title">{sound ? 'A service, as a cinematic video' : 'A live service'}</span>
+      <p className="muted">{sound
+        ? 'A sound recording (a Bible study, say) becomes a service draft. Its cinematic version (scripture on screen as it is read, in your colours) is what airs, once an Admin approves it.'
+        : 'It plays at the time you choose as a live broadcast, exactly like a recording from the streambox. It starts as a draft: an Admin approves it first.'}</p>
       {item ? (
         <div className="stack-s">
           <div className="cluster"><Pill tone={approved ? 'ok' : 'gold'}>{approved ? 'Approved' : 'Waiting for approval'}</Pill><span className="muted">{item.title}</span></div>

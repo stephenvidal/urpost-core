@@ -45,6 +45,7 @@ class Bundled:
     kinds: tuple[str, ...]
     scopes: tuple[str, ...]
     settings: tuple[str, ...] = field(default=())
+    settings_from: str | None = None  # reads another included add-on's settings (the same AI key, entered once)
 
 
 BUNDLED = {
@@ -55,6 +56,10 @@ BUNDLED = {
                 ("draft",), ("jobs.work", "media.read", "drafts.create"), settings=("provider", "model", "base_url", "api_key")),
         Bundled("clips", "Clips", "Cuts a clip draft's moment from the recording as a vertical or square video, with captions.",
                 ("clip",), ("jobs.work", "media.read", "media.attach", "drafts.create")),
+        Bundled("cinematic", "Cinematic Bible study",
+                "Re-makes a recorded study as a calm motion-graphics video: scripture on screen as it is read, key lines and "
+                "study notes picked by your AI (the AI drafts key), your colours. Comes back as a draft for you to approve.",
+                ("cinematic",), ("jobs.work", "media.read", "media.attach", "drafts.create"), settings_from="ai-drafts"),
     )
 }
 
@@ -63,9 +68,10 @@ def settings_slug(token: AddonToken) -> str | None:
     """Whose saved settings (its AI key, say) this key may read: the included add-on it belongs to, or, for a key made
     by hand for the same job (AI drafts running on another computer), the included add-on that takes those kinds."""
     if token.bundle:
-        return token.bundle
+        b = BUNDLED.get(token.bundle)
+        return (b.settings_from or b.slug) if b else token.bundle
     kinds = set(token.kinds or [])
-    return next((b.slug for b in BUNDLED.values() if b.settings and kinds & set(b.kinds)), None)
+    return next(((b.settings_from or b.slug) for b in BUNDLED.values() if (b.settings or b.settings_from) and kinds & set(b.kinds)), None)
 
 
 def token_hash(token: str) -> str:
@@ -209,6 +215,10 @@ def complete(scope: Scope, job: Job, result: dict) -> None:
         from . import postplan
 
         postplan.after_job(scope, job, result or {})
+    if job.kind == "transcribe" and (job.payload or {}).get("cinematic_content_id"):  # on the way to a cinematic version
+        from . import cinematic
+
+        cinematic.after_transcript(scope, job, result or {})
 
 
 def fail(scope: Scope, job: Job, error: str, retry: bool = True) -> None:

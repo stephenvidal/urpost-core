@@ -9,13 +9,14 @@ from sqlalchemy import Engine
 
 from .alerts import Alerter
 from .backup import Backups
-from .api import appearance as appearance_api, church as church_api, activity, addons, getstarted, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, public, series, streambox as streambox_api, thumbnail_settings
+from .api import cinematic as cinematic_api, appearance as appearance_api, church as church_api, activity, addons, getstarted, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, public, series, streambox as streambox_api, thumbnail_settings
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
 from .broadcast.engine import Broadcaster
 from .publisher import Publisher
 from .offload import OffloadRunner
+from .cinematic import CinematicRunner
 from . import offsite, r2
 from .comments import CommentReader
 from .series import SeriesRunner
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     backups = Backups(settings, after=lambda zp: offsite.run_all(settings, factory, box, zp, transport=getattr(app.state, "r2_transport", None)))
     series_runner = SeriesRunner(factory, broadcaster)
     offloader = OffloadRunner(settings, factory)
+    cinematic_runner = CinematicRunner(settings, factory)
     video_linker = VideoLinker(factory)
     comment_reader = CommentReader(settings, factory, box)
     streambox_watcher = StreamboxWatcher(settings, factory, r2_for=lambda db, org_id: r2.client(settings, db, box, org_id))
@@ -48,6 +50,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             threading.Thread(target=backups.run_forever, name="urpost-backups", daemon=True).start()
             threading.Thread(target=series_runner.run_forever, name="urpost-series", daemon=True).start()
             threading.Thread(target=offloader.run_forever, name="urpost-offload", daemon=True).start()
+            threading.Thread(target=cinematic_runner.run_forever, name="urpost-cinematic", daemon=True).start()
             threading.Thread(target=video_linker.run_forever, name="urpost-videolink", daemon=True).start()
             threading.Thread(target=streambox_watcher.run_forever, name="urpost-streambox", daemon=True).start()
             threading.Thread(target=comment_reader.run_forever, name="urpost-comments", daemon=True).start()
@@ -58,6 +61,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         backups.stop()
         series_runner.stop()
         offloader.stop()
+        cinematic_runner.stop()
         video_linker.stop()
         streambox_watcher.stop()
         comment_reader.stop()
@@ -67,7 +71,8 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
     app.state.alerter, app.state.streambox = alerter, streambox_watcher
     app.state.comments = comment_reader
-    for module in (appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, series, streambox_api, thumbnail_settings):
+    app.state.cinematic = cinematic_runner
+    for module in (cinematic_api, appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, series, streambox_api, thumbnail_settings):
         app.include_router(module.router)
 
     @app.get("/api/health")

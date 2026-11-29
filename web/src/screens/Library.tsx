@@ -329,7 +329,7 @@ function LimitSheet({ limits, onClose, onSaved }: { limits: UploadLimits; onClos
 }
 
 /** One plain-words status for a queued or running job: the stage, who has it, and why an earlier try stopped. */
-function JobStatus({ job, what, verb }: { job: Job; what: string; verb: string }) {
+export function JobStatus({ job, what, verb }: { job: Job; what: string; verb: string }) {
   const running = job.status === 'leased'
   const pct = Math.round(job.progress * 100)
   const tries = job.max_attempts ? ` of ${job.max_attempts}` : ''

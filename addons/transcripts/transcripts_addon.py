@@ -67,10 +67,16 @@ class WhisperTranscriber:
                 raise RuntimeError("faster-whisper isn't installed on this add-on") from e
             threads = int(os.environ.get("URPOST_WHISPER_THREADS", "0"))  # 0 = all; on a shared CPU, 1 leaves room
             self._model = WhisperModel(self.model_name, device="auto", compute_type="auto", cpu_threads=threads)
-        parts, info = self._model.transcribe(str(path), vad_filter=True)
+        # Word times let the cinematic add-on show a verse the moment it is said, not when its sentence began.
+        parts, info = self._model.transcribe(str(path), vad_filter=True, word_timestamps=True)
         out = []
         for seg in parts:
-            out.append({"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text.strip()})
+            row = {"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text.strip()}
+            words = [{"start": round(w.start, 2), "end": round(w.end, 2), "word": w.word.strip()}
+                     for w in (getattr(seg, "words", None) or []) if (w.word or "").strip()]
+            if words:
+                row["words"] = words
+            out.append(row)
             on_segment(seg.end, getattr(info, 'duration', None))
         return info.language, out
 
@@ -218,7 +224,10 @@ def merge_piece(kept: list[dict], piece: list[dict], offset: float, keep_before:
             continue
         if keep_before is not None and start >= keep_before:
             continue
-        kept.append({"start": start, "end": end, "text": s["text"]})
+        row = {"start": start, "end": end, "text": s["text"]}
+        if s.get("words"):  # word times move with their segment into recording time
+            row["words"] = [{**w, "start": round(w["start"] + offset, 2), "end": round(w["end"] + offset, 2)} for w in s["words"]]
+        kept.append(row)
         last_end = end
     return kept
 
