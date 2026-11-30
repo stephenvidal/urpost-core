@@ -8,6 +8,9 @@ import { Board, MakePostsSheet } from './Board'
 import { SeriesTag } from './Services'
 import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
 
+/** 87.2 -> "1:27" (minutes:seconds into the recording). */
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
 type Filter = 'all' | 'needs' | 'approved' | 'archived'
 type View = 'board' | 'list'
 
@@ -398,6 +401,8 @@ function CinematicPanel({ c }: { c: Content }) {
             {info?.shown && ` On screen: ${info.shown.centre} scripture and key lines, ${info.shown.notes} study notes, ${info.shown.parts} parts.`}
             {info?.sync && (info.sync.ok ? ' Timing check passed.' : ' Timing check found problems.')}
             {info && !info.model && ' No AI key was set, so only the scripture it heard is shown.'}
+            {info?.intro && (info.intro.end > 0 ? ` The recording's own intro plays for the first ${clock(info.intro.end)}.` : '')}
+            {info?.title && (info.title.said_at != null ? ` The title “${info.title.text}” comes up at ${clock(info.title.said_at)}, when it is said.` : ` The title “${info.title.text}” wasn't found in the transcript, so it is shown after the intro.`)}
           </span>
           {!!info?.dropped?.length && (
             <details><summary className="faint">Left out ({info.dropped.length})</summary>

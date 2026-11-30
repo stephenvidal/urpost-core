@@ -269,7 +269,6 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           {active === 'askai' && <AskAiScreen />}
           {active === 'church' && <ChurchScreen />}
           {active === 'cinematic' && <CinematicScreen />}
-          {active === 'cinematic' && <CinematicScreen />}
         </div></main>
         {prompt && <LeaveDialog kind={prompt} onStay={() => setPrompt(null)} onLeave={() => {
           const k = prompt

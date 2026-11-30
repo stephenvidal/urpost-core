@@ -283,25 +283,40 @@ def _piece(args):
     a, b, out = args
     fmt = getattr(_scene, "pix_fmt", "rgb24"); raw = _scene.raw if hasattr(_scene, "raw") else (lambda t: _scene.frame(t).tobytes())
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", fmt, "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-x264-params", "scenecut=0:threads=1", out], stdin=subprocess.PIPE)
+                            *ENC, "-x264-params", "scenecut=0:threads=1", out], stdin=subprocess.PIPE)
     for i in range(a, b): enc.stdin.write(raw(i / FPS))
     enc.stdin.close()
     if enc.wait() != 0: raise RuntimeError(f"ffmpeg could not encode frames {a} to {b}")
     return out
 
 
-def render(plan: dict, audio: Path, out: Path, workers: int = 4, limit: float | None = None, on_progress=None):
+ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-video_track_timescale", "15360"]
+
+
+def intro_piece(source: Path, frames: int, out: str) -> str:
+    """The recording's own first `frames` frames (its stream intro), fitted to 1280x720 at 30 fps and encoded with the
+    same settings as the drawn pieces, so the pieces join without re-encoding. Its sound is the recording's, laid on
+    with the rest."""
+    vf = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS}"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(source), "-map", "0:v:0", "-an", "-sn", "-vf", vf, "-frames:v", str(frames),
+                    *ENC, "-x264-params", "scenecut=0:threads=1", out], check=True)
+    return out
+
+
+def render(plan: dict, audio: Path, out: Path, workers: int = 4, limit: float | None = None, on_progress=None, source: Path | None = None):
     """Frames in 10-second pieces across `workers` processes, joined without re-encoding, the sound laid on once.
-    `on_progress(done, total)` is called as pieces finish (in order)."""
+    With `plan["start"]` and the recording as `source`, the first seconds are the recording's own picture (its intro)
+    and drawing starts there. `on_progress(done, total)` is called as pieces finish (in order)."""
     env = analyse(audio, plan); dur = plan["duration"] = min(plan["duration"], limit) if limit else plan["duration"]
     total = int(dur * FPS); step = FPS * 10; tmp = Path(tempfile.mkdtemp(prefix="cine_"))
-    jobs = [(a, min(total, a + step), str(tmp / f"p{a:07d}.mp4")) for a in range(0, total, step)]
-    t0 = time.time(); pieces = []
+    first = min(total, int(round(float(plan.get("start") or 0) * FPS))) if source else 0
+    jobs = [(a, min(total, a + step), str(tmp / f"p{a:07d}.mp4")) for a in range(first, total, step)]
+    t0 = time.time(); pieces = [intro_piece(source, first, str(tmp / "intro.mp4"))] if first else []
     try:
         with ProcessPoolExecutor(max(1, workers), initializer=_init, initargs=(plan, env)) as ex:
             for p in ex.map(_piece, jobs):
                 pieces.append(p)
-                if on_progress: on_progress(len(pieces), len(jobs))
+                if on_progress: on_progress(len(pieces) - (1 if first else 0), len(jobs))
         (tmp / "list.txt").write_text("".join(f"file '{p}'\n" for p in pieces))
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(tmp / "list.txt"), "-i", str(audio), "-t", f"{dur:.2f}",
                         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-movflags", "+faststart", str(out)], check=True)

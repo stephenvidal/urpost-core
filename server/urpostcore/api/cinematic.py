@@ -38,15 +38,21 @@ class SettingsIn(BaseModel):
     auto_transcribe: bool | None = None
     auto_recreate: bool | None = None
     check_transcript: bool | None = None
+    intro: str | None = None            # auto | none | fixed
+    intro_s: float | None = None        # with fixed
+    title_after_intro: bool | None = None
+    centre_label: str | None = None     # title | series
 
 
 @router.put("/api/cinematic/settings")
 def save_settings(body: SettingsIn, request: Request, auth: Auth = Depends(require("library.settings"))):
     try:
-        s = cinematic.save_settings(auth.scope.db, auth.scope.org_id, body.kinds, body.auto_transcribe, body.auto_recreate, body.check_transcript)
+        screen = {k: getattr(body, k) for k in cinematic.SCREEN if k in body.model_fields_set}
+        s = cinematic.save_settings(auth.scope.db, auth.scope.org_id, body.kinds, body.auto_transcribe, body.auto_recreate, body.check_transcript, screen)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    auth.scope.audit("cinematic.settings", "", kinds=s["kinds"], auto_transcribe=s["auto_transcribe"], auto_recreate=s["auto_recreate"], check_transcript=s["check_transcript"])
+    auth.scope.audit("cinematic.settings", "", kinds=s["kinds"], auto_transcribe=s["auto_transcribe"], auto_recreate=s["auto_recreate"], check_transcript=s["check_transcript"],
+                          **{k: s[k] for k in cinematic.SCREEN})
     return _view(request, auth)
 
 
@@ -130,7 +136,7 @@ def cinematic_video(job_id: int, body: VideoIn, a: AddonAuth = Depends(addon("jo
         raise HTTPException(404, "The service is gone")
     last = max(a.scope.all(Revision, Revision.content_id == c.id), key=lambda r: r.rev)
     poster = a.scope.get(MediaItem, body.poster_id) if body.poster_id else None
-    keep = {k: body.report.get(k) for k in ("version", "shown", "dropped", "sync", "model", "plan_sha256", "seconds") if k in body.report}
+    keep = {k: body.report.get(k) for k in ("version", "shown", "dropped", "sync", "model", "plan_sha256", "seconds", "intro", "title") if k in body.report}
     info = {"job_id": j.id, "media_id": m.id, **keep}
     if poster and poster.kind == "image" and poster.parent_id == rec:
         info["poster_id"] = poster.id

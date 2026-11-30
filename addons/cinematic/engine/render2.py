@@ -15,6 +15,22 @@ M = 30            # frame inset
 ACCENT_WORDS = 2  # a key line ends in gold italic, as the website's headlines do
 
 
+def block_sprite(text, face, colour, width, size=40, smallest=26):
+    """A title set centred on up to two lines in the italic display face, shrunk until it fits `width`."""
+    for sz in range(size, smallest - 1, -2):                      # one line if it fits at a readable size
+        f = font(face, sz, 450, 24); lines = balanced(text, f, width)
+        if len(lines) == 1 and sz >= 32: size = sz; break
+    else:                                                          # else two lines, as large as fits
+        for sz in range(size, smallest - 1, -2):
+            f = font(face, sz, 450, 24); lines = balanced(text, f, width); size = sz
+            if len(lines) <= 2: break
+    lines = lines[:2]; d = ImageDraw.Draw(Image.new("L", (1, 1))); lh = int(size * 1.25); pad = 10
+    w = int(max(d.textlength(l, font=f) for l in lines)) + 2 * pad; asc, desc = f.getmetrics()
+    im = Image.new("RGBA", (w, lh * (len(lines) - 1) + asc + desc + 2 * pad), (0, 0, 0, 0)); dr = ImageDraw.Draw(im)
+    for i, l in enumerate(lines): dr.text(((w - d.textlength(l, font=f)) / 2, pad + i * lh), l, font=f, fill=colour + (255,))
+    return Sprite(im)
+
+
 def rect_sprite(w, h, fill, alpha):
     im = Image.new("RGBA", (w, h), fill + (int(alpha * 255),)); return Sprite(im)
 
@@ -86,6 +102,15 @@ class Scene2:
         self.eyebrow = text_sprite(plan["eyebrow"].upper(), font(S, 20, 650), gi, track=8)
         self.title = Kinetic(plan["title"] + " " + plan.get("title_accent", ""), font(B, 86, wt, 24), font(I, 86, wt, 24), ik, gi, 1100,
                              accent=len(plan.get("title_accent", "").split()), lh=1.12)
+        sub = (plan.get("subtitle") or "").strip()
+        self.subtitle = text_sprite(sub, font(I, 34, 450, 24), ik2, pad=10) if sub else None
+        # Nov 30, 2026: the start of the drawn part (after the recording's own intro), whether the title opens it, and the
+        # title card shown when the teacher says the title (its words land as he says them)
+        self.t0 = float(plan.get("start") or 0.0)
+        self.opening = plan.get("opening_title", True) is not False
+        self.ti = plan.get("intro", 7.5) if self.opening else 1.5
+        tc = plan.get("title_card")
+        self.tcard = dict(tc, at=tc.get("word_t") if tc.get("word_t") and len(tc["word_t"]) == self.title.n else None) if tc else None
         # lower third: who is speaking (from the schedule / church details)
         self.lt = None
         if plan.get("speaker"):
@@ -117,14 +142,18 @@ class Scene2:
         cf = font(S, 27, 450)
         self.caps = [(c["t"], c["end"], text_sprite(c["text"], cf, ik, pad=0)) for c in plan.get("captions", [])]
         # quiet stretches get the emblem instead of an empty screen
-        busy = sorted([(c["t"], c["t"] + c["hold"] + 0.8) for c in self.cards] + [(a, b + 0.6) for a, b, _ in self.caps] + [(0, plan.get("intro", 7.5) + (10 if self.lt else 1))])
-        self.idle, last = [], 0.0
+        busy = sorted([(c["t"], c["t"] + c["hold"] + 0.8) for c in self.cards] + [(a, b + 0.6) for a, b, _ in self.caps]
+                      + [(self.t0, self.t0 + self.ti + (10 if self.lt else 1))] + ([(self.tcard["t"], self.tcard["t"] + self.tcard["hold"] + 1.0)] if self.tcard else []))
+        self.idle, last = [], self.t0
         for a, b in busy:
             if a - last >= 5.0: self.idle.append((last + 0.6, a - 0.4))
             last = max(last, b)
         self.out_t = plan["duration"] - plan.get("outro", 5.0)
         if self.out_t - last >= 5.0: self.idle.append((last + 0.6, self.out_t - 0.2))
-        self.emblem = text_sprite(plan.get("emblem", plan["eyebrow"]).upper(), font(S, 18, 650), gi, track=10, pad=8)
+        if plan.get("centre_label") == "title":   # the lesson's title in quiet stretches (Nov 30, 2026); "series" is the old look
+            self.emblem = block_sprite(plan.get("emblem") or (plan["title"] + " " + plan.get("title_accent", "")).strip(), I, ik, self.sw - 200)
+        else:
+            self.emblem = text_sprite(plan.get("emblem", plan["eyebrow"]).upper(), font(S, 18, 650), gi, track=10, pad=8)
         self.outro = [text_sprite(x, font(S, 22, 450), ik2, pad=6) for x in plan.get("outro_lines", [])]
         self.outro_name = Kinetic(plan["org"], font(B, 46, wt, 24), font(I, 46, wt, 24), ik, gi, 1000, accent=0)
 
@@ -210,32 +239,47 @@ class Scene2:
             if M < x0 < W - M - 9 and M < y0 < H - M - 9:   # under the vignette and texture, like the rest of the background
                 f[:, y0:y0 + 9, x0:x0 + 9] += (self.dot * self.vt[y0:y0 + 9, x0:x0 + 9])[None] * (self.gold * (a * tw * 0.4 * (1 - 0.5 * calm)))[:, None, None]
         if card: f *= np.float32(1 - 0.18 * calm)
-        ti = p.get("intro", 7.5)
+        tcd = self.tcard
+        if tcd and tcd["t"] <= t <= tcd["t"] + tcd["hold"] + 0.9:
+            f *= np.float32(1 - 0.18 * ease((t - tcd["t"]) / 1.0) * (1 - ease((t - tcd["t"] - tcd["hold"]) / 0.9)))
+        ti, t0 = self.ti, self.t0; u = t - t0          # u: seconds since the drawn part began (after the recording's intro)
+        tc = self.tcard; tco = 0.0
+        if tc and tc["t"] - 0.2 <= t <= tc["t"] + tc["hold"] + 1.0:
+            tco = ease((t - tc["t"]) / 0.8) * (1 - smooth((t - tc["t"] - tc["hold"]) / 0.9))
         # ---- frame: draws itself in, then its bottom edge fills with gold as the study plays
-        fr = ease((t - 0.2) / 2.2); fo = 0.55
+        fr = ease((u - 0.2) / 2.2); fo = 0.55
         L = (W - 2 * M) * fr; Hh = (H - 2 * M) * fr
         self._rule(f, W / 2 - L / 2, M, L, 1, self.gold, fo)
         self._rule(f, M, H / 2 - Hh / 2, 1, Hh, self.gold, fo); self._rule(f, W - M - 1, H / 2 - Hh / 2, 1, Hh, self.gold, fo)
         self._rule(f, W / 2 - L / 2, H - M - 1, L, 1, self.gold, fo * 0.45)
-        self._rule(f, M, H - M - 2, (W - 2 * M) * min(1, t / dur), 2, self.gold, 0.9 * fr)
+        self._rule(f, M, H - M - 2, (W - 2 * M) * min(1, u / max(1.0, dur - t0)), 2, self.gold, 0.9 * fr)
         for (cx, cy, dx, dy) in [(M, M, 1, 1), (W - M, M, -1, 1), (M, H - M, 1, -1), (W - M, H - M, -1, -1)]:   # corner ticks
             tl = 22 * fr
             self._rule(f, cx if dx > 0 else cx - tl, cy - (0 if dy > 0 else 2), tl, 2, self.gold, 0.95 * fr)
             self._rule(f, cx - (0 if dx > 0 else 2), cy if dy > 0 else cy - tl, 2, tl, self.gold, 0.95 * fr)
         # bug (top left) and crest (top right), after the opening
-        bo = ease((t - ti) / 1.0) * (1 - smooth((t - self.out_t) / 0.8))
+        bo = ease((u - ti) / 1.0) * (1 - smooth((t - self.out_t) / 0.8))
         self.bug.blitp(f, M + 22, M + 18, bo * 0.9)
         if self.logo_small: self.logo_small.blitp(f, W - M - 22 - 44, M + 14, bo * 0.95)
         # ---- opening title
-        if t < ti + 1.2:
-            o = 1 - smooth((t - ti) / 1.0)
-            if self.logo_big: self.logo_big.blitp(f, (W - 76) / 2, 160 + (1 - ease((t - .3) / 1.4)) * 10, ease((t - 0.3) / 1.4) * o)
-            self.eyebrow.blitp(f, (W - self.eyebrow.w) / 2, 236, ease((t - 0.7) / 1.2) * o)
-            ky = 300; self.title.blitp(f, (W - self.title.width) / 2, ky, t - 1.0, o, step=0.16, dur=0.9)
-            self._rule(f, W / 2 - 60 * ease((t - 2.2) / 1.2), ky + self.title.h + 26, 120 * ease((t - 2.2) / 1.2), 2, self.gold, 0.9 * o)
+        if self.opening and u < ti + 1.2:
+            o = 1 - smooth((u - ti) / 1.0)
+            if self.logo_big: self.logo_big.blitp(f, (W - 76) / 2, 160 + (1 - ease((u - .3) / 1.4)) * 10, ease((u - 0.3) / 1.4) * o)
+            self.eyebrow.blitp(f, (W - self.eyebrow.w) / 2, 236, ease((u - 0.7) / 1.2) * o)
+            ky = 300; self.title.blitp(f, (W - self.title.width) / 2, ky, u - 1.0, o, step=0.16, dur=0.9)
+            self._rule(f, W / 2 - 60 * ease((u - 2.2) / 1.2), ky + self.title.h + 26, 120 * ease((u - 2.2) / 1.2), 2, self.gold, 0.9 * o)
+            if self.subtitle: self.subtitle.blitp(f, (W - self.subtitle.w) / 2, ky + self.title.h + 44, ease((u - 2.6) / 1.2) * o)
+        # ---- the title card, the moment the teacher says the title: the same screen as the opening
+        if tco > 0:
+            lt = t - tc["t"]; out = 1 - smooth((lt - tc["hold"]) / 0.9)
+            self.eyebrow.blitp(f, (W - self.eyebrow.w) / 2, 236, ease((lt + 0.2) / 1.0) * out)
+            ky = 300; self.title.blitp(f, (W - self.title.width) / 2, ky, lt, out, step=0.16, dur=0.9, at=tc["at"])
+            land = (tc["at"][-1] if tc["at"] else self.title.n * 0.16) + 0.3
+            self._rule(f, W / 2 - 60 * ease((lt - land) / 1.0), ky + self.title.h + 26, 120 * ease((lt - land) / 1.0), 2, self.gold, 0.9 * out)
+            if self.subtitle: self.subtitle.blitp(f, (W - self.subtitle.w) / 2, ky + self.title.h + 44, ease((lt - land - 0.3) / 1.0) * out)
         # ---- lower third: who is speaking, once, after the opening
-        if self.lt and ti + 0.8 <= t <= ti + 7.4:
-            lt = t - ti - 0.8; o = 1 - smooth((lt - 5.6) / 0.9); n1, n2, wd = self.lt
+        if self.lt and ti + 0.8 <= u <= ti + 7.4:
+            lt = u - ti - 0.8; o = 1 - smooth((lt - 5.6) / 0.9); n1, n2, wd = self.lt
             pw = int(wd * ease(lt / 0.8)); y = H - M - 160
             if pw > 2:
                 self._rule(f, M + 40, y, pw, 100, self.bgc, 0.62 * o)
@@ -270,7 +314,7 @@ class Scene2:
                     ln.blitp(f, x0 - 16 + (1 - e) * 14, y0 + i * card["lh"] - 16, e * out); seen += nw
                 card["cite"].blitp(f, x0 - 8, y0 + bh + 26, ease((lt - 0.8) / 0.9) * out)
         # ---- captions: a quiet lower-third band
-        if not card or t < card["t"] - 0.2:
+        if (not card or t < card["t"] - 0.2) and tco <= 0:
             for a, b, sp in self.caps:
                 if a <= t <= b + 0.5:
                     o = ease((t - a) / 0.4) * (1 - smooth((t - b) / 0.5))
@@ -287,7 +331,7 @@ class Scene2:
                 self._rule(f, ex - 70, H / 2, 70 * ease((t - a) / 2), 1, self.gold, o); self._rule(f, ex + self.emblem.w, H / 2, 70 * ease((t - a) / 2), 1, self.gold, o)
         # ---- study notes: they build up on the right as they are taught
         if self.notes and t >= self.notes[0]["t"] - 0.5:
-            ro = ease((t - self.notes[0]["t"] + 0.5) / 1.0) * (1 - smooth((t - self.out_t + 1.0) / 0.9))
+            ro = ease((t - self.notes[0]["t"] + 0.5) / 1.0) * (1 - smooth((t - self.out_t + 1.0) / 0.9)) * (1 - tco)   # steps aside for the title
             self._rule(f, 872, 150, 1, 420 * ease((t - self.notes[0]["t"] + 0.5) / 1.2), self.gold, 0.45 * ro)
             self.notes_head.blitp(f, 900, 140, ro)
             shown = [n for n in self.notes if n["t"] <= t][-4:]
@@ -300,7 +344,7 @@ class Scene2:
                 y += n["h"]
         # ---- the voice line: thin mirrored bars that move with the speaker, quiet and low
         if self.bands is not None:
-            vo = 0.55 * ease((t - ti) / 1.2) * (1 - smooth((t - self.out_t) / 0.8)) * (1 - 0.4 * calm)
+            vo = 0.55 * ease((u - ti) / 1.2) * (1 - smooth((t - self.out_t) / 0.8)) * (1 - 0.4 * calm)
             if vo > 0.01:
                 bv = self.bands[min(len(self.bands) - 1, int(t * FPS))]; n = len(bv); vals = np.concatenate([bv[::-1], bv])
                 bx = self.cx - (2 * n) * 7 / 2; base = H - M - 30
@@ -313,5 +357,7 @@ class Scene2:
             if self.logo_big: self.logo_big.blitp(f, (W - 76) / 2, 190, o)
             self.outro_name.blitp(f, (W - self.outro_name.width) / 2, 290, lt - 0.3, o)
             y = 380
-            for i, s in enumerate(self.outro): s.blitp(f, (W - s.w) / 2, y + i * 38, ease((lt - 0.9 - i * 0.25) / 0.8)); 
+            for i, s in enumerate(self.outro): s.blitp(f, (W - s.w) / 2, y + i * 38, ease((lt - 0.9 - i * 0.25) / 0.8))
+        if t0 > 0 and u < 0.8:   # out of the recording's own intro: the drawn picture fades up from black
+            f *= np.float32(ease(u / 0.8))
         return f
