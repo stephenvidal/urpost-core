@@ -146,7 +146,8 @@ services:
         max-file: "3"
 
   # Cinematic Bible study: re-draws a recorded study as video (heavy: it waits while a service is near, and runs at low
-  # priority). On the 1-vCPU VPS an hour takes hours; URPOST_CINEMATIC_REPLICAS=0 when it runs on the church computer.
+  # priority). On the 1-vCPU VPS an hour of study takes about an hour (measured ~50 min on one CPU, Nov 30, 2026);
+  # URPOST_CINEMATIC_REPLICAS=0 when it runs on the church computer.
   cinematic:
     image: ${URPOST_IMAGE:-urpost-core:dev}-cinematic
     deploy:

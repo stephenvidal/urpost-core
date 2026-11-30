@@ -52,6 +52,19 @@ class Sprite:
         r = frame[y0:y1, x0:x1]
         r *= 1 - a * op; r += c * op
 
+    def blitp(self, frame, x, y, op=1.0):
+        """The same onto a planar 3 x H x W frame (the v2 look draws that way; see render2.Scene2._prepare_background)."""
+        if op <= 0.003: return
+        if not hasattr(self, "ap"):   # planar copies made once, on first use; the packed ones are then dropped
+            self.ap, self.cp = np.ascontiguousarray(self.a[..., 0]), np.ascontiguousarray(self.rgb.transpose(2, 0, 1))
+            del self.a, self.rgb
+        x, y = int(x), int(y)
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + self.w), min(H, y + self.h)
+        if x1 <= x0 or y1 <= y0: return
+        a = self.ap[y0 - y:y1 - y, x0 - x:x1 - x]; c = self.cp[:, y0 - y:y1 - y, x0 - x:x1 - x]
+        r = frame[:, y0:y1, x0:x1]
+        r *= 1 - a * np.float32(op); r += c * np.float32(op)
+
 
 def text_sprite(text, f, fill, track=0, glow=None, pad=36):
     """One line of text. `track` adds letter spacing; `glow` is a colour for a soft halo behind it."""
@@ -268,9 +281,10 @@ def _init(plan, env):
 
 def _piece(args):
     a, b, out = args
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+    fmt = getattr(_scene, "pix_fmt", "rgb24"); raw = _scene.raw if hasattr(_scene, "raw") else (lambda t: _scene.frame(t).tobytes())
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", fmt, "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-g", str(FPS * 2), "-x264-params", "scenecut=0:threads=1", out], stdin=subprocess.PIPE)
-    for i in range(a, b): enc.stdin.write(_scene.frame(i / FPS).tobytes())
+    for i in range(a, b): enc.stdin.write(raw(i / FPS))
     enc.stdin.close()
     if enc.wait() != 0: raise RuntimeError(f"ffmpeg could not encode frames {a} to {b}")
     return out

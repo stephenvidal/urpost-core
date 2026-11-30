@@ -37,9 +37,9 @@ class Kinetic:
                 self.items.append([text_sprite(w, fnt, c, pad=20), x - 20, li * self.lh - 20]); x += wl + sp
         self.h = len(lines) * self.lh; self.width = width; self.n = len(self.items)
 
-    def blit(self, f, x0, y0, t, op=1.0, step=0.11, dur=0.7, at=None):
+    def blitp(self, f, x0, y0, t, op=1.0, step=0.11, dur=0.7, at=None):
         for i, (s, x, y) in enumerate(self.items):
-            e = ease((t - (at[i] if at else i * step)) / (0.35 if at else dur)); s.blit(f, x0 + x, y0 + y + (1 - e) * 14, e * op)
+            e = ease((t - (at[i] if at else i * step)) / (0.35 if at else dur)); s.blitp(f, x0 + x, y0 + y + (1 - e) * 14, e * op)
 
 
 class Scene2:
@@ -75,7 +75,8 @@ class Scene2:
         v = np.sqrt(np.linspace(-1, 1, W)[None, :] ** 2 * 0.85 + np.linspace(-1, 1, H)[:, None] ** 2)
         self.vig = (1 - np.clip(v - 0.5, 0, 1) ** 1.5 * 0.8)[..., None].astype(np.float32)
         self.dust = [(rng.uniform(0, W), rng.uniform(0, H), rng.uniform(3, 10), rng.uniform(0.2, 1.0), rng.uniform(0, 6.3)) for _ in range(40)]
-        self.dot = np.exp(-(np.linspace(-1, 1, 9)[None, :] ** 2 + np.linspace(-1, 1, 9)[:, None] ** 2) * 3.0).astype(np.float32)[..., None]
+        self.dot = np.exp(-(np.linspace(-1, 1, 9)[None, :] ** 2 + np.linspace(-1, 1, 9)[:, None] ** 2) * 3.0).astype(np.float32)
+        self._prepare_background()
         # ---- identity
         self.logo_big = self.logo_small = None
         if plan.get("logo"):
@@ -128,31 +129,87 @@ class Scene2:
         self.outro_name = Kinetic(plan["org"], font(B, 46, wt, 24), font(I, 46, wt, 24), ik, gi, 1000, accent=0)
 
     # ------------------------------------------------------------------------------------------------------------------
+    # Speed (Nov 30, 2026): a frame is drawn colour plane by colour plane (3 x H x W), never as H x W x 3, because numpy
+    # is several times slower when the innermost axis holds only 3 values. What is the same in every frame (gradient,
+    # vignette, linen texture, the light's fall-off) is multiplied together once here; the moving light and the glows are
+    # worked out as one grey layer each and tinted per plane. Same picture as before (at most one level in 255 from
+    # rounding), about three times faster to draw, and the frame goes to ffmpeg as planar `gbrp` with no reshuffle.
+    pix_fmt = "gbrp"
+
+    def _prepare_background(self):
+        N = self.N
+        self.vt = (self.vig * self.tex)[..., 0].astype(np.float32)                    # vignette x linen, both fixed
+        self.bvP = np.ascontiguousarray((self.base * self.vig * self.tex).transpose(2, 0, 1), dtype=np.float32)
+        self.fallvt = np.ascontiguousarray(self.fall[..., 0] * self.vt, dtype=np.float32)
+        self.prof2 = np.concatenate([self.prof, self.prof]).astype(np.float32)        # read past the end with no modulo
+        self.ia = (self.aidx % N).astype(np.int32); self.ib = ((self.aidx * 7 // 5) % N).astype(np.int32)
+        self.glow2 = np.ascontiguousarray(self.glow[..., 0])
+        self.c_ray = [np.float32(v) for v in self.gold * 0.10 + self.gc * 0.12]; self.c_glow = [np.float32(v) for v in self.gc]
+        del self.base, self.tex, self.vig, self.fall, self.aidx, self.glow             # not used per frame: keep memory low
+        self._ibuf = np.empty((H, W), np.int32)
+        self._G, self._R, self._R2, self._tmp = (np.empty((H, W), np.float32) for _ in range(4))
+        self._P = np.empty((3, H, W), np.float32); self._out = np.empty((3, H, W), np.uint8)
+        self._ray_key = None
+
+    def _background(self, t, k, env):
+        """Gradient, three drifting glows and light from above, already vignetted and textured, in the reused planes."""
+        G, R, R2, tmp, P = self._G, self._R, self._R2, self._tmp, self._P
+        G.fill(0); gp = self.p.get("glow", 0.6); gh, gw = self.glow2.shape
+        for (cx, cy, sx, sy, amp) in [(0.25, 0.30, 0.019, 0.015, 0.36), (0.80, 0.72, -0.015, 0.021, 0.22), (0.55, 0.40, 0.011, -0.013, 0.10 + 0.3 * env)]:
+            x = W * (cx + 0.16 * math.sin(t * sx * 6.28 + cx * 9)); y = H * (cy + 0.14 * math.cos(t * sy * 6.28 + cy * 7))
+            x0, y0 = int(x - gw / 2), int(y - gh / 2)
+            a0, b0, a1, b1 = max(0, x0), max(0, y0), min(W, x0 + gw), min(H, y0 + gh)
+            if a1 > a0 and b1 > b0:
+                tv = tmp[:b1 - b0, :a1 - a0]
+                np.multiply(self.glow2[b0 - y0:b1 - y0, a0 - x0:a1 - x0], np.float32(amp * k * gp), out=tv); G[b0:b1, a0:a1] += tv
+        np.multiply(G, self.vt, out=G)
+        # light from above: two ray layers drifting opposite ways, so it shimmers slowly rather than slides
+        # The rays step 9 and 6 times a second, so at 30 frames a second most frames reuse the last layer.
+        key = (int(t * 9) % self.N, (-int(t * 6)) % self.N)
+        if key != self._ray_key:
+            np.add(self.ia, key[0], out=self._ibuf); np.take(self.prof2, self._ibuf, out=R)
+            np.add(self.ib, key[1], out=self._ibuf); np.take(self.prof2, self._ibuf, out=R2)
+            np.multiply(R, np.float32(0.6), out=R); np.multiply(R2, np.float32(0.4), out=R2); np.add(R, R2, out=R)
+            np.multiply(R, self.fallvt, out=R); self._ray_key = key
+        for c in range(3):
+            np.multiply(G, self.c_glow[c], out=P[c]); P[c] += self.bvP[c]; np.multiply(R, np.float32(self.c_ray[c] * k), out=tmp); P[c] += tmp
+        return P
+
     def _rule(self, f, x, y, w, h, col, op):
+        """A box of `col` at opacity `op`: lines, bars and the lower-third and caption panels."""
         x, y, w, h = int(x), int(y), int(w), max(1, int(h))
-        if w > 0 and op > 0: f[y:y + h, x:x + w] = f[y:y + h, x:x + w] * (1 - op) + col * op
+        if w > 0 and op > 0:
+            r = f[:, y:y + h, x:x + w]
+            r *= np.float32(1 - op); r += (col * op).astype(np.float32)[:, None, None]
+
+    def planes(self, t):
+        """The frame in ffmpeg's planar gbrp order (green, blue, red), 8 bits."""
+        f = self._draw(t); o = self._out
+        np.clip(f, 0, 255, out=f)
+        for i, c in enumerate((1, 2, 0)): np.copyto(o[i], f[c], casting="unsafe")
+        return o
+
+    def raw(self, t):
+        """Bytes for ffmpeg without a copy (the buffer is reused, so write it before drawing the next frame)."""
+        return memoryview(self.planes(t)).cast("B")
 
     def frame(self, t):
+        """The frame as H x W x 3 RGB, for stills and checks."""
+        return np.ascontiguousarray(self.planes(t)[[2, 0, 1]].transpose(1, 2, 0))
+
+    def _draw(self, t):
         p = self.p; dur = p["duration"]
         env = float(self.env[min(len(self.env) - 1, int(t * FPS))]) if len(self.env) else 0.0
         card = next((c for c in reversed(self.cards) if c["t"] - 0.2 <= t <= c["t"] + c["hold"] + 0.9), None)
         calm = ease((t - card["t"]) / 1.0) * (1 - ease((t - card["t"] - card["hold"]) / 0.9)) if card and t > card["t"] else 0.0
-        f = self.base.copy()
         k = 1 - 0.35 * calm
-        for (cx, cy, sx, sy, amp, col) in [(0.25, 0.30, 0.019, 0.015, 0.36, self.gc), (0.80, 0.72, -0.015, 0.021, 0.22, self.gc), (0.55, 0.40, 0.011, -0.013, 0.10 + 0.3 * env, self.gc)]:
-            x = W * (cx + 0.16 * math.sin(t * sx * 6.28 + cx * 9)); y = H * (cy + 0.14 * math.cos(t * sy * 6.28 + cy * 7))
-            gh, gw = self.glow.shape[:2]; x0, y0 = int(x - gw / 2), int(y - gh / 2)
-            a0, b0, a1, b1 = max(0, x0), max(0, y0), min(W, x0 + gw), min(H, y0 + gh)
-            if a1 > a0 and b1 > b0: f[b0:b1, a0:a1] += self.glow[b0 - y0:b1 - y0, a0 - x0:a1 - x0] * col * amp * k * p.get("glow", 0.6)
-        # light from above: two ray layers drifting opposite ways, so it shimmers slowly rather than slides
-        r1 = self.prof[(self.aidx + int(t * 9)) % self.N]; r2 = self.prof[(self.aidx * 7 // 5 - int(t * 6)) % self.N]
-        f += ((r1 * 0.6 + r2 * 0.4)[..., None] * self.fall) * (self.gold * 0.10 + self.gc * 0.12) * k
+        f = self._background(t, k, env)
         for (x, y, v, a, ph) in self.dust:
             yy = (y + t * v) % H; xx = x + 10 * math.sin(t * 0.3 + ph); tw = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 0.8 + ph))
             x0, y0 = int(xx) - 4, int(yy) - 4
-            if M < x0 < W - M - 9 and M < y0 < H - M - 9: f[y0:y0 + 9, x0:x0 + 9] += self.dot * self.gold * (a * tw * 0.4 * (1 - 0.5 * calm))
-        f *= self.vig; f *= self.tex
-        if card: f *= 1 - 0.18 * calm
+            if M < x0 < W - M - 9 and M < y0 < H - M - 9:   # under the vignette and texture, like the rest of the background
+                f[:, y0:y0 + 9, x0:x0 + 9] += (self.dot * self.vt[y0:y0 + 9, x0:x0 + 9])[None] * (self.gold * (a * tw * 0.4 * (1 - 0.5 * calm)))[:, None, None]
+        if card: f *= np.float32(1 - 0.18 * calm)
         ti = p.get("intro", 7.5)
         # ---- frame: draws itself in, then its bottom edge fills with gold as the study plays
         fr = ease((t - 0.2) / 2.2); fo = 0.55
@@ -167,79 +224,79 @@ class Scene2:
             self._rule(f, cx - (0 if dx > 0 else 2), cy if dy > 0 else cy - tl, 2, tl, self.gold, 0.95 * fr)
         # bug (top left) and crest (top right), after the opening
         bo = ease((t - ti) / 1.0) * (1 - smooth((t - self.out_t) / 0.8))
-        self.bug.blit(f, M + 22, M + 18, bo * 0.9)
-        if self.logo_small: self.logo_small.blit(f, W - M - 22 - 44, M + 14, bo * 0.95)
+        self.bug.blitp(f, M + 22, M + 18, bo * 0.9)
+        if self.logo_small: self.logo_small.blitp(f, W - M - 22 - 44, M + 14, bo * 0.95)
         # ---- opening title
         if t < ti + 1.2:
             o = 1 - smooth((t - ti) / 1.0)
-            if self.logo_big: self.logo_big.blit(f, (W - 76) / 2, 160 + (1 - ease((t - .3) / 1.4)) * 10, ease((t - 0.3) / 1.4) * o)
-            self.eyebrow.blit(f, (W - self.eyebrow.w) / 2, 236, ease((t - 0.7) / 1.2) * o)
-            ky = 300; self.title.blit(f, (W - self.title.width) / 2, ky, t - 1.0, o, step=0.16, dur=0.9)
+            if self.logo_big: self.logo_big.blitp(f, (W - 76) / 2, 160 + (1 - ease((t - .3) / 1.4)) * 10, ease((t - 0.3) / 1.4) * o)
+            self.eyebrow.blitp(f, (W - self.eyebrow.w) / 2, 236, ease((t - 0.7) / 1.2) * o)
+            ky = 300; self.title.blitp(f, (W - self.title.width) / 2, ky, t - 1.0, o, step=0.16, dur=0.9)
             self._rule(f, W / 2 - 60 * ease((t - 2.2) / 1.2), ky + self.title.h + 26, 120 * ease((t - 2.2) / 1.2), 2, self.gold, 0.9 * o)
         # ---- lower third: who is speaking, once, after the opening
         if self.lt and ti + 0.8 <= t <= ti + 7.4:
             lt = t - ti - 0.8; o = 1 - smooth((lt - 5.6) / 0.9); n1, n2, wd = self.lt
             pw = int(wd * ease(lt / 0.8)); y = H - M - 160
             if pw > 2:
-                f[y:y + 100, M + 40:M + 40 + pw] = f[y:y + 100, M + 40:M + 40 + pw] * (1 - 0.62 * o) + self.bgc * 0.62 * o
+                self._rule(f, M + 40, y, pw, 100, self.bgc, 0.62 * o)
                 self._rule(f, M + 40, y, 3, 100 * ease(lt / 0.6), self.gold, o)
-            n1.blit(f, M + 62 + (1 - ease((lt - 0.4) / 0.8)) * -16, y + 10, ease((lt - 0.4) / 0.8) * o)
-            n2.blit(f, M + 62, y + 64, ease((lt - 0.7) / 0.8) * o)
+            n1.blitp(f, M + 62 + (1 - ease((lt - 0.4) / 0.8)) * -16, y + 10, ease((lt - 0.4) / 0.8) * o)
+            n2.blitp(f, M + 62, y + 64, ease((lt - 0.7) / 0.8) * o)
         # ---- parts
         for ts, num, ttl in self.parts:
             if ts <= t <= ts + 6.0:
                 lt = t - ts; o = ease(lt / 0.8) * (1 - smooth((lt - 5.0) / 1.0))
-                num.blit(f, M + 50, H - M - 100 + (1 - ease(lt / .8)) * 10, o)
+                num.blitp(f, M + 50, H - M - 100 + (1 - ease(lt / .8)) * 10, o)
                 self._rule(f, M + 102, H - M - 72, 30 * ease((lt - .3) / .7), 1, self.gold, o)
-                ttl.blit(f, M + 140 + (1 - ease((lt - .4) / .8)) * 12, H - M - 100, ease((lt - .4) / .8) * o)
+                ttl.blitp(f, M + 140 + (1 - ease((lt - .4) / .8)) * 12, H - M - 100, ease((lt - .4) / .8) * o)
         # ---- cards
         if card and t >= card["t"]:
             lt = t - card["t"]; out = 1 - smooth((lt - card["hold"]) / 0.9)
             if card["kind"] == "phrase":
                 kk = card["k"]; y0 = (H - kk.h) / 2 - 20
-                kk.blit(f, self.cx - kk.width / 2, y0, lt, out, at=card["at"] if card["at"] and len(card["at"]) == kk.n else None)
+                kk.blitp(f, self.cx - kk.width / 2, y0, lt, out, at=card["at"] if card["at"] and len(card["at"]) == kk.n else None)
                 wv = 140 * ease((lt - 0.2 - ((card["at"] or [0])[-1] if card["at"] else kk.n * 0.11)) / 0.9)
                 self._rule(f, self.cx - wv / 2, y0 + kk.h + 30, wv, 2, self.gold, 0.9 * out)
             else:
                 n = len(card["lines"]); bh = n * card["lh"]; x0 = int(self.cx - max(l.w - 32 for l in card["lines"]) / 2) + 24; y0 = (H - bh) / 2 - 14
                 o_all = ease(lt / 0.9) * out
-                card["q"].blit(f, x0 - 112, y0 - 64, 0.5 * o_all)
+                card["q"].blitp(f, x0 - 112, y0 - 64, 0.5 * o_all)
                 self._rule(f, x0 - 34, y0 + 6, 3, (bh + 30) * ease(lt / 1.1), self.gold, o_all)
                 tw = sum(card["words"]); seen = 0
                 # quoted aloud: the lines fill in across the time the speaker is saying it; otherwise at a reading pace
                 span = max(1.0, card["spoken"][1] - card["spoken"][0] - 0.8) if card.get("spoken") else min(tw / card["wps"] * 0.9, 0.7 * card["hold"] - 0.9)
                 for i, (ln, nw) in enumerate(zip(card["lines"], card["words"])):
                     at = (0.1 if card.get("spoken") else 0.6) + seen / tw * span; e = ease((lt - at) / 0.8)
-                    ln.blit(f, x0 - 16 + (1 - e) * 14, y0 + i * card["lh"] - 16, e * out); seen += nw
-                card["cite"].blit(f, x0 - 8, y0 + bh + 26, ease((lt - 0.8) / 0.9) * out)
+                    ln.blitp(f, x0 - 16 + (1 - e) * 14, y0 + i * card["lh"] - 16, e * out); seen += nw
+                card["cite"].blitp(f, x0 - 8, y0 + bh + 26, ease((lt - 0.8) / 0.9) * out)
         # ---- captions: a quiet lower-third band
         if not card or t < card["t"] - 0.2:
             for a, b, sp in self.caps:
                 if a <= t <= b + 0.5:
                     o = ease((t - a) / 0.4) * (1 - smooth((t - b) / 0.5))
                     bw = sp.w + 56; bx = (W - bw) // 2; by = H - M - 96
-                    f[by:by + 54, bx:bx + bw] = f[by:by + 54, bx:bx + bw] * (1 - 0.5 * o) + self.bgc * 0.5 * o
+                    self._rule(f, bx, by, bw, 54, self.bgc, 0.5 * o)
                     self._rule(f, bx, by, bw, 1, self.gold, 0.7 * o)
-                    sp.blit(f, bx + 28, by + 11 + (1 - ease((t - a) / 0.4)) * 6, o)
+                    sp.blitp(f, bx + 28, by + 11 + (1 - ease((t - a) / 0.4)) * 6, o)
         # ---- quiet stretches: the emblem breathes
         for a, b in self.idle:
             if a <= t <= b:
                 o = ease((t - a) / 1.5) * (1 - smooth((t - b + 1.2) / 1.2)) * (0.55 + 0.15 * math.sin(t * 0.9))
                 ex = self.cx - self.emblem.w / 2; ey = H / 2 - self.emblem.h / 2
-                self.emblem.blit(f, ex, ey, o)
+                self.emblem.blitp(f, ex, ey, o)
                 self._rule(f, ex - 70, H / 2, 70 * ease((t - a) / 2), 1, self.gold, o); self._rule(f, ex + self.emblem.w, H / 2, 70 * ease((t - a) / 2), 1, self.gold, o)
         # ---- study notes: they build up on the right as they are taught
         if self.notes and t >= self.notes[0]["t"] - 0.5:
             ro = ease((t - self.notes[0]["t"] + 0.5) / 1.0) * (1 - smooth((t - self.out_t + 1.0) / 0.9))
             self._rule(f, 872, 150, 1, 420 * ease((t - self.notes[0]["t"] + 0.5) / 1.2), self.gold, 0.45 * ro)
-            self.notes_head.blit(f, 900, 140, ro)
+            self.notes_head.blitp(f, 900, 140, ro)
             shown = [n for n in self.notes if n["t"] <= t][-4:]
             y = 180
             for j, n in enumerate(shown):
                 e = ease((t - n["t"]) / 0.8); newest = j == len(shown) - 1
                 o = ro * e * (1.0 if newest else 0.62)
-                n["num"].blit(f, 896, y - 2 + (1 - e) * 10, o)
-                for k2, l in enumerate(n["lines"]): l.blit(f, 930 + (1 - e) * 14, y + 2 + k2 * 30 + (1 - e) * 10, o)
+                n["num"].blitp(f, 896, y - 2 + (1 - e) * 10, o)
+                for k2, l in enumerate(n["lines"]): l.blitp(f, 930 + (1 - e) * 14, y + 2 + k2 * 30 + (1 - e) * 10, o)
                 y += n["h"]
         # ---- the voice line: thin mirrored bars that move with the speaker, quiet and low
         if self.bands is not None:
@@ -253,8 +310,8 @@ class Scene2:
         # ---- outro: the church, the website, service times
         if t >= self.out_t:
             lt = t - self.out_t; o = ease(lt / 0.8)
-            if self.logo_big: self.logo_big.blit(f, (W - 76) / 2, 190, o)
-            self.outro_name.blit(f, (W - self.outro_name.width) / 2, 290, lt - 0.3, o)
+            if self.logo_big: self.logo_big.blitp(f, (W - 76) / 2, 190, o)
+            self.outro_name.blitp(f, (W - self.outro_name.width) / 2, 290, lt - 0.3, o)
             y = 380
-            for i, s in enumerate(self.outro): s.blit(f, (W - s.w) / 2, y + i * 38, ease((lt - 0.9 - i * 0.25) / 0.8)); 
-        return np.clip(f, 0, 255).astype(np.uint8)
+            for i, s in enumerate(self.outro): s.blitp(f, (W - s.w) / 2, y + i * 38, ease((lt - 0.9 - i * 0.25) / 0.8)); 
+        return f
