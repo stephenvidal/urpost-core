@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse, hashlib, json, subprocess, sys
 from pathlib import Path
 HERE = Path(__file__).parent; sys.path.insert(0, str(HERE))
-import build_plan, render
+import build_plan, editorial, intro, render
 
 VERSION = "1"
 sha = lambda b: hashlib.sha256(b).hexdigest()
@@ -38,7 +38,9 @@ def sync_check(plan, tol=0.35):
     """Every caption and card that shows spoken words must appear no earlier than `tol` s before the first word and stay
     until the last word has been said. Items without word timings can't be checked and are listed as such."""
     bad, unchecked = [], 0
-    for kind, items in (("caption", plan.get("captions", [])), ("card", plan.get("scriptures", [])), ("note", [dict(n, end=1e9) for n in plan.get("notes", [])])):
+    title = [dict(plan["title_card"], text=plan.get("emblem") or plan["title"])] if plan.get("title_card") else []
+    for kind, items in (("caption", plan.get("captions", [])), ("card", plan.get("scriptures", [])), ("note", [dict(n, end=1e9) for n in plan.get("notes", [])]),
+                        ("title", title)):
         for it in items:
             w = it.get("words")
             if not w:
@@ -49,6 +51,56 @@ def sync_check(plan, tol=0.35):
     # Items without word times (a reference card, shown just after "John 3:16" is said) can't drift from words they
     # don't show; they are counted, and only real drift fails the check.
     return {"ok": not bad, "problems": bad, "unchecked": unchecked}
+
+
+def keep_intro(plan, start):
+    """Nothing is drawn over the recording's own intro: anything placed inside it is left out and listed."""
+    if start <= 0:
+        return []
+    out = []
+    for key, label in (("scriptures", "centre"), ("notes", "note"), ("topics", "part"), ("captions", "caption")):
+        kept = []
+        for it in plan.get(key, []):
+            if it["t"] < start + 0.5:
+                out.append((label, it.get("ref") or it.get("text") or it.get("title", ""), "said during the recording's intro"))
+            else:
+                kept.append(it)
+        plan[key] = kept
+    return out
+
+
+def place_title(plan, doc, meta, start):
+    """The lesson's title: shown when the teacher says it (the opening screen, timed to his words), optionally also
+    right after the intro, and in quiet stretches when the settings ask for it. Returns what the report says."""
+    shown = (plan["title"] + " " + plan.get("title_accent", "")).strip()
+    picks = (plan.get("editorial") or {}).get("picks") or meta.get("editorial") or {}
+    found = editorial.lesson(doc, picks, shown, after=start, misheard=meta.get("misheard"))
+    title = found["title"] or shown
+    words = title.split()
+    if title != shown:
+        plan["title"], plan["title_accent"] = (" ".join(words[:-1]), words[-1]) if len(words) > 1 else (title, "")
+    if found["subtitle"]:
+        plan["subtitle"] = found["subtitle"]
+    plan["emblem"] = title if plan.get("centre_label") == "title" else plan.get("emblem")
+    dropped, at = [], found["at"]
+    if at:
+        t = round(at[0] - 0.12, 2)
+        hold = round(min(14.0, max(6.0, at[1] - t + 3.5)), 2)
+        plan["title_card"] = {"t": t, "hold": hold, "words": [round(at[0], 2), round(at[1], 2)], "word_t": [round(x - t, 2) for x in at[2]]}
+        lo, hi = t - 0.5, t + hold + 1.0
+        for key in ("scriptures", "captions"):
+            kept = []
+            for it in plan.get(key, []):
+                end = it.get("end", it["t"] + it.get("hold", 0))
+                if it["t"] < hi and end > lo:
+                    dropped.append(("centre" if key == "scriptures" else "caption", it.get("ref") or it.get("text", ""), "shown while the title is up"))
+                else:
+                    kept.append(it)
+            plan[key] = kept
+    plan["opening_title"] = bool(meta.get("title_after_intro")) or not at
+    report = {"text": title, "said_at": plan["title_card"]["t"] if at else None, "source": "AI" if found["source"] == "said" and title != shown else found["source"],
+              "after_intro": plan["opening_title"]}
+    return report, dropped
 
 
 def transcribe(audio: Path, out: Path):  # for running by hand only; the add-on uses the transcripts add-on's file
@@ -81,6 +133,14 @@ def run(recording: Path, work: Path, meta: dict, transcript: Path | None = None,
         meta.setdefault("captions", False); meta.setdefault("phrases", False)
     plan = build_plan.build(tr, bible, meta)
     plan["topics"] = plan.get("topics") or meta.get("topics") or auto_topics(plan["scriptures"])
+    # the recording's own intro stays as it is (found in each recording, never a saved copy), then the title
+    found = meta.get("intro_found") or intro.detect(recording, meta.get("intro_mode") or "auto", meta.get("intro_s"), meta["duration"])
+    plan["start"] = found["end"]
+    late = keep_intro(plan, found["end"])
+    doc = build_plan.clean(json.loads(tr.read_text()), meta.get("misheard"))
+    title, clash = place_title(plan, doc, meta, found["end"])
+    if plan.get("editorial") is not None:
+        plan["editorial"]["dropped"] = list(plan["editorial"].get("dropped", [])) + late + clash
     if theme: plan["theme"] = json.loads(Path(theme).read_text())
     plan["version"] = VERSION
     plan["sync"] = sync_check(plan)
@@ -88,11 +148,12 @@ def run(recording: Path, work: Path, meta: dict, transcript: Path | None = None,
         raise SyncError(plan["sync"])
     pj = json.dumps(plan, sort_keys=True, ensure_ascii=False, indent=1)
     (work / "plan.json").write_text(pj)
-    stats = render.render(json.loads(pj), audio, work / "cinematic.mp4", workers, limit, on_progress)
+    stats = render.render(json.loads(pj), audio, work / "cinematic.mp4", workers, limit, on_progress, source=recording)
     man = dict(version=VERSION, recording_sha256=sha_file(recording), transcript_sha256=sha_file(tr), bible_sha256=sha_file(Path(bible)),
                plan_sha256=sha(pj.encode()), sync=plan["sync"], scriptures=[(s["ref"], s["t"]) for s in plan["scriptures"]], topics=plan["topics"], render=stats,
                shown={"centre": len(plan["scriptures"]), "notes": len(plan.get("notes", [])), "parts": len(plan["topics"])},
-               dropped=(plan.get("editorial") or {}).get("dropped", []), model=(plan.get("editorial") or {}).get("model", ""))
+               dropped=(plan.get("editorial") or {}).get("dropped", late + clash), model=(plan.get("editorial") or {}).get("model", ""),
+               intro=found, title=title)
     (work / "manifest.json").write_text(json.dumps(man, indent=1)); return man
 
 

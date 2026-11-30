@@ -226,7 +226,7 @@ export type Person = { user_id: number; email: string; name: string; role: strin
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
 export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; max_attempts?: number; progress: number; stage?: string | null; worker?: string | null; updated_at?: string; not_before?: string | null; error: string | null; created_at: string; result?: Record<string, unknown> }
 /** Settings › Cinematic Bible study (cinematic.py). */
-export type CinematicSettings = { kinds: string[]; auto_transcribe: boolean; auto_recreate: boolean; check_transcript: boolean; since: string | null; types: string[]; addon: boolean; transcribe_addon: boolean; proofread_addon: boolean; ai: boolean; can_edit: boolean }
+export type CinematicSettings = { kinds: string[]; auto_transcribe: boolean; auto_recreate: boolean; check_transcript: boolean; since: string | null; intro: 'auto' | 'none' | 'fixed'; intro_s: number | null; title_after_intro: boolean; centre_label: 'title' | 'series'; types: string[]; addon: boolean; transcribe_addon: boolean; proofread_addon: boolean; ai: boolean; can_edit: boolean }
 /** A service's cinematic version: the work under way, the versions made and which one the latest revision airs. */
 export type CinematicState = { possible: boolean; why?: string; recording_id?: number; sound_only?: boolean; transcript?: { id: number; words: boolean } | null; addon?: boolean; transcribe_addon?: boolean; job?: Job | null; transcribe_job?: Job | null; versions?: { id: number; title: string; size: number; created_at: string }[]; using?: number | null; auto?: boolean; check?: boolean; proofread_addon?: boolean; review?: TranscriptReview | null; proofread_job?: Job | null }
 /** The transcript check before a cinematic version (proofread.py): each place the AI or the speech tool doubted. */
@@ -236,7 +236,7 @@ export type TranscriptReview = { id: number; status: 'open' | 'saved' | 'clean';
 export type ReviewState = { transcript_id: number | null; addon: boolean; ai: boolean; review: TranscriptReview | null; job: Job | null; can: { ask: boolean; save: boolean; teach: boolean } }
 export type ReviewDecision = { id: number; action: 'accept' | 'keep'; text?: string; remember?: boolean }
 /** What the cinematic add-on reports beside its revision (Revision.data.cinematic). */
-export type CinematicInfo = { job_id: number; media_id: number; poster_id?: number; version?: string; shown?: { centre: number; notes: number; parts: number }; dropped?: [string, string, string][]; sync?: { ok: boolean; problems: string[]; unchecked: number }; model?: string; seconds?: number }
+export type CinematicInfo = { job_id: number; media_id: number; poster_id?: number; version?: string; shown?: { centre: number; notes: number; parts: number }; dropped?: [string, string, string][]; sync?: { ok: boolean; problems: string[]; unchecked: number }; model?: string; seconds?: number; intro?: { end: number; how: string }; title?: { text: string; said_at: number | null; source: string; after_intro: boolean } }
 export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean }
 export type Bundled = { slug: string; name: string; blurb: string; kinds: string[]; scopes: string[]; installed: boolean; on: boolean; token_id: number | null; last_used_at: string | null; settings: AISettings | null }
 /** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */
@@ -374,7 +374,7 @@ export const api = {
   setUploadLimit: (mb: number | null) => call<import('./upload').UploadLimits>('PUT', '/api/library/limits', { upload_limit_mb: mb }),
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   cinematicSettings: () => call<CinematicSettings>('GET', '/api/cinematic/settings'),
-  saveCinematic: (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate' | 'check_transcript'>>) => call<CinematicSettings>('PUT', '/api/cinematic/settings', b),
+  saveCinematic: (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate' | 'check_transcript' | 'intro' | 'intro_s' | 'title_after_intro' | 'centre_label'>>) => call<CinematicSettings>('PUT', '/api/cinematic/settings', b),
   cinematic: (contentId: number) => call<CinematicState>('GET', `/api/content/${contentId}/cinematic`),
   makeCinematic: (contentId: number) => call<CinematicState>('POST', `/api/content/${contentId}/cinematic`),
   review: (recordingId: number) => call<ReviewState>('GET', `/api/library/${recordingId}/review`),

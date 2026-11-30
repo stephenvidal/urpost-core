@@ -39,6 +39,12 @@ log = logging.getLogger(__name__)
 KIND = "cinematic"
 TYPES = ("service", "study", "special")
 DEFAULTS = {"kinds": ["study"], "auto_transcribe": False, "auto_recreate": False, "check_transcript": True, "since": None}
+# How it looks (Nov 30, 2026, from a viewer of the first full study): keep each recording's own intro (found in the
+# recording, never a saved copy), show the title when the teacher says it (and after the intro only if asked), and the
+# lesson title in quiet stretches instead of the schedule name ("series" brings the old look back).
+INTRO_MODES = ("auto", "none", "fixed")
+LABELS = ("title", "series")
+SCREEN = {"intro": "auto", "intro_s": None, "title_after_intro": False, "centre_label": "title"}
 TICK_S = 60
 COLOURS = {"primary": "#0e6b73", "accent": "#e2b45c", "light": "#f6f1e7", "dark": "#0d1630"}  # = Studio's brand kit defaults
 
@@ -53,12 +59,17 @@ def get_settings(db: Session, org_id: int) -> dict:
     v = (row.value if row else None) or {}
     kinds = [k for k in TYPES if k in (v.get("kinds") if isinstance(v.get("kinds"), list) else DEFAULTS["kinds"])]
     recreate = bool(v.get("auto_recreate"))
+    intro_s = v.get("intro_s")
     return {"kinds": kinds, "auto_transcribe": bool(v.get("auto_transcribe")) or recreate, "auto_recreate": recreate,
-            "check_transcript": v.get("check_transcript") is not False, "since": v.get("since")}
+            "check_transcript": v.get("check_transcript") is not False, "since": v.get("since"),
+            "intro": v.get("intro") if v.get("intro") in INTRO_MODES else SCREEN["intro"],
+            "intro_s": float(intro_s) if isinstance(intro_s, (int, float)) and intro_s > 0 else None,
+            "title_after_intro": bool(v.get("title_after_intro")),
+            "centre_label": v.get("centre_label") if v.get("centre_label") in LABELS else SCREEN["centre_label"]}
 
 
 def save_settings(db: Session, org_id: int, kinds: list[str] | None = None, auto_transcribe: bool | None = None,
-                  auto_recreate: bool | None = None, check_transcript: bool | None = None) -> dict:
+                  auto_recreate: bool | None = None, check_transcript: bool | None = None, screen: dict | None = None) -> dict:
     cur = get_settings(db, org_id)
     was_auto = cur["auto_transcribe"] or cur["auto_recreate"]
     if kinds is not None:
@@ -72,6 +83,18 @@ def save_settings(db: Session, org_id: int, kinds: list[str] | None = None, auto
         cur["auto_recreate"] = auto_recreate
     if check_transcript is not None:
         cur["check_transcript"] = check_transcript
+    for k, v in (screen or {}).items():
+        if v is None and k != "intro_s":
+            continue
+        if k == "intro" and v not in INTRO_MODES:
+            raise ValueError("The intro is found, left out or a fixed length")
+        if k == "centre_label" and v not in LABELS:
+            raise ValueError("The centre shows the lesson title or the schedule name")
+        if k == "intro_s" and v is not None and not (0 < float(v) <= 600):
+            raise ValueError("A fixed intro is between 1 second and 10 minutes")
+        cur[k] = (float(v) if v is not None else None) if k == "intro_s" else bool(v) if k == "title_after_intro" else v
+    if cur["intro"] == "fixed" and not cur["intro_s"]:
+        raise ValueError("Give the intro's length in seconds")
     if cur["auto_recreate"]:
         cur["auto_transcribe"] = True  # a cinematic version is made from the transcript
     if (cur["auto_transcribe"] or cur["auto_recreate"]) and not was_auto:
@@ -170,6 +193,7 @@ def look(scope: Scope, c: ContentItem) -> dict:
         "logo_media_id": kit.logo_media_id if kit else None,
         "misheard": {f.heard: f.correct for f in (data.misheard if data else []) if f.heard and f.correct},
         "opening_s": round(data.service.opening_min * 60) if data else 0,
+        "screen": {k: v for k, v in get_settings(scope.db, scope.org_id).items() if k in SCREEN},
         "brand_rev": found[0] if found else None,
     }
 

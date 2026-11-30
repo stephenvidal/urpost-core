@@ -23,9 +23,11 @@ From the transcript below (one numbered line each), return JSON:
 {{"parts": [{{"title": "2-5 words", "quote": "exact words from the transcript where this movement starts"}}],
   "key_lines": [{{"quote": "a short, strong sentence copied exactly, max {key} words"}}],
   "notes": [{{"text": "a takeaway in plain words, max {note} words", "quote": "exact words where it is taught"}}],
-  "scriptures": [{{"ref": "Book chapter:verse", "quote": "exact words where it is read or quoted"}}]}}
+  "scriptures": [{{"ref": "Book chapter:verse", "quote": "exact words where it is read or quoted"}}],
+  "lesson": {{"title": "the lesson's title exactly as the teacher announces it, or empty", "subtitle": "its subtitle if he gives one, else empty",
+             "quote": "exact words where he announces the title, or empty"}}}}
 Rules: quotes must be copied exactly from the transcript; choose few, strong moments (about one key line per minute,
-one note per 1-2 minutes); never invent doctrine or put words in the teacher's mouth; key lines are the teacher's own
+one note per 1-2 minutes); the lesson title only if the teacher says it (often after the opening scripture); never invent doctrine or put words in the teacher's mouth; key lines are the teacher's own
 words; notes may rephrase but must stay faithful; list a scripture only if it is read, quoted or named.
 Brand voice: {brand}
 Transcript:
@@ -102,3 +104,61 @@ def apply(doc, ed, bible, lead=0.12, misheard=None):
     for a, b in zip(kept, kept[1:]): a["hold"] = round(max(a["words"][1] - a["t"] + 0.35, min(a["hold"], b["t"] - a["t"] - 0.5)), 2)
     for c in kept: c.pop("prio")
     return kept, sorted(notes, key=lambda n: n["t"]), sorted(parts, key=lambda p: p["t"]), dropped
+
+
+# ---- The lesson's title, shown when the teacher says it (Nov 30, 2026) ------------------------------------------------
+TITLE_MIN_WORDS = 2
+
+
+def find_title(doc, title, after=0.0, before=None):
+    """(start, end, word starts) where the teacher says `title`, first time after `after` s. Word for word after
+    normalising; failing that, a stretch of at most len+3 words that holds at least 80% of the title's words in order
+    and starts and ends on one of them. A one-word title is never searched for (too easy to hear by chance)."""
+    q = [norm(x) for x in title.split() if norm(x)]
+    if len(q) < TITLE_MIN_WORDS:
+        return None
+    ws = [w for s in doc["segments"] for w in s.get("words", []) if w["start"] >= after and (before is None or w["start"] <= before)]
+    toks = [norm(word_text(w)) for w in ws]
+    for i in range(len(toks) - len(q) + 1):
+        if toks[i:i + len(q)] == q:
+            return ws[i]["start"], ws[i + len(q) - 1]["end"], [w["start"] for w in ws[i:i + len(q)]]
+    need = -(-len(q) * 4 // 5)
+    for i, tk in enumerate(toks):
+        if tk not in q[:2]:
+            continue
+        k, hit, last = (0 if tk == q[0] else 1), 0, None
+        for j in range(i, min(len(toks), i + len(q) + 3)):
+            if k < len(q) and toks[j] == q[k]:
+                k += 1
+            elif k + 1 < len(q) and toks[j] == q[k + 1]:      # the teacher left out one title word
+                k += 2
+            else:
+                continue
+            hit += 1; last = j
+            if k >= len(q):
+                break
+        if hit >= need and last is not None:
+            return ws[i]["start"], ws[last]["end"], [w["start"] for w in ws[i:last + 1]]
+    return None
+
+
+def lesson(doc, picks, fallback_title, after=0.0, misheard=None):
+    """The title to show and when the teacher says it. The AI's lesson title is used only if its words are really said
+    near its quote (so it can't invent one); else the service's own title is looked for in the transcript.
+    Returns {'title', 'subtitle', 'source', 'at': (start, end, word starts) or None}."""
+    def fix(text):
+        for bad, good in (misheard or {}).items(): text = re.sub(bad, good, text, flags=re.I)
+        return " ".join(text.split())
+    ai = (picks or {}).get("lesson") if isinstance(picks, dict) else None
+    if isinstance(ai, dict) and (ai.get("title") or "").strip():
+        f = find(doc, ai.get("quote") or "", loose=True) if (ai.get("quote") or "").strip() else None
+        near = f[0] - 3.0 if f else after
+        if near >= after - 3.0:
+            at = find_title(doc, ai["title"], after=max(after, near), before=(f[1] + 20.0) if f else None)
+            if at:
+                sub = (ai.get("subtitle") or "").strip()
+                if sub and not find_title(doc, sub, after=at[0], before=at[1] + 30.0):
+                    sub = ""                                        # shown only if he says it too
+                return {"title": fix(ai["title"].strip())[:90], "subtitle": fix(sub)[:120], "source": "said", "at": at}
+    at = find_title(doc, fallback_title, after=after) if fallback_title else None
+    return {"title": fallback_title, "subtitle": "", "source": "said" if at else "service", "at": at}

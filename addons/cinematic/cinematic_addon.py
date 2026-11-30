@@ -49,7 +49,7 @@ PROOFREAD = "proofread"  # the transcript check before the video (proofread_ai.p
 PIECE = 8 * 2**20  # core's upload pieces are at most 8 MB; a tunnel in front of it caps one request near 100 MB
 
 SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["parts", "key_lines", "notes", "scriptures"],
+    "type": "object", "additionalProperties": False, "required": ["parts", "key_lines", "notes", "scriptures", "lesson"],
     "properties": {
         "parts": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["title", "quote"],
                                              "properties": {"title": {"type": "string"}, "quote": {"type": "string"}}}},
@@ -59,6 +59,8 @@ SCHEMA = {
                                              "properties": {"text": {"type": "string"}, "quote": {"type": "string"}}}},
         "scriptures": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["ref", "quote"],
                                                   "properties": {"ref": {"type": "string"}, "quote": {"type": "string"}}}},
+        "lesson": {"type": "object", "additionalProperties": False, "required": ["title", "subtitle", "quote"],
+                   "properties": {"title": {"type": "string"}, "subtitle": {"type": "string"}, "quote": {"type": "string"}}},
     },
 }
 SYSTEM = ("You are a careful editor for a church's video team. You choose short moments from a teaching for the screen. "
@@ -94,6 +96,10 @@ def meta_for(look: dict, logo: Path | None) -> dict:
         "speaker": look.get("speaker") or "", "speaker_role": org, "emblem": series or org,
         "outro_lines": look.get("outro_lines") or [], "intro": 7.5, "outro": 5.0,
         "misheard": look.get("misheard") or {},
+        # how it looks (Settings › Cinematic Bible study, Nov 30, 2026); a job queued before these existed gets the defaults
+        "intro_mode": (look.get("screen") or {}).get("intro") or "auto", "intro_s": (look.get("screen") or {}).get("intro_s"),
+        "title_after_intro": bool((look.get("screen") or {}).get("title_after_intro")),
+        "centre_label": (look.get("screen") or {}).get("centre_label") or "title",
         **({"logo": str(logo)} if logo else {}),
     }
 
@@ -107,7 +113,9 @@ def ai_picks(writer, doc: dict, look: dict, brand_block: str) -> dict:  # noqa: 
         raise CinematicError("The AI's answer wasn't JSON") from e
     if not isinstance(picks, dict):
         raise CinematicError("The AI's answer wasn't the expected shape")
+    lesson = picks.get("lesson") if isinstance(picks.get("lesson"), dict) else {}
     picks = {k: [x for x in picks.get(k) or [] if isinstance(x, dict)] for k in ("parts", "key_lines", "notes", "scriptures")}
+    picks["lesson"] = {k: str(lesson.get(k) or "") for k in ("title", "subtitle", "quote")}
     picks["model"] = getattr(writer, "name", "")
     return picks
 
@@ -287,7 +295,7 @@ def _run(client: httpx.Client, job: dict, work: Path, st: Status, writer_for, wo
     made = _attach(client, rec, out, f"cinematic-{stem}.mp4", "recording", title, "video/mp4")
     cover = _attach(client, rec, poster, f"cinematic-{stem}-poster.jpg", "image", f"Cover · {title}", "image/jpeg") if poster.exists() else None
     report = {"version": man["version"], "shown": man["shown"], "dropped": [list(d) for d in man["dropped"]][:60], "sync": man["sync"],
-              "model": man["model"], "plan_sha256": man["plan_sha256"], "seconds": man["render"]["video_s"]}
+              "model": man["model"], "plan_sha256": man["plan_sha256"], "seconds": man["render"]["video_s"], "intro": man["intro"], "title": man["title"]}
     r = client.post(f"/api/addon/jobs/{job['id']}/cinematic-video", json={"media_id": made["id"], "poster_id": cover["id"] if cover else None, "report": report})
     if r.status_code == 409:
         raise Canceled()

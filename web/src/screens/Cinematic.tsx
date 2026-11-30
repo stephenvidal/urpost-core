@@ -1,5 +1,6 @@
 import { api, type CinematicSettings } from '../api'
 import { useStore } from '../store'
+import { useState } from 'react'
 import { Notice, PageHead, Section, Skeleton, useDo, useLoad } from '../ui'
 
 const TYPES: Record<string, { label: string; hint: string }> = {
@@ -16,7 +17,8 @@ export function CinematicScreen() {
   const s = useLoad(() => api.cinematicSettings())
   const { busy, run } = useDo()
   const v = s.data
-  const save = (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate' | 'check_transcript'>>, msg: string) =>
+  const [secs, setSecs] = useState('')
+  const save = (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate' | 'check_transcript' | 'intro' | 'intro_s' | 'title_after_intro' | 'centre_label'>>, msg: string) =>
     void run(async () => { await api.saveCinematic(b); await s.reload() }, msg)
   const edit = !!v?.can_edit
   return (
@@ -42,6 +44,54 @@ export function CinematicScreen() {
               ))}
             </div>
             <p className="faint">A schedule's type is set in Services › Schedules. Any one service can still be re-made by hand from its sheet.</p>
+          </Section>
+          <Section title="How it looks">
+            <div className="stack-s">
+              <span className="row-title">The stream intro</span>
+              <div className="list">
+                {([['auto', 'Keep the recording\'s own intro', 'Found again in every recording, so a new intro just works: its pictures play with its sound, and the drawn picture starts when it ends.'],
+                  ['fixed', 'Keep a set length from the start', 'For a recording where the intro isn\'t found by itself.'],
+                  ['none', 'No intro', 'The drawn picture starts at the first second, as before.']] as const).map(([k, label, hint]) => (
+                  <label key={k} className="row" style={{ cursor: edit ? 'pointer' : 'default', alignItems: 'flex-start' }}>
+                    <input type="radio" name="intro" style={BOX} checked={v.intro === k} disabled={!edit || busy}
+                      onChange={() => k === 'fixed' && !v.intro_s ? setSecs(secs || '90') : save({ intro: k }, label)} />
+                    <span className="row-main"><span className="row-title">{label}</span><span className="faint">{hint}</span>
+                      {k === 'fixed' && (v.intro === 'fixed' || secs) && (
+                        <span className="row" style={{ gap: 8, padding: 0, border: 0 }}>
+                          <input className="input" type="number" min={1} max={600} inputMode="numeric" style={{ width: 96 }} aria-label="Intro length in seconds"
+                            value={secs || (v.intro_s ?? '')} disabled={!edit || busy} onChange={(e) => setSecs(e.target.value)} />
+                          <span className="faint">seconds</span>
+                          <button className="btn sm" disabled={!edit || busy || !(Number(secs || v.intro_s) > 0)}
+                            onClick={(e) => { e.preventDefault(); save({ intro: 'fixed', intro_s: Number(secs || v.intro_s) }, 'Intro length saved'); setSecs('') }}>Save</button>
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <span className="row-title">The lesson title</span>
+              <div className="list">
+                <div className="row" style={{ alignItems: 'flex-start' }}>
+                  <span className="row-main"><span className="row-title">Shown when the teacher says it</span><span className="faint">The title screen comes up as he announces the lesson, word by word with his voice. When it can't be found in the transcript, it is shown right after the intro instead.</span></span>
+                </div>
+                <label className="row" style={{ cursor: edit ? 'pointer' : 'default', alignItems: 'flex-start' }}>
+                  <input type="checkbox" style={BOX} checked={v.title_after_intro} disabled={!edit || busy}
+                    onChange={(e) => save({ title_after_intro: e.target.checked }, e.target.checked ? 'Title also shown after the intro' : 'Title shown only when it is said')} />
+                  <span className="row-main"><span className="row-title">Also show it right after the intro</span><span className="faint">Before the teacher speaks, as the first video did.</span></span>
+                </label>
+              </div>
+              <span className="row-title">In quiet moments</span>
+              <div className="list">
+                {([['title', 'The lesson title', 'Beside the study notes, when nothing else is on screen.'], ['series', 'The schedule name', 'The first look, e.g. “Bible study”, which also sits at the top.']] as const).map(([k, label, hint]) => (
+                  <label key={k} className="row" style={{ cursor: edit ? 'pointer' : 'default', alignItems: 'flex-start' }}>
+                    <input type="radio" name="centre" style={BOX} checked={v.centre_label === k} disabled={!edit || busy}
+                      onChange={() => save({ centre_label: k }, `${label} in quiet moments`)} />
+                    <span className="row-main"><span className="row-title">{label}</span><span className="faint">{hint}</span></span>
+                  </label>
+                ))}
+              </div>
+              <p className="faint">These apply to videos made from now on. Make a service's video again to see them on it.</p>
+            </div>
           </Section>
           <Section title="Before the video">
             <div className="list">
