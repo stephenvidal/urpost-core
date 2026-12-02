@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
@@ -9,6 +9,10 @@ import { ShareButton } from './Share'
 import { SeriesTag } from './Services'
 import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
 import { AiTools, AiWrite, PLATFORMS, PLATFORM_LIMIT, PlanFields, VersionsEditor, VersionsView, planLine } from './PostAI'
+import { PostPreview } from './PostPreview'
+
+// The picture maker brings the designer's fonts and templates, so it loads only when a post is opened.
+const PostPicture = lazy(() => import('./PostPicture').then((m) => ({ default: m.PostPicture })))
 
 /** 87.2 -> "1:27" (minutes:seconds into the recording). */
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -94,7 +98,7 @@ export function ContentScreen() {
 }
 
 function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => void; onSchedule: () => void }) {
-  const { me, entries, refresh } = useStore()
+  const { me, entries, channels, refresh } = useStore()
   const tz = me.org.timezone
   const last = c.revisions[c.revisions.length - 1]
   const [editing, setEditing] = useState(false)
@@ -122,6 +126,10 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
     { label: 'Sent', done: st === 'sent' },
   ]
   const wentOut = entries.some((e) => e.content_id === c.id && (e.deliveries.length > 0 || ['published', 'partial'].includes(e.status)))
+  // When it goes out (its scheduled time, else the plan's suggestion) and the platforms it is meant for, for the preview.
+  const when = entries.find((e) => e.content_id === c.id && e.status !== 'cancelled')
+  const previewOn = [...new Set([...(c.content_plan?.channels ?? []), ...(when?.destinations ?? c.plan?.channels ?? []).map((id) => channels.find((x) => x.id === id)?.provider)])]
+    .filter((p): p is Platform => p === 'facebook' || p === 'instagram' || p === 'youtube')
   if (c.archived_at) return (
     <Sheet title={c.title || `Content ${c.id}`} eyebrow="Archived" onClose={onClose}>
       <Notice>Archived {dateShort(c.archived_at, tz)}. It is kept exactly as it was, with every revision and approval, but can't be edited or scheduled until it's restored.</Notice>
@@ -147,6 +155,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           <Field label={service ? 'Description' : 'Text'}><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={service ? 'Description' : 'Text'} rows={6} /></Field>
           <AiTools text={text} setText={setText} ctx={{ content_id: c.id }} platforms={(c.content_plan?.channels ?? []) as Platform[]} />
           {c.kind === 'post' && <VersionsEditor text={text} versions={versions} setVersions={setVersions} platforms={(c.content_plan?.channels ?? []) as Platform[]} ctx={{ content_id: c.id }} />}
+          {c.kind === 'post' && <PostPreview title={name} text={text} versions={versions} mediaId={last.media_id ?? c.media_id} at={when?.scheduled_at ?? c.plan?.at} platforms={previewOn} />}
           <p className="muted">Saving makes revision {last.rev + 1}. {last.approved ? 'It needs approval again; until then the approved version is what goes out.' : 'Approve it once everything looks right.'}</p>
           <div className="cluster">
             <button className="btn primary" disabled={busy || !name.trim() || (text === last.body && name.trim() === c.title && JSON.stringify(versions) === JSON.stringify(savedVersions()))}>Save</button>
@@ -164,11 +173,13 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
             </div>
           ) : <Prose text={last.body} />}
           {!service && <VersionsView data={last.data} />}
+          {c.kind === 'post' && <PostPreview key={last.rev} title={c.title} text={last.body} versions={(last.data?.versions ?? {}) as Partial<Record<Platform, string>>} mediaId={last.media_id ?? c.media_id} at={when?.scheduled_at ?? c.plan?.at} platforms={previewOn} />}
           {c.content_plan && c.kind === 'post' && planLine(c.content_plan) && <span className="faint">Plan: {planLine(c.content_plan)}</span>}
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           {service && <CinematicPanel c={c} />}
           {service && <IntroClosingPanel c={c} />}
+          {c.kind === 'post' && <Suspense fallback={<Skeleton rows={1} height={60} />}><PostPicture c={c} /></Suspense>}
           {c.kind === 'broadcast' ? <CoverPanel c={c} /> : <LegacyThumbnailPanel c={c} />}
           {service && !onCalendar && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
           <div className="cluster">
@@ -329,6 +340,13 @@ function AIDetails({ c }: { c: Content }) {
           {ai.quote && <blockquote className="quote">“{ai.quote}”</blockquote>}
         </>
       )}
+      {ai.part === 'quote' && ai.quote && (
+        <>
+          <span className="row-title">Said at {mmss(ai.start ?? 0)}</span>
+          <blockquote className="quote">“{ai.quote}”</blockquote>
+        </>
+      )}
+      {ai.part === 'reminder' && <span className="faint">{ai.next_service ? `Invites people to ${ai.next_service.words}.` : 'No service was coming up when it was written, so check the day and time in it.'}</span>}
       {ai.part === 'video' && (ai.title_options?.length ?? 0) > 0 && (
         <>
           <span className="row-title">Other title ideas</span>

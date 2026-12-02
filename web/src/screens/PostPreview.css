@@ -1,0 +1,64 @@
+/* A feed card that looks like the platform's own, in light and dark. Its fonts and colours are the platforms', on
+   purpose: this is the one place the app shows someone else's look. */
+.pv {
+  --pv-bg: #ffffff; --pv-ink: #050505; --pv-dim: #65676b; --pv-line: #dadde1; --pv-link: #385898;
+  border: 1px solid var(--pv-line); border-radius: 12px; background: var(--pv-bg); color: var(--pv-ink); overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.34;
+  max-width: 500px; width: 100%; box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+.pv-instagram { --pv-link: #00376b; --pv-line: #dbdbdb; font-size: 14px; }
+.pv-youtube { --pv-link: #065fd4; --pv-line: #e5e5e5; }
+[data-theme="dark"] .pv { --pv-bg: #242526; --pv-ink: #e4e6eb; --pv-dim: #b0b3b8; --pv-line: #3e4042; --pv-link: #8ab4f8; }
+[data-theme="dark"] .pv-instagram { --pv-bg: #000000; --pv-line: #262626; --pv-link: #e0f1ff; }
+[data-theme="dark"] .pv-youtube { --pv-bg: #0f0f0f; --pv-line: #303030; --pv-link: #3ea6ff; }
+.pv-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; min-width: 0; }
+.pv-av { width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; overflow: hidden;
+  background: var(--brand); color: var(--on-brand); font: 700 14px/1 -apple-system, "Segoe UI", sans-serif; }
+.pv-av img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
+.pv-instagram .pv-av { width: 32px; height: 32px; box-shadow: 0 0 0 2px var(--pv-bg), 0 0 0 4px #d6249f; margin: 2px; }
+.pv-who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pv-who b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-who span { color: var(--pv-dim); font-size: 13px; }
+.pv-dots { color: var(--pv-dim); font-weight: 700; letter-spacing: 1px; }
+.pv-text { padding: 0 12px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pv-instagram .pv-text { padding: 2px 12px 4px; }
+.pv-dim { color: var(--pv-dim); }
+.pv-link { color: var(--pv-link); }
+.pv-more { all: unset; cursor: pointer; color: var(--pv-dim); font-weight: 600; }
+.pv-more:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pv-media { background: #000; display: grid; place-items: center; overflow: hidden; }
+.pv-media img, .pv-media video { width: 100%; display: block; }
+.pv-free img, .pv-free video { max-height: 520px; object-fit: contain; }
+.pv-square { aspect-ratio: 1 / 1; }
+.pv-square img, .pv-square video { height: 100%; object-fit: cover; }
+.pv-wide { aspect-ratio: 16 / 9; }
+.pv-wide img, .pv-wide video { height: 100%; object-fit: cover; }
+.pv-bar { display: flex; justify-content: space-around; border-top: 1px solid var(--pv-line); margin: 0 12px; padding: 6px 0; color: var(--pv-dim); font-size: 14px; font-weight: 600; }
+.pv-icons { display: flex; gap: 14px; padding: 8px 12px 4px; font-size: 20px; }
+.pv-save { margin-left: auto; }
+.pv-time { color: var(--pv-dim); font-size: 12px; padding: 0 12px 12px; }
+.pv-nomedia { aspect-ratio: 1 / 1; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--pv-dim); background: repeating-linear-gradient(45deg, transparent 0 10px, rgba(127, 127, 127, .08) 10px 20px); }
+.pv-yt { padding: 10px 12px 12px; display: grid; gap: 6px; }
+.pv-yt-title { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.pv-yt .pv-head { padding: 4px 0; }
+.pv-yt .pv-av { width: 32px; height: 32px; }
+.pv-desc { background: rgba(127, 127, 127, .12); border-radius: 10px; padding: 8px 0 0; font-size: 14px; }
+.pv-desc .pv-time { display: block; padding: 0 12px 4px; font-weight: 600; color: var(--pv-ink); }
+
+/* A post's picture maker (PostPicture.tsx). */
+.pp { border: 1px solid var(--line); border-radius: var(--r-m); padding: 12px; background: var(--surface); min-width: 0; }
+.pp-now { width: min(100%, 360px); border-radius: var(--r-s); border: 1px solid var(--line); display: block; }
+.pp-maker { min-width: 0; }
+.pp-sources { max-width: 100%; overflow-x: auto; }
+.pp-big { width: min(100%, 420px); height: auto; border-radius: var(--r-s); box-shadow: var(--shadow-1); display: block; }
+.pp-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pp-look { all: unset; cursor: pointer; display: grid; gap: 4px; border-radius: var(--r-s); padding: 3px; border: 2px solid transparent; font-size: 0.75rem; color: var(--ink2); min-width: 0; }
+.pp-look[aria-pressed="true"] { border-color: var(--brand); }
+.pp-look:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pp-small { width: 100%; height: auto; border-radius: 6px; display: block; }
+.pp-more { place-items: center; text-align: center; border: 1px dashed var(--line-strong); }
+.pp-more-mark { font-size: 1.5rem; color: var(--brand); }
+.pp-lib { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; max-height: 200px; overflow-y: auto; }
+.pp-lib button { all: unset; cursor: pointer; aspect-ratio: 1; border-radius: 6px; overflow: hidden; border: 2px solid transparent; }
+.pp-lib button[aria-pressed="true"] { border-color: var(--brand); }
+.pp-lib img { width: 100%; height: 100%; object-fit: cover; display: block; }

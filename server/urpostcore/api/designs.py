@@ -93,7 +93,11 @@ def _save_image(request: Request, auth: Auth, file: UploadFile, name: str, desig
     return m
 
 
-def _builder_jpeg(file: UploadFile, cover: bool) -> None:
+# The sizes a quick builder (thumbnail builder, a post's picture) saves: a YouTube thumbnail and the three post shapes.
+BUILDER_SIZES = {(1280, 720), (1080, 1080), (1080, 1350), (1080, 1920)}
+
+
+def _builder_jpeg(file: UploadFile, cover: bool) -> tuple[int, int]:
     """Bound input and fully decode before writing anything; MIME and magic alone are insufficient."""
     data = file.file.read(2 * 1024 * 1024 + 1)
     file.file.seek(0)
@@ -104,11 +108,12 @@ def _builder_jpeg(file: UploadFile, cover: bool) -> None:
     try:
         with Image.open(BytesIO(data), formats=["JPEG"]) as img:
             w, h = img.size
-            if not (0 < w <= 4096 and 0 < h <= 4096) or (cover and (w, h) != (1280, 720)):
+            if not (0 < w <= 4096 and 0 < h <= 4096) or (cover and (w, h) not in BUILDER_SIZES):
                 raise ValueError("Unexpected JPEG dimensions")
             img.load()
     except (OSError, ValueError, Image.DecompressionBombError):
         raise HTTPException(422, "Use a valid JPEG with the expected dimensions") from None
+    return w, h
 
 
 def _drop_image(request: Request, auth: Auth, db: Session, media_id: int | None) -> bool:
@@ -163,7 +168,7 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
         except (ValueError, AttributeError):
             raise HTTPException(422, "The create key must be a UUID") from None
         # Decode in memory before acquiring SQLite's shared writer lock.
-        _builder_jpeg(file, cover=True)
+        size = _builder_jpeg(file, cover=True)
         if frame is not None:
             _builder_jpeg(frame, cover=False)
         # SQLite's deferred SELECT is not a lock: acquire the writer lock BEFORE the lookup.
@@ -173,15 +178,15 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
             return {**_row(existing, with_doc=True), "image": media_row(auth.scope.get(MediaItem, existing.media_id))}
         layout = _doc(auth, doc)
         clean_name = _name(name)
-        if (layout["w"], layout["h"]) != (1280, 720):
-            raise HTTPException(422, "A builder design must be 1280x720")
+        if (layout["w"], layout["h"]) != size:
+            raise HTTPException(422, "A builder design must be 1280x720, or 1080 wide for a post, the same size as its picture")
         bg = layout.get("bg")
         framed = [layer for layer in layout.get("layers", []) if isinstance(layer, dict) and layer.get("type") == "image" and layer.get("media_id") == -1]
         if frame is not None and (not isinstance(bg, dict) or bg.get("media_id") is not None):
             raise HTTPException(422, "A frame needs an empty background")
         written = []
         try:
-            d = auth.scope.add(Design(name=clean_name, width=1280, height=720, doc=layout,
+            d = auth.scope.add(Design(name=clean_name, width=size[0], height=size[1], doc=layout,
                                       created_by=auth.user.id, create_key=create_key, template_id=_template(auth, template_id)))
             if frame is not None:
                 source = _save_image(request, auth, frame, f"{clean_name} frame", d.id, written)
