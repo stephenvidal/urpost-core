@@ -167,7 +167,7 @@ function BundledRow({ b, tz, onChanged, onSetUp }: { b: Bundled; tz: string; onC
         <span className="faint">{status}</span>
         {b.settings && (
           <span className="faint">
-            <Icon name="key" size={13} /> {b.settings.provider ? `${providerLabel(b.settings.provider)} · ${b.settings.model} · key ${b.settings.has_key ? 'set' : 'not set'}` : 'No AI chosen yet'}
+            <Icon name="key" size={13} /> {b.settings.uses_ask_key ? 'Uses the AI key from Settings › Ask urPost' : b.settings.provider ? `${providerLabel(b.settings.provider)} · ${b.settings.model} · key ${b.settings.has_key ? 'set' : 'not set'}` : 'No AI chosen yet'}
           </span>
         )}
         <span className="cluster" style={{ flexWrap: 'wrap', marginTop: 8 }}>

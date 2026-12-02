@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { aiOf, api, can, type Content, type PlanService } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { aiOf, api, can, type Content, type PlanProgress, type PlanService } from '../api'
 import { STAGE_LABEL, stageOf, useStore, type Stage } from '../store'
 import { ChannelTag, Empty, Icon, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad } from '../ui'
 
@@ -79,36 +79,129 @@ export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake
   )
 }
 
-const STATE: Record<PlanService['state'], string> = { none: '', working: 'Writing now', done: 'Posts written', failed: 'Last try failed' }
+const STATE: Record<PlanService['state'], string> = { none: '', working: 'Writing now', done: 'Posts written', failed: 'Stopped' }
+
+/** How many of each kind were made, in words: "1 video title, 2 clips". */
+const tally = (made: NonNullable<PlanProgress['made']>) => {
+  const n: Record<string, number> = {}
+  for (const m of made) n[m.kind] = (n[m.kind] ?? 0) + 1
+  return Object.entries(n).map(([k, c]) => `${c} ${k}${c > 1 && !k.endsWith('notes') ? 's' : ''}`).join(', ')
+}
+
+/** Where one service's posts are: the step, a real progress bar while an add-on works, why it waits, why it stopped,
+ *  and what it made (each draft opens). Shown in the sheet and above the board. */
+export function PlanProgressView({ p, onOpen }: { p: PlanProgress; onOpen?: (id: number) => void }) {
+  if (p.state === 'none') return null
+  const pct = Math.round((p.progress ?? 0) * 100)
+  const stepNo = p.step === 'drafts' ? p.steps ?? 1 : 1
+  const stepName = p.step === 'transcript' ? 'Transcript' : 'Writing the posts'
+  if (p.state === 'working') return (
+    <div className="stack-s plan-progress" data-testid="plan-progress">
+      <span className="faint">Step {stepNo} of {p.steps ?? 2} · {stepName}</span>
+      {p.phase === 'running' ? (
+        <>
+          <div className="meter" role="progressbar" aria-label={stepName} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${Math.max(3, pct)}%` }} /></div>
+          <span className="muted">{p.stage}{pct > 0 ? ` · ${pct}%` : ''}{p.worker ? ` · on ${p.worker}` : ''}</span>
+        </>
+      ) : <span className="muted"><Icon name="clock" size={14} /> {p.why}</span>}
+      {p.error && <span className="faint">The last try stopped: {p.error}{p.attempts && p.max_attempts ? ` (try ${p.attempts} of ${p.max_attempts})` : ''}</span>}
+    </div>
+  )
+  if (p.state === 'failed') return (
+    <div className="stack-s plan-progress" data-testid="plan-progress">
+      <span className="muted"><Icon name="alert" size={14} /> {p.step === 'transcript' ? 'The transcript step stopped' : 'Writing the posts stopped'}: {p.error}</span>
+    </div>
+  )
+  const made = (p.made ?? []).filter((m) => !m.archived)
+  return (
+    <div className="stack-s plan-progress" data-testid="plan-progress">
+      <span className="muted"><Icon name="check" size={14} /> {made.length ? `Wrote ${made.length} draft${made.length > 1 ? 's' : ''}: ${tally(made)}. They wait in To review.` : 'Finished, but no draft came back.'}</span>
+      {made.length > 0 && onOpen && (
+        <span className="cluster" style={{ flexWrap: 'wrap' }}>
+          {made.map((m) => <button key={m.id} className="btn sm" onClick={() => onOpen(m.id)}>{m.title || `Post ${m.id}`}</button>)}
+        </span>
+      )}
+      {(p.notes ?? []).map((n) => <span key={n} className="faint">{n}</span>)}
+    </div>
+  )
+}
+
+const PLANS_CHANGED = 'urpost:plans'
+
+/** Keeps a list of services fresh: every few seconds while anything is being written, else every half minute. */
+function usePlanServices(onDone?: () => void) {
+  const list = useLoad(() => api.planServices())
+  const working = (list.data ?? []).some((s) => s.state === 'working')
+  const was = useRef(working)
+  useEffect(() => {  // a run started elsewhere on the page (the sheet) wakes every list at once
+    const wake = () => void list.reload()
+    window.addEventListener(PLANS_CHANGED, wake)
+    return () => window.removeEventListener(PLANS_CHANGED, wake)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (was.current && !working) onDone?.()  // new drafts arrived: the board picks them up now, not in 20 s
+    was.current = working
+    const t = window.setInterval(() => void list.reload(), working ? 4000 : 30_000)
+    return () => window.clearInterval(t)
+  }, [working]) // eslint-disable-line react-hooks/exhaustive-deps
+  return list
+}
+
+/** Above the board: posts being written right now, and ones that just finished, so progress is never out of sight. */
+export function WritingNow({ onOpen }: { onOpen: (id: number) => void }) {
+  const { refresh } = useStore()
+  const list = usePlanServices(() => void refresh())
+  const recent = Date.now() - 3 * 3600_000
+  const shown = (list.data ?? []).filter((s) => s.state === 'working' || ((s.state === 'done' || s.state === 'failed') && +new Date(s.updated_at ?? 0) > recent))
+  if (!shown.length) return null
+  return (
+    <section className="card pad stack-s" aria-label="Posts being written" data-testid="writing-now">
+      <h3 className="h-card">{shown.some((s) => s.state === 'working') ? 'Writing posts now' : 'Posts just written'}</h3>
+      {shown.map((s) => (
+        <div className="stack-s" key={s.broadcast_id}>
+          <span className="spread"><span className="row-title">{s.title}</span>{STATE[s.state] && <Pill tone={s.state === 'failed' ? 'bad' : s.state === 'done' ? 'ok' : 'gold'}>{STATE[s.state]}</Pill>}</span>
+          <PlanProgressView p={s} onOpen={onOpen} />
+        </div>
+      ))}
+    </section>
+  )
+}
 
 /** "Make posts from this service": pick one that aired, and what to write if its schedule has no plan. */
-export function MakePostsSheet({ onClose }: { onClose: () => void }) {
+export function MakePostsSheet({ onClose, onOpen, focus }: { onClose: () => void; onOpen?: (id: number) => void; focus?: number }) {
   const { me, refresh } = useStore()
-  const list = useLoad(() => api.planServices())
+  const list = usePlanServices(() => void refresh())
   const { busy, run } = useDo()
   const [parts, setParts] = useState<string[]>(['clips', 'post'])
   const tz = me.org.timezone
   const toggle = (p: string) => setParts(parts.includes(p) ? parts.filter((x) => x !== p) : [...parts, p])
+  const rows = [...(list.data ?? [])].sort((a, b) => (a.broadcast_id === focus ? -1 : b.broadcast_id === focus ? 1 : 0))
   return (
     <Sheet title="Make posts from a service" eyebrow="Posts" onClose={onClose}>
-      <p className="muted">urPost writes a transcript if there isn't one, then drafts posts in your brand voice. Everything arrives as a draft for an Admin to approve.</p>
+      <p className="muted">urPost writes a transcript if there isn't one, then drafts posts in your brand voice. Everything arrives as a draft for an Admin to approve. You can close this: progress also shows above the board.</p>
       <div className="stack-s"><span className="eyebrow">If the schedule has no plan, write</span>
         {[['video', 'A video title and description'], ['clips', 'Clip captions'], ['post', 'Study notes']].map(([k, l]) => (
           <label className="check" key={k}><input type="checkbox" checked={parts.includes(k)} onChange={() => toggle(k)} />{l}</label>
         ))}
       </div>
-      {!list.data ? <Skeleton rows={2} /> : list.data.length === 0 ? <Empty icon="calendar" title="No finished service yet">A service that has aired in the last 60 days shows here.</Empty> : (
+      {list.error && <p className="muted">{list.error}</p>}
+      {!list.data ? <Skeleton rows={2} /> : rows.length === 0 ? <Empty icon="calendar" title="No finished service yet">A service that has aired in the last 60 days shows here.</Empty> : (
         <div className="list">
-          {list.data.map((s) => (
-            <div className="row" key={s.broadcast_id}>
-              <span className="row-main">
-                <span className="row-title">{s.title}</span>
-                <span className="faint">{dateShort(s.ended_at, tz)} · {s.series ?? 'No schedule'}{s.plan_lines ? ` · plan of ${s.plan_lines}` : ''}</span>
+          {rows.map((s) => (
+            <div className="row stack-s" key={s.broadcast_id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}>
+              <span className="spread" style={{ alignItems: 'flex-start', gap: 12 }}>
+                <span className="row-main">
+                  <span className="row-title">{s.title}</span>
+                  <span className="faint">{dateShort(s.ended_at, tz)} · {s.series ?? 'No schedule'}{s.plan_lines ? ` · plan of ${s.plan_lines}` : ''}</span>
+                </span>
+                {STATE[s.state] && <Pill tone={s.state === 'failed' ? 'bad' : s.state === 'done' ? 'ok' : 'gold'}>{STATE[s.state]}</Pill>}
               </span>
-              {STATE[s.state] && <Pill tone={s.state === 'failed' ? 'bad' : ''}>{STATE[s.state]}</Pill>}
-              <button className="btn sm" disabled={busy || s.state === 'working' || (!s.plan_lines && parts.length === 0)} onClick={async () => {
-                if (await run(() => api.makePosts(s.broadcast_id, s.plan_lines ? [] : parts), 'Writing posts. They will appear in To review')) { await list.reload(); await refresh() }
-              }}>{s.state === 'done' ? 'Write more' : 'Make posts'}</button>
+              <PlanProgressView p={s} onOpen={onOpen ? (id) => { onClose(); onOpen(id) } : undefined} />
+              <span className="cluster">
+                <button className="btn sm" disabled={busy || s.state === 'working' || (!s.plan_lines && parts.length === 0)} onClick={async () => {
+                  if (await run(() => api.makePosts(s.broadcast_id, s.plan_lines ? [] : parts), 'Started. Progress shows here and above the board')) { window.dispatchEvent(new Event(PLANS_CHANGED)); await refresh() }
+                }}>{s.state === 'done' ? 'Write more' : s.state === 'failed' ? 'Try again' : 'Make posts'}</button>
+              </span>
             </div>
           ))}
         </div>

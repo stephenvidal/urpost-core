@@ -141,7 +141,8 @@ def test_only_owners_and_admins_manage_them(app, owner):
 
 def test_the_ai_key_is_sealed_never_shown_and_only_the_drafts_addon_reads_it(app, owner):
     row = set_ai(owner)
-    assert row["settings"] == {"provider": "anthropic", "model": "claude-opus-5-5", "base_url": "", "has_key": True, "ready": True}
+    assert row["settings"] == {"provider": "anthropic", "model": "claude-opus-5-5", "base_url": "", "has_key": True, "ready": True,
+                               "uses_ask_key": False}
     assert "sk-ant-secret" not in json.dumps(owner.get("/api/addons/bundled").json())
     with app.state.session_factory() as db:
         from urpostcore.models import AddonSetting, AuditEvent

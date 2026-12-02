@@ -29,6 +29,8 @@ import httpx
 
 import article
 
+WORKER = os.environ.get("URPOST_WORKER_NAME") or os.environ.get("HOSTNAME") or "AI drafts"
+
 KIND = "draft"
 PARTS = ("video", "clips", "post")  # what a draft job can write; the request names which
 MAX_TRANSCRIPT_CHARS = 400_000  # about a four-hour service; longer ones are refused rather than cut silently
@@ -242,8 +244,11 @@ def payload_of(job: dict) -> dict:
     return job.get("payload") or {}
 
 
-def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> dict:
+def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str,
+           say: Callable[[str, float], None] = lambda stage, progress: None) -> dict:
+    """Writes the drafts asked for. `say` tells core what it is doing now, so the app can show it."""
     media_id = job["subject"]["media_id"]
+    say("Reading the transcript", 0.05)
     info = client.get(f"/api/addon/media/{media_id}").raise_for_status().json()
     segments = [s for s in _get_transcript(client, media_id, job.get("payload") or {}).get("segments", []) if s.get("text")]
     if not segments:
@@ -264,6 +269,7 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> di
     base = {"recording_id": media_id, "job_id": job["id"], "model": writer.name, "brand_rev": voice.get("rev")}
     result: dict[str, Any] = {"content_ids": made, "parts": parts, "clips": 0, "notes": 0, "model": writer.name, "brand_rev": voice.get("rev")}
     if "video" in parts or "clips" in parts:
+        say("Writing the " + " and ".join(w for p, w in (("video", "video title"), ("clips", "clip captions")) if p in parts), 0.15)
         raw = writer.write(system, prompt)
         try:
             answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
@@ -285,7 +291,10 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str) -> di
                 }).raise_for_status().json()
                 made.append(d["content_id"])
             result["clips"] = len(clips)
+    if "post" in parts:
+        say("Writing the study notes", 0.55 if len(parts) > 1 else 0.15)
     result["article"] = write_article(client, job, writer, org_name, info, segments, voice, base, made) if "post" in parts else "not asked for"
+    say("Saving the drafts", 0.97)
     return result
 
 
@@ -339,14 +348,23 @@ class _Beat:
 
     def __init__(self, client: httpx.Client, job_id: int, every: float = 30) -> None:
         self.stop = threading.Event()
-        self.t = threading.Thread(target=self._run, args=(client, job_id, every), daemon=True)
+        self.client, self.job_id, self.now = client, job_id, {}
+        self.t = threading.Thread(target=self._run, args=(every,), daemon=True)
 
-    def _run(self, client: httpx.Client, job_id: int, every: float) -> None:
+    def _send(self) -> None:
+        try:
+            self.client.post(f"/api/addon/jobs/{self.job_id}/heartbeat", json={**self.now, "worker": WORKER})
+        except httpx.HTTPError:
+            pass
+
+    def say(self, stage: str, progress: float) -> None:
+        """What it is doing now, sent at once (and again with every beat)."""
+        self.now = {"stage": stage, "progress": progress}
+        self._send()
+
+    def _run(self, every: float) -> None:
         while not self.stop.wait(every):
-            try:
-                client.post(f"/api/addon/jobs/{job_id}/heartbeat", json={})
-            except httpx.HTTPError:
-                pass
+            self._send()
 
     def __enter__(self) -> _Beat:
         self.t.start()
@@ -365,8 +383,8 @@ def work_once(client: httpx.Client, writer_for: Callable[[dict], Writer] = make_
     if not job:
         return False
     try:
-        with _Beat(client, job["id"]):
-            result = handle(client, job, writer_for(conf["settings"]), conf.get("org", {}).get("name", ""))
+        with _Beat(client, job["id"]) as beat:
+            result = handle(client, job, writer_for(conf["settings"]), conf.get("org", {}).get("name", ""), beat.say)
     except AIError as e:
         client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": str(e), "retry": e.retry})
     except Exception as e:  # noqa: BLE001  report it; core decides whether to retry

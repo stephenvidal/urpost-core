@@ -4,7 +4,7 @@ import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer, JobStatus } from './Library'
-import { Board, MakePostsSheet } from './Board'
+import { Board, MakePostsSheet, WritingNow } from './Board'
 import { SeriesTag } from './Services'
 import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
 
@@ -20,13 +20,14 @@ export function ContentScreen() {
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
-  const [making, setMaking] = useState(false)
+  const [making, setMaking] = useState<boolean | number>(false)
   const [view, setView] = useState<View>(() => { try { return localStorage.getItem('urpost.postsView') === 'list' ? 'list' : 'board' } catch { return 'board' } })
   const pick = (v: View) => { setView(v); try { localStorage.setItem('urpost.postsView', v) } catch { /* a remembered view is a convenience only */ } }
   const tz = me.org.timezone
 
   useEffect(() => {
     if (open?.content) { setSelected(open.content); clearOpen() }
+    else if (open?.makePosts || open?.waiting) { setMaking(open.makePosts ?? true); clearOpen() }
   }, [open, clearOpen])
 
   const archived = content.filter((c) => c.archived_at)
@@ -47,6 +48,7 @@ export function ContentScreen() {
         <button aria-pressed={view === 'board'} onClick={() => pick('board')}>Board</button>
         <button aria-pressed={view === 'list'} onClick={() => pick('list')}>List</button>
       </div></div>
+      <WritingNow onOpen={setSelected} />
       {view === 'board' && (ready ? <Board onOpen={setSelected} onMake={() => setMaking(true)} /> : <Skeleton rows={4} />)}
       {view === 'list' && <div><div className="seg" role="group" aria-label="Filter">
         {(['all', 'needs', 'approved', ...(archived.length || filter === 'archived' ? ['archived'] : [])] as Filter[]).map((f) => (
@@ -82,7 +84,7 @@ export function ContentScreen() {
         </div>
       ))}
 
-      {making && <MakePostsSheet onClose={() => setMaking(false)} />}
+      {making !== false && <MakePostsSheet focus={typeof making === 'number' ? making : undefined} onOpen={setSelected} onClose={() => setMaking(false)} />}
       {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { const id = current?.id; setSelected(null); go('calendar', { schedule: id ?? true }) }} />}
       {creating && <NewSheet onClose={() => setCreating(false)} onSaved={async (c) => { await refresh(); setCreating(false); setSelected(c.id) }} />}
     </>

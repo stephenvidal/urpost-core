@@ -113,7 +113,7 @@ export function LiveRoomScreen() {
           <h2>Done</h2>
           <p className="muted">The receipt is on the service. Posts from it can be drafted now.</p>
           <div className="cluster">
-            <button className="btn primary" onClick={() => go('content', { waiting: true })}><Icon name="spark" size={18} />Make posts from this</button>
+            <button className="btn primary" onClick={() => go('content', { makePosts: room.id })}><Icon name="spark" size={18} />Make posts from this</button>
             <button className="btn" onClick={() => go('services', { entry: room.entry_id })}>See the receipt</button>
           </div>
         </section>
