@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from . import addons, series as series_svc
-from .models import Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, as_utc, now
+from .models import AddonToken, Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, as_utc, now
 from .scope import Scope
 
 PURPOSES = ("video", "clip", "notes")  # the video's title and description, a clip caption, the study notes
@@ -86,6 +86,17 @@ def _plan_for(scope: Scope, bc: Broadcast) -> tuple[Series, dict] | None:
     return s, plan
 
 
+def source_media(scope: Scope, media_id: int) -> int:
+    """The recording a service's words come from. A cinematic version (or any recording an add-on made from another) is
+    drawn over its original and keeps its timeline, so the transcript, the drafts and the clips all use the original."""
+    m = scope.get(MediaItem, media_id)
+    if m is not None and m.parent_id and m.kind == "recording":
+        p = scope.get(MediaItem, m.parent_id)
+        if p is not None and p.removed_at is None and p.kind == "recording":
+            return p.id
+    return media_id
+
+
 def _transcript_of(scope: Scope, media_id: int) -> int | None:
     for m in scope.all(MediaItem, MediaItem.parent_id == media_id, MediaItem.removed_at.is_(None), order_by=MediaItem.id.desc()):
         if m.filename == "transcript.json":
@@ -111,7 +122,7 @@ def on_broadcast_ended(scope: Scope, bc: Broadcast) -> None:
         start(scope, bc, hit[0], hit[1], parts_of(hit[1]))
 
 
-def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None) -> str:
+def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None, ai_ready: bool = True) -> str:
     """A person asks for posts from a service that aired. The schedule's plan is used when it has one (its day, time
     and channels become suggestions); otherwise `parts` says what to write. Returns a short plain-words status."""
     if bc.status != "completed" or bc.started_at is None:
@@ -130,6 +141,15 @@ def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None) -> str:
         chosen = parts_of(plan)
     else:
         raise PlanError("Choose what to write: video, clips or post")
+    # Say what is missing now, not after an hour of transcribing: the drafts step needs an add-on and an AI key.
+    kinds = addons.registered_kinds(scope)
+    needs_transcript = _transcript_of(scope, source_media(scope, bc.media_id)) is None
+    if needs_transcript and "transcribe" not in kinds:
+        raise PlanError("Turn on the Transcripts add-on first (Settings › Add-ons)")
+    if "draft" not in kinds:
+        raise PlanError("Turn on the AI drafts add-on first (Settings › Add-ons)")
+    if not ai_ready:
+        raise PlanError("The AI drafts add-on has no AI key yet. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost")
     if not start(scope, bc, s, plan, chosen):
         raise PlanError("Turn on the Transcripts and AI drafts add-ons first")
     return "started"
@@ -137,13 +157,17 @@ def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None) -> str:
 
 def start(scope: Scope, bc: Broadcast, s: Series | None, plan: dict | None, parts: list[str]) -> bool:
     """Queues the transcript (when there is none) and then the drafts. False when no add-on can take the work."""
-    media_id = bc.media_id
+    media_id = source_media(scope, bc.media_id)
     name = s.name if s else "Service"
     tid = _transcript_of(scope, media_id)
     mark = {"plan_broadcast_id": bc.id, "plan_series_id": s.id if s else None, "parts": parts}
     if tid is not None:
         return _queue_drafts(scope, s, bc, tid, parts)
-    job = addons.queue_if_taken(scope, "transcribe", {"media_id": media_id}, mark)
+    job = _open_job(scope, "transcribe", media_id)
+    if job is not None:  # already being transcribed (a person tapped Transcribe, or the cinematic study asked): follow it
+        job.payload = {**(job.payload or {}), **mark}
+    else:
+        job = addons.queue_if_taken(scope, "transcribe", {"media_id": media_id}, mark)
     if job is None:
         scope.audit("postplan.waiting", str(bc.id), series=name, reason="No transcript add-on is turned on")
         return False
@@ -151,12 +175,22 @@ def start(scope: Scope, bc: Broadcast, s: Series | None, plan: dict | None, part
     return True
 
 
+def _open_job(scope: Scope, kind: str, media_id: int) -> Job | None:
+    return next((j for j in scope.all(Job, Job.kind == kind, Job.status.in_(("queued", "leased")))
+                 if (j.subject or {}).get("media_id") == media_id), None)
+
+
 def _queue_drafts(scope: Scope, s: Series | None, bc: Broadcast, transcript_id: int, parts: list[str]) -> bool:
     tz = series_svc.org_tz(scope.db, scope.org_id)
     day = as_utc(bc.started_at or now()).astimezone(tz)
     payload = {"parts": parts, "transcript_media_id": transcript_id, "plan_broadcast_id": bc.id,
                "plan_series_id": s.id if s else None, "service_date": f"{day:%B} {day.day}, {day.year}"}
-    job = addons.queue_if_taken(scope, "draft", {"media_id": bc.media_id}, payload)
+    media_id = source_media(scope, bc.media_id)
+    job = addons.queue_if_taken(scope, "draft", {"media_id": media_id}, payload)
+    if job is None and _open_job(scope, "draft", media_id) is not None:
+        # Drafts for this recording are already being written (asked for from the Library): one at a time, so this one
+        # waits behind it instead of being lost.
+        job = addons.enqueue(scope, "draft", {"media_id": media_id}, payload)
     if job is None:
         scope.audit("postplan.waiting", str(bc.id), series=s.name if s else "Service", reason="No AI drafts add-on is turned on")
         return False
@@ -174,8 +208,10 @@ def after_job(scope: Scope, job: Job, result: dict) -> None:
     if job.kind == "transcribe":
         tid = (result or {}).get("transcript_media_id")
         if tid and (result or {}).get("segments"):
-            _queue_drafts(scope, s, bc, tid, p.get("parts") or (parts_of(s.post_plan) if s and s.post_plan else []))
+            if not _queue_drafts(scope, s, bc, tid, p.get("parts") or (parts_of(s.post_plan) if s and s.post_plan else [])):
+                job.result = {**(job.result or {}), "plan_stopped": "The transcript is ready, but no AI drafts add-on is turned on"}
         else:
+            job.result = {**(job.result or {}), "plan_stopped": "The recording has no speech to write from"}
             scope.audit("postplan.waiting", str(bc.id), series=s.name if s else "Service", reason="The recording has no speech to write from")
     elif job.kind == "draft" and s is not None and (s.post_plan or {}).get("lines"):
         suggest(scope, s, s.post_plan, bc, [int(i) for i in (result or {}).get("content_ids") or []])
@@ -205,3 +241,79 @@ def suggest(scope: Scope, s: Series, plan: dict, bc: Broadcast, content_ids: lis
         given += 1
     scope.audit("postplan.drafted", str(bc.id), series=s.name, drafts=len(content_ids), suggested=given)
     return given
+
+
+# ---- Where a service's posts are, in words a person can act on ---------------------------------------------
+SEEN_RECENTLY_S = 180  # an add-on that is running asks for work every few seconds
+STEP = {"transcribe": "transcript", "draft": "drafts"}
+KIND_WORDS = {"video": "video title", "clip": "clip", "article": "study notes"}
+
+
+def plan_jobs(scope: Scope, bc_id: int) -> list[Job]:
+    return [j for j in scope.all(Job, Job.kind.in_(("transcribe", "draft")), order_by=Job.id)
+            if (j.payload or {}).get("plan_broadcast_id") == bc_id]
+
+
+def _why_waiting(scope: Scope, j: Job, ai_ready: bool) -> str:
+    t = now()
+    if j.not_before is not None and as_utc(j.not_before) > t:
+        return "Waiting a moment before trying again"
+    takers = [x for x in scope.all(AddonToken, AddonToken.revoked_at.is_(None)) if j.kind in (x.kinds or [])]
+    if not takers:
+        return "No add-on that does this is turned on. Turn it on in Settings › Add-ons"
+    if j.kind == "draft" and not ai_ready:
+        return "Waiting for an AI key. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost"
+    seen = [as_utc(x.last_used_at) for x in takers if x.last_used_at]
+    if not seen:
+        return "The add-on hasn't started yet. If this stays, check that it is running"
+    if (t - max(seen)).total_seconds() > SEEN_RECENTLY_S:
+        return "The add-on hasn't asked for work recently. It may be stopped"
+    if j.kind not in addons.LIGHT_KINDS and addons.broadcast_near(scope.db):
+        return "Waiting until the live service is over, so the broadcast keeps the computer to itself"
+    ahead = sum(1 for o in scope.all(Job, Job.kind == j.kind, Job.status.in_(("queued", "leased"))) if o.id < j.id)
+    return f"In line behind {ahead} other job{'s' if ahead != 1 else ''}" if ahead else "Starting in a moment"
+
+
+def _made(scope: Scope, ids: list[int]) -> list[dict]:
+    out = []
+    for cid in ids:
+        c = scope.get(ContentItem, int(cid))
+        if c is None:
+            continue
+        revs = scope.all(Revision, Revision.content_id == c.id)
+        last = max(revs, key=lambda r: r.rev) if revs else None
+        part = (((last.data if last else None) or {}).get("ai") or {}).get("part")
+        out.append({"id": c.id, "title": c.title, "kind": KIND_WORDS.get(part, "post"), "archived": c.archived_at is not None})
+    return out
+
+
+def status(scope: Scope, bc_id: int, ai_ready: bool = True) -> dict:
+    """The latest attempt at this service's posts: which step it is on, how far along, why it waits or stopped, and
+    what it made. `state` is none | working | done | failed."""
+    jobs = plan_jobs(scope, bc_id)
+    if not jobs:
+        return {"state": "none"}
+    j = jobs[-1]
+    step = STEP[j.kind]
+    base = {"step": step, "steps": 2 if any(x.kind == "transcribe" for x in jobs[-2:]) else 1, "job_id": j.id,
+            "attempts": j.attempts, "max_attempts": j.max_attempts, "updated_at": as_utc(j.updated_at).isoformat()}
+    if j.status == "queued":
+        return {**base, "state": "working", "phase": "waiting", "progress": 0.0, "why": _why_waiting(scope, j, ai_ready),
+                "error": j.error if j.attempts else None}
+    if j.status == "leased":
+        default = "Listening to the recording" if j.kind == "transcribe" else "Writing with the AI"
+        return {**base, "state": "working", "phase": "running", "progress": j.progress or 0.0,
+                "stage": j.stage or default, "worker": j.worker, "error": j.error if j.attempts > 1 else None}
+    if j.status in ("failed", "canceled"):
+        return {**base, "state": "failed", "error": j.error or ("Cancelled" if j.status == "canceled" else "It stopped without a reason")}
+    r = j.result or {}
+    if j.kind == "transcribe":  # the transcript is done but no drafts job followed it
+        return {**base, "state": "failed", "error": r.get("plan_stopped") or "The transcript is ready, but the drafts weren't started"}
+    made = _made(scope, r.get("content_ids") or [])
+    notes = []
+    if "clips" in (r.get("parts") or []) and not r.get("clips"):
+        notes.append("No clip passed the checks (10 to 90 seconds, words really said in the recording)")
+    art = str(r.get("article") or "")
+    if art.startswith(("held:", "not written:")):
+        notes.append("Study notes " + art.replace("held:", "held back:", 1))
+    return {**base, "state": "done", "made": made, "notes": notes, "finished_at": as_utc(j.updated_at).isoformat()}

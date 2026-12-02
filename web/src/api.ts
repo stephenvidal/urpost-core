@@ -67,7 +67,14 @@ export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
 export type PlanLine = { purpose: 'video' | 'clip' | 'notes'; weekday: number; time: string; channels: number[] }
 export type PostPlan = { enabled: boolean; lines: PlanLine[] }
-export type PlanService = { broadcast_id: number; title: string; series: string | null; ended_at: string; plan_lines: number; state: 'none' | 'working' | 'done' | 'failed' }
+/** Where a service's posts are: which step, how far, why it waits or stopped, and what it made (postplan.status). */
+export type PlanProgress = {
+  state: 'none' | 'working' | 'done' | 'failed'
+  step?: 'transcript' | 'drafts'; steps?: number; phase?: 'waiting' | 'running'; progress?: number
+  why?: string; stage?: string; worker?: string | null; error?: string | null; attempts?: number; max_attempts?: number
+  made?: { id: number; title: string; kind: string; archived: boolean }[]; notes?: string[]; finished_at?: string; updated_at?: string
+}
+export type PlanService = { broadcast_id: number; title: string; series: string | null; ended_at: string; plan_lines: number } & PlanProgress
 export type Series = {
   id: number
   name: string
@@ -237,7 +244,7 @@ export type ReviewState = { transcript_id: number | null; addon: boolean; ai: bo
 export type ReviewDecision = { id: number; action: 'accept' | 'keep'; text?: string; remember?: boolean }
 /** What the cinematic add-on reports beside its revision (Revision.data.cinematic). */
 export type CinematicInfo = { job_id: number; media_id: number; poster_id?: number; version?: string; shown?: { centre: number; notes: number; parts: number }; dropped?: [string, string, string][]; sync?: { ok: boolean; problems: string[]; unchecked: number }; model?: string; seconds?: number; intro?: { end: number; how: string }; title?: { text: string; said_at: number | null; source: string; after_intro: boolean } }
-export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean }
+export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean; uses_ask_key?: boolean }
 export type Bundled = { slug: string; name: string; blurb: string; kinds: string[]; scopes: string[]; installed: boolean; on: boolean; token_id: number | null; last_used_at: string | null; settings: AISettings | null }
 /** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */
 export type ArticleCheck = { text: string; status: 'pass' | 'flag' | 'person' | 'wait'; detail: string }
@@ -436,7 +443,7 @@ export const api = {
   bin: () => call<BinItem[]>('GET', '/api/bin'),
   restoreFromBin: (kind: BinItem['kind'], id: number) => call('POST', `/api/bin/${kind}/${id}/restore`),
   planServices: () => call<PlanService[]>('GET', '/api/postplan/services'),
-  makePosts: (broadcast_id: number, parts: string[]) => call<{ state: string }>('POST', '/api/postplan/run', { broadcast_id, parts }),
+  makePosts: (broadcast_id: number, parts: string[]) => call<PlanProgress>('POST', '/api/postplan/run', { broadcast_id, parts }),
   setPostPlan: (id: number, plan: PostPlan) => call<Series>('PUT', `/api/series/${id}/post-plan`, plan),
   removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
   streambox: () => call<Streambox>('GET', '/api/streambox'),

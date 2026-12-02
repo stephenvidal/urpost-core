@@ -79,8 +79,10 @@ def _public_settings(request: Request, scope: Scope, slug: str) -> dict | None:
         return None
     row = _settings_of(scope, slug)
     data = request.app.state.box.open(row.sealed) if row else {}
+    own = bool(data.get("provider") and data.get("model") and data.get("api_key"))
+    shared = not own and slug == addons.AI_BUNDLE and addons.ai_ready(scope, request.app.state.box, request.app.state.settings)
     return {"provider": data.get("provider") or None, "model": data.get("model") or "", "base_url": data.get("base_url") or "",
-            "has_key": bool(data.get("api_key")), "ready": bool(data.get("provider") and data.get("model") and data.get("api_key"))}
+            "has_key": bool(data.get("api_key")), "ready": own or shared, "uses_ask_key": shared}
 
 
 def _bundled_row(request: Request, scope: Scope, slug: str) -> dict:
@@ -404,9 +406,13 @@ def addon_settings(request: Request, a: AddonAuth = Depends(addon("jobs.work")))
     on another computer. Any other key gets nothing."""
     org = a.scope.db.get(Organization, a.scope.org_id)
     slug = addons.settings_slug(a.token)
-    row = _settings_of(a.scope, slug) if slug else None
-    return {"org": {"name": org.name if org else "", "timezone": org.timezone if org else "UTC"},
-            "settings": request.app.state.box.open(row.sealed) if row else {}}
+    if slug == addons.AI_BUNDLE:  # its own key, else the Ask urPost key (or URPOST_AI_* in private.env)
+        found = addons.ai_settings(a.scope, request.app.state.box, request.app.state.settings)
+        settings = {k: v for k, v in found.items() if k != "source"}
+    else:
+        row = _settings_of(a.scope, slug) if slug else None
+        settings = request.app.state.box.open(row.sealed) if row else {}
+    return {"org": {"name": org.name if org else "", "timezone": org.timezone if org else "UTC"}, "settings": settings}
 
 
 @router.get("/api/addon/brand")
