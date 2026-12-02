@@ -813,3 +813,4 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .ready-row.todo { flex-wrap: wrap; }
 .ready-fixes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 @media (max-width: 520px) { .ready-row.todo .ready-fixes { flex-basis: 100%; justify-content: flex-start; padding-left: 52px; } }
+.expiry-note { display: inline-flex; align-items: center; gap: 6px; }

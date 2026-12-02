@@ -193,6 +193,9 @@ def derive(db: Session, ev: AuditEvent) -> tuple[Found, int | None] | None:
         return ("problem", f"Waiting on an add-on: {what}",
                 f"Work for {what} has waited {waited} minutes and nothing that makes them has checked in for a while. "
                 "If it runs on another computer, check that it is on and online. Nothing is lost; the work starts when it returns."), None
+    if ev.action == "channel.expiring":
+        from .logins import describe as describe_login
+        return describe_login(d), None
     if ev.action == "limits.over":
         from .limits import describe as describe_limit
         return describe_limit(d), None

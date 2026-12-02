@@ -30,7 +30,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import addons, alerts as alerts_mod, askai, backup, comments, heartbeat, images, offsite, r2
+from . import addons, alerts as alerts_mod, askai, backup, comments, heartbeat, images, logins, offsite, r2
 from .models import AddonToken, Alert, Channel, Organization, ServerState, as_utc
 from .scope import Scope
 
@@ -258,6 +258,9 @@ def parts(settings, db: Session, box, org_id: int, streambox=None, now: datetime
     for ch in scope.all(Channel, Channel.status != "removed", order_by=Channel.id):
         if ch.status == "error":
             state, detail = "broken", (ch.last_error or "The login stopped working.")[:200]
+        elif ch.status == "connected" and logins.days_left(ch) is not None and logins.days_left(ch) <= logins.WARN_DAYS[0]:
+            n = logins.days_left(ch)
+            state, detail = "quiet", f"Login expires {'today' if n == 0 else 'tomorrow' if n == 1 else f'in {n} days'}. Reconnect it in Channels."
         elif ch.status == "connected":
             state, detail = "ok", "Login checked."
         else:

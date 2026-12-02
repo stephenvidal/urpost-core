@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .. import logins
 from ..deps import Auth, current, require
 from ..models import Broadcast, CalendarEntry, Channel, ContentItem, as_utc, now
 
@@ -35,6 +36,7 @@ def _row(ch: Channel) -> dict:
         "external_name": ch.external_name, "status": ch.status, "last_error": ch.last_error,
         "last_checked_at": ch.last_checked_at.isoformat() if ch.last_checked_at else None,
         "has_login": bool(ch.sealed), "removed": ch.status == "removed",
+        **logins.view(ch),
     }
 
 
@@ -114,6 +116,7 @@ def edit_channel(channel_id: int, body: ChannelPatch, request: Request, auth: Au
     if login:
         ch.sealed = request.app.state.box.seal(login)
         ch.status, ch.last_error = "unchecked", None
+        ch.login_expires_at = ch.login_expiry_kind = ch.login_expiry_checked_at = None  # asked again with the new login
     auth.scope.audit("channel.edit", str(ch.id), renamed=body.name is not None, new_login=bool(login))
     return _row(ch)
 
@@ -165,4 +168,5 @@ def check_channel(channel_id: int, request: Request, auth: Auth = Depends(requir
     except Exception as e:  # any failure means a person must look before the next send
         ch.status, ch.last_error = "error", str(e)[:500]
     ch.last_checked_at = now()
+    logins.refresh(auth.scope.db, request.app.state.box, ch)  # when the login ends, if the platform says
     return _row(ch)

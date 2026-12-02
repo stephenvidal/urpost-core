@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, can, type Content, type Entry } from '../api'
+import { api, can, expiringSoon, expiryWords, type Content, type Entry } from '../api'
 import { OnAirBar } from './LiveRoom'
 import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
@@ -46,6 +46,7 @@ export function TodayScreen() {
   }
   if (can(me, 'channels.manage')) {
     for (const ch of channels) if (ch.status === 'error') needs.push({ key: `c${ch.id}`, tone: 'bad', icon: 'channels', label: 'Login needs attention', title: ch.name, detail: ch.last_error ?? '', onClick: () => go('channels') })
+    else if (ch.status === 'connected' && expiringSoon(ch)) needs.push({ key: `x${ch.id}`, tone: 'warn', icon: 'clock', label: expiryWords(ch)!, title: ch.name, detail: 'Sign in again in Channels so services and posts keep going out.', onClick: () => go('channels') })
   }
 
   const sent = entries.flatMap((e) => e.deliveries.filter((d) => d.status === 'sent' && d.sent_at).map((d) => ({ e, d })))
@@ -172,7 +173,9 @@ function Readiness({ entry, content, onReview }: { entry: Entry; content?: Conte
   const before = content ? lastThumbnail(content, all) : null
   const setThumb = (id: number) => run(async () => { await api.setCovers(content!.id, { expected_rev: last!.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: id }); await refresh() }, 'Thumbnail chosen. It needs approving with the rest.')
   const dests = entry.destinations.map((id) => channels.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c)
-  const broken = dests.filter((c) => c.status !== 'connected')
+  // A login that ends before the service starts is as good as broken for it.
+  const endsFirst = (c: (typeof dests)[number]) => !!c.login_expires_at && +new Date(c.login_expires_at) <= +new Date(entry.scheduled_at)
+  const broken = dests.filter((c) => c.status !== 'connected' || endsFirst(c))
   const checks: Check[] = [
     { key: 'video', label: 'Video in the library', ok: !!(rev?.media_id ?? content?.media_id), fixes: mayWrite ? [{ label: 'Choose a video', primary: true, run: open }] : [] },
     { key: 'words', label: 'Title and description', ok: !!content?.title && !!rev?.body.trim(), fixes: mayWrite ? [{ label: 'Write them', primary: true, run: open }] : [] },
@@ -181,8 +184,8 @@ function Readiness({ entry, content, onReview }: { entry: Entry; content?: Conte
       ...(before ? [{ label: `Use ${before.label}`, run: () => setThumb(before.id) }] : []),
     ] : [] },
     { key: 'channels', label: 'Channels picked', ok: dests.length > 0, fixes: can(me, 'schedule.edit') ? [{ label: 'Pick channels', primary: true, run: () => go('services', { entry: entry.id }) }] : [] },
-    { key: 'logins', label: 'Channel logins working', ok: dests.length > 0 && broken.length === 0, detail: broken.length ? broken.map((c) => `${c.name}: ${c.status === 'error' ? 'login stopped working' : 'not checked yet'}`).join(' · ') : undefined,
-      fixes: dests.length && can(me, 'channels.manage') ? [{ label: broken.some((c) => c.status === 'error') ? 'Reconnect' : 'Check login', primary: true, run: () => go('channels') }] : [] },
+    { key: 'logins', label: 'Channel logins working', ok: dests.length > 0 && broken.length === 0, detail: broken.length ? broken.map((c) => `${c.name}: ${c.status === 'error' ? 'login stopped working' : c.status === 'connected' ? 'login expires before the service' : 'not checked yet'}`).join(' · ') : undefined,
+      fixes: dests.length && can(me, 'channels.manage') ? [{ label: broken.some((c) => c.status === 'error' || endsFirst(c)) ? 'Reconnect' : 'Check login', primary: true, run: () => go('channels') }] : [] },
     { key: 'approved', label: 'Approved by an Admin', ok: !!rev?.approved, detail: !rev?.approved && content?.latest_approved_rev ? 'An earlier version was approved; the newest edit needs approving again.' : undefined,
       fixes: content && can(me, 'content.approve') ? [{ label: 'Review and approve', primary: true, run: () => onReview(content.id) }] : [], waiting: can(me, 'content.approve') ? undefined : 'Waiting on an Admin' },
   ]

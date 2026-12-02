@@ -66,6 +66,7 @@ def _save_channel(request: Request, auth: Auth, provider: str, external_id: str,
     ch.external_name = external_name
     ch.sealed = request.app.state.box.seal(login)
     ch.status, ch.last_error, ch.last_checked_at = "connected", None, now()
+    ch.login_expires_at = ch.login_expiry_kind = ch.login_expiry_checked_at = None  # the watcher asks about the new login
     auth.scope.audit("channel.connect", str(ch.id), provider=provider)
     return ch
 
@@ -146,8 +147,11 @@ def google_callback(request: Request, state: str = "", code: str = "", error: st
             raise ProviderError("Add your Google app first", retryable=False)
         tok = youtube.exchange_code(row.client_id, sec["client_secret"], code, _redirect_uri(request, "google"))
         me = youtube.my_channel(tok["access_token"])
-        _save_channel(request, auth, "youtube", me["external_id"], me["external_name"],
-                      {"client_id": row.client_id, "client_secret": sec["client_secret"], "refresh_token": tok["refresh_token"]})
+        ch = _save_channel(request, auth, "youtube", me["external_id"], me["external_name"],
+                           {"client_id": row.client_id, "client_secret": sec["client_secret"], "refresh_token": tok["refresh_token"]})
+        if tok.get("refresh_token_expires_in"):  # only when the Google app is in Testing mode: the login ends in 7 days
+            ch.login_expires_at = now() + timedelta(seconds=int(tok["refresh_token_expires_in"]))
+            ch.login_expiry_kind, ch.login_expiry_checked_at = "google_testing", now()
         return _back(connected=f"YouTube: {me['external_name']}")
     except ProviderError as e:
         auth.scope.db.rollback()

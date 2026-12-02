@@ -248,7 +248,20 @@ export type Channel = {
   has_login: boolean
   /** Removed channels stay in the list only so old receipts can still name them. */
   removed: boolean
+  /** When the platform says this login stops working; null when it doesn't expire or isn't known. */
+  login_expires_at?: string | null
+  login_expiry_kind?: 'login' | 'data_access' | 'google_testing' | null
+  login_expires_in_days?: number | null
 }
+
+/** Logins this close to ending are flagged on Channels, Home and Ready to air (alerts go at 14 and 3 days). */
+export const EXPIRY_WARN_DAYS = 14
+export function expiryWords(c: Pick<Channel, 'login_expires_in_days'>): string | null {
+  const n = c.login_expires_in_days
+  if (n === null || n === undefined) return null
+  return n === 0 ? 'Login expires today' : n === 1 ? 'Login expires tomorrow' : `Login expires in ${n} days`
+}
+export const expiringSoon = (c: Pick<Channel, 'login_expires_in_days' | 'status'>) => c.status !== 'removed' && c.login_expires_in_days != null && c.login_expires_in_days <= EXPIRY_WARN_DAYS
 export type ChannelUsage = {
   upcoming: { id: number; title: string; scheduled_at: string; status: string; only_channel: boolean; live: boolean }[]
   busy: string | null

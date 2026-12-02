@@ -20,6 +20,7 @@ from .cinematic import CinematicRunner
 from . import offsite, r2
 from .comments import CommentReader
 from .limits import LimitsWatcher
+from .logins import LoginWatcher
 from .series import SeriesRunner
 from .streambox import StreamboxWatcher
 from .videolink import VideoLinker
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     cinematic_runner = CinematicRunner(settings, factory)
     video_linker = VideoLinker(factory)
     comment_reader = CommentReader(settings, factory, box)
+    login_watcher = LoginWatcher(factory, box)
     limits_watcher = LimitsWatcher(settings, factory, box, transport_for=lambda: getattr(app.state, "r2_transport", None))
     streambox_watcher = StreamboxWatcher(settings, factory, r2_for=lambda db, org_id: r2.client(settings, db, box, org_id))
 
@@ -57,6 +59,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             threading.Thread(target=streambox_watcher.run_forever, name="urpost-streambox", daemon=True).start()
             threading.Thread(target=comment_reader.run_forever, name="urpost-comments", daemon=True).start()
             threading.Thread(target=limits_watcher.run_forever, name="urpost-limits", daemon=True).start()
+            threading.Thread(target=login_watcher.run_forever, name="urpost-logins", daemon=True).start()
         yield
         publisher.stop()
         broadcaster.stop_clock()
@@ -69,6 +72,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         streambox_watcher.stop()
         comment_reader.stop()
         limits_watcher.stop()
+        login_watcher.stop()
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
