@@ -8,6 +8,7 @@ import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
 import { FileManager } from './FileManager'
 import { UsePanel } from './UseFile'
 import { FormatPicker, TranscriptSheet, type TranscriptSet } from './TranscriptSheet'
+import { ShareButton } from './Share'
 
 type Sending = { key: number; name: string; size: number; kind: string; file?: File; state: 'waiting' | 'sending' | 'done' | 'failed'; p?: Progress; error?: string; ctrl?: AbortController }
 let nextKey = 1
@@ -212,6 +213,7 @@ export function LibraryScreen() {
           )}
           <div className="cluster">
             {!sel.offloaded && <a className="btn primary" href={`/api/library/${sel.id}/file`}><Icon name="upload" size={18} />Download</a>}
+            {!sel.offloaded && <ShareButton target={{ kind: 'media', media_id: sel.id }} title={sel.title} />}
             {can(me, 'library.delete') && (confirm
               ? <><button className="btn danger" disabled={busy} onClick={async () => {
                 setBlockers([])
@@ -247,6 +249,7 @@ export function DesignSheet({ d, template, onClose, onEdit, onDeleted }: { d: De
       <div className="cluster">
         {can(me, 'library.write') && <button className="btn primary" onClick={onEdit}><Icon name="edit" size={18} />Edit thumbnail</button>}
         {d.media_id && <a className="btn" href={`/api/library/${d.media_id}/file`} download><Icon name="upload" size={18} />Download</a>}
+        {d.media_id && <ShareButton target={{ kind: 'media', media_id: d.media_id }} title={d.name} />}
         {mine && (confirm
           ? <><button className="btn danger" disabled={busy} onClick={async () => {
               const r = await run(() => api.deleteDesign(d.id), 'Thumbnail deleted')

@@ -27,6 +27,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
   ] },
   { title: 'Housekeeping', items: [
     { tab: 'backups', icon: 'bin', title: 'Backups', blurb: 'The nightly backup and its encrypted off-site copy in R2', perm: 'library.settings' },
+    { tab: 'shares', icon: 'share', title: 'Shared links', blurb: 'Private links that let someone watch or listen without signing in', perm: 'library.write' },
     { tab: 'appearance', icon: 'sun', title: 'Appearance', blurb: 'Theme, light or dark' },
     { tab: 'bin', icon: 'bin', title: 'Recently removed', blurb: 'Bring back what was removed in the last 30 days' },
   ] },
