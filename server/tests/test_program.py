@@ -1,6 +1,7 @@
 """Intro and closing slots around a live service: played back to back with no re-render, the recording's own intro kept
 or replaced, and never a cut-off message."""
 
+import threading
 import json
 import subprocess
 from pathlib import Path
@@ -157,8 +158,11 @@ def test_a_piece_not_ready_at_go_live_is_left_out_and_nothing_is_cut(live, slots
     entry = schedule_live(live, short_video, [ch])
     live.put(f"/api/content/{entry['content_id']}/program", json={"intro": "slot", "start_s": 2})
     bc = live.app.state.broadcaster
+    for t in threading.enumerate():  # let the background prepper that the change started finish first,
+        if t.name == "program-prepare":  # or it can write the intro again after it is removed below
+            t.join(timeout=60)
     for f in (live.app.state.settings.data_dir / "tmp" / "bumpers").rglob("*.mp4"):
-        f.unlink()  # nothing prepared (prepare_soon may have run)
+        f.unlink()  # nothing prepared
     assert bc.start(entry["bid"])
     done = broadcast_done(live, entry["id"])
     order = done["receipt"]["program"]
