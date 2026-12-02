@@ -9,7 +9,7 @@ const COLUMNS: { key: string; title: string; stages: Stage[]; hint: string }[] =
   { key: 'sched', title: 'Scheduled', stages: ['scheduled'], hint: 'Goes out by itself at its time.' },
   { key: 'sent', title: 'Sent', stages: ['sent'], hint: 'Receipts are kept for good.' },
 ]
-const KIND: Record<string, string> = { video: 'Video title', clip: 'Clip', notes: 'Study notes', article: 'Study notes' }
+const KIND: Record<string, string> = { video: 'Video title', clip: 'Clip', notes: 'Study notes', article: 'Study notes', quote: 'Quote', reminder: 'Reminder' }
 
 /** What kind of post a draft is, in words. */
 const kindOf = (c: Content) => {
@@ -172,7 +172,7 @@ export function MakePostsSheet({ onClose, onOpen, focus }: { onClose: () => void
   const { me, refresh } = useStore()
   const list = usePlanServices(() => void refresh())
   const { busy, run } = useDo()
-  const [parts, setParts] = useState<string[]>(['clips', 'post'])
+  const [parts, setParts] = useState<string[]>(['clips', 'quotes', 'post'])
   const tz = me.org.timezone
   const toggle = (p: string) => setParts(parts.includes(p) ? parts.filter((x) => x !== p) : [...parts, p])
   const rows = [...(list.data ?? [])].sort((a, b) => (a.broadcast_id === focus ? -1 : b.broadcast_id === focus ? 1 : 0))
@@ -180,7 +180,7 @@ export function MakePostsSheet({ onClose, onOpen, focus }: { onClose: () => void
     <Sheet title="Make posts from a service" eyebrow="Posts" onClose={onClose}>
       <p className="muted">urPost writes a transcript if there isn't one, then drafts posts in your brand voice. Everything arrives as a draft for an Admin to approve. You can close this: progress also shows above the board.</p>
       <div className="stack-s"><span className="eyebrow">If the schedule has no plan, write</span>
-        {[['video', 'A video title and description'], ['clips', 'Clip captions'], ['post', 'Study notes']].map(([k, l]) => (
+        {[['video', 'A video title and description'], ['clips', 'Clip captions'], ['quotes', 'Quote posts, each with a picture'], ['reminder', 'A midweek reminder for the next service'], ['post', 'Study notes']].map(([k, l]) => (
           <label className="check" key={k}><input type="checkbox" checked={parts.includes(k)} onChange={() => toggle(k)} />{l}</label>
         ))}
       </div>

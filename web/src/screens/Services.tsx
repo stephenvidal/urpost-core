@@ -191,7 +191,7 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
   )
 }
 
-const PURPOSE: Record<PlanLine['purpose'], string> = { video: 'Video title and description', clip: 'Clip caption', notes: 'Study notes' }
+const PURPOSE: Record<PlanLine['purpose'], string> = { video: 'Video title and description', clip: 'Clip caption', notes: 'Study notes', quote: 'Quote post', reminder: 'Midweek reminder' }
 
 function PlanSummary({ s, edit, onOpen }: { s: Series; edit: boolean; onOpen: () => void }) {
   const plan = s.post_plan
@@ -234,7 +234,8 @@ function PostPlanForm({ s, onDone }: { s: Series; onDone: () => void }) {
         </section>
       ))}
       <div><button type="button" className="btn" onClick={() => setLines([...lines, { purpose: 'clip', weekday: 6, time: '12:00', channels: [] }])}><Icon name="plus" size={16} />Add a line</button></div>
-      {lines.some((l) => l.purpose === 'clip') && <p className="faint">Each clip line takes the next best moment the AI finds. Extra moments stay as drafts without a suggested day.</p>}
+      {lines.some((l) => l.purpose === 'clip' || l.purpose === 'quote') && <p className="faint">Each clip or quote line takes the next best moment the AI finds. Extra ones stay as drafts without a suggested day.</p>}
+      {lines.some((l) => l.purpose === 'reminder') && <p className="faint">A reminder invites people to the schedule's next date and time, so it never has to guess them.</p>}
       <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />Write these after each service airs</label>
       <div className="cluster">
         <button className="btn primary" disabled={busy || lines.some((l) => !l.time)} onClick={() => void save({ enabled, lines }, lines.length ? 'Post plan saved' : 'Post plan cleared')}>Save plan</button>

@@ -381,6 +381,8 @@ const DRAFT_PARTS = [
   { key: 'video', label: 'Video title and description' },
   { key: 'clips', label: 'Clip captions (3 to 5 moments)' },
   { key: 'post', label: 'Website post (short summary of the message)' },
+  { key: 'quotes', label: 'Quote posts (2 or 3 lines said in the message, each with a picture)' },
+  { key: 'reminder', label: 'A midweek reminder for the next service' },
 ]
 
 /** Drafts the AI wrote from this recording, waiting for a person. Tapping one opens it in Content to approve. */

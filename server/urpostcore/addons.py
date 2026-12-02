@@ -32,7 +32,9 @@ YIELD_MIN = 20
 # Empty on purpose: add-ons only work when a person asks (a transcript, then drafts for the items they choose).
 FOLLOW_UPS: dict[str, str] = {}
 
-DRAFT_PARTS = ("video", "clips", "post")  # what the AI drafts job can write: the video's title and description, clip captions, the website post
+# What the AI drafts job can write: the video's title and description, clip captions, the website post, quote posts (a line
+# said in the message; the app makes its picture) and a midweek reminder for the next service.
+DRAFT_PARTS = ("video", "clips", "post", "quotes", "reminder")
 
 
 @dataclass(frozen=True)
