@@ -121,7 +121,7 @@ jobs:
           curl -fsS http://127.0.0.1:8291/api/setup/status
           docker exec core python -m urpostcore.healthcheck quiet
       - name: Push to GHCR (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: |
           # Every layer comes from the cache the builds above just filled, so this only uploads layers GHCR lacks.
           for a in transcripts drafts clips nas; do
@@ -135,7 +135,8 @@ jobs:
   # Both checks passed on main: move `deploy` to this commit. The VPS timer (deploy/vps/autodeploy.sh)
   # deploys whatever `deploy` points at, when no broadcast is near.
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A push to main, or a run started by hand on main (a merge made with a token that doesn't start a push run).
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: [python, web, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
