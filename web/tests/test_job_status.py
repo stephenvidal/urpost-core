@@ -25,7 +25,7 @@ def handle(route):
     elif path.endswith('/api/library'): body = [MEDIA]
     elif path.endswith('/api/jobs'): body = [STATES[state['job']]]
     elif path.endswith('/api/jobs/kinds'): body = ['transcribe', 'draft']
-    elif path.endswith(('/api/alerts', '/api/series', '/api/designs', '/api/bin', '/api/channels', '/api/content', '/api/calendar')): body = []
+    elif path.endswith(('/api/alerts', '/api/series', '/api/designs', '/api/studio/templates', '/api/studio/templates/alike', '/api/bin', '/api/channels', '/api/content', '/api/calendar')): body = []
     elif path.endswith('/api/library/uploads/limits') or 'limit' in path: body = {'limit_mb': 4096, 'free_mb': 50000}
     elif path.endswith('/api/getstarted'): body = {'steps': [], 'done': 0, 'total': 0}
     else: body = {'feeds': [], 'keys': [], 'missed': [], 'schedules': [], 'receiving': [], 'next': None, 'enabled': False, 'can_manage': False, 'broadcast': None, 'items': [], 'alerts': [], 'files': [], 'folders': []}
@@ -43,6 +43,7 @@ try:
             page = ctx.new_page(); page.set_default_timeout(6000); page.route('**/api/**', handle); page.on('pageerror', lambda e: print('ERR', e.stack[:600]))
             page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_timeout(1200)
             page.locator('nav').get_by_text('Studio').first.click(); page.wait_for_timeout(800)
+            page.get_by_role('button', name='Files', exact=True).click(); page.wait_for_timeout(400)
             page.get_by_text('11_21_2026_Saturday_Service').first.click(); page.wait_for_selector('[data-testid=job-status]')
             box = page.locator('[data-testid=job-status]')
             text = box.inner_text()

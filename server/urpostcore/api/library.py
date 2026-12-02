@@ -344,7 +344,8 @@ def locks(scope: Scope, media_id: int) -> list[dict]:
             out.append({"text": f"The design “{d.name}” uses this picture", "go": {"tab": "library", "open": None}})
     for t in scope.all(DesignTemplate):
         if media_id in media_refs(t.doc or {}):
-            out.append({"text": f"The template “{t.name}” uses this picture", "go": {"tab": "library", "open": None}})
+            where = " (in Recently removed; restore and change it, or wait 30 days)" if t.removed_at else ""
+            out.append({"text": f"The template “{t.name}” uses this picture{where}", "go": {"tab": "library", "open": None}})
     return out
 
 

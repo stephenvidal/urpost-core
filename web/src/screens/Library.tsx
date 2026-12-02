@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, type Blocker, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { useUnsaved } from '../nav'
@@ -79,9 +79,6 @@ export function LibraryScreen() {
   const [sel, setSel] = useState<Media | null>(null)
   const [tx, setTx] = useState<TranscriptSet | null>(null)
   const [confirm, setConfirm] = useState(false)
-  const designs = useLoad(() => api.designs())
-  const [studio, setStudio] = useState<{ id?: number } | null>(null)
-  const [design, setDesign] = useState<DesignRow | null>(null)
   const tz = me.org.timezone
   const { refresh } = useStore()
   const toast = useToast()
@@ -150,7 +147,6 @@ export function LibraryScreen() {
   return (
     <>
       {mayDesign && acts && createPortal(<>
-        <button className="btn sm" onClick={() => setStudio({})}><Icon name="brush" size={18} />New design</button>
         <button className="btn sm" onClick={() => setMake(true)}><Icon name="spark" size={18} />Make a picture</button>
       </>, acts)}
       <div className="upload-zone">
@@ -176,12 +172,12 @@ export function LibraryScreen() {
           </div>
         )}
       </div>
-      {lib.data === null || designs.data === null ? <Skeleton rows={2} height={140} /> : lib.data.length === 0 && designs.data.length === 0 ? (
+      {lib.data === null ? <Skeleton rows={2} height={140} /> : lib.data.filter((m) => !m.design_id).length === 0 ? (
         <Empty icon="library" title="No files yet">Recordings, pictures and documents you add live here and can be attached to content.</Empty>
       ) : (
-        <FileManager media={lib.data} designs={designs.data} tz={tz} canDelete={can(me, 'library.delete')}
-          onOpenMedia={(m) => { setSel(m); setConfirm(false); setBlockers([]) }} onOpenDesign={setDesign} onOpenTranscript={setTx}
-          onChanged={async () => { await Promise.all([lib.reload(), designs.reload()]) }} />
+        <FileManager media={lib.data} designs={[]} tz={tz} canDelete={can(me, 'library.delete')}
+          onOpenMedia={(m) => { setSel(m); setConfirm(false); setBlockers([]) }} onOpenDesign={() => undefined} onOpenTranscript={setTx}
+          onChanged={async () => { await lib.reload() }} />
       )}
       {sel && (
         <Sheet title={sel.title} eyebrow={sel.kind} onClose={() => setSel(null)}>
@@ -232,34 +228,28 @@ export function LibraryScreen() {
       )}
       {tx && <TranscriptSheet set={tx} tz={tz} onClose={() => setTx(null)} onOpenRecording={(m) => { setTx(null); setSel(m); setConfirm(false); setBlockers([]) }}
         onChanged={async () => { await lib.reload() }} />}
-      {design && <DesignSheet d={design} onClose={() => setDesign(null)} onEdit={() => { setStudio({ id: design.id }); setDesign(null) }}
-        onDeleted={async () => { setDesign(null); await Promise.all([designs.reload(), lib.reload()]) }} />}
-      {studio && (
-        <Suspense fallback={<div className="studio"><Skeleton rows={2} height={200} /></div>}>
-          <Designer designId={studio.id} onClose={() => { setStudio(null); void designs.reload() }} onSaved={() => { void designs.reload(); void lib.reload() }} />
-        </Suspense>
-      )}
       {make && <MakeSheet onClose={() => setMake(false)} onMade={async () => { await lib.reload() }} />}
       {limitOpen && limits.data && <LimitSheet limits={limits.data} onClose={() => setLimitOpen(false)} onSaved={async () => { await limits.reload(); setLimitOpen(false) }} />}
     </>
   )
 }
 
-function DesignSheet({ d, onClose, onEdit, onDeleted }: { d: DesignRow; onClose: () => void; onEdit: () => void; onDeleted: () => void }) {
+/** A saved thumbnail: look at it, edit it, download or delete it. */
+export function DesignSheet({ d, template, onClose, onEdit, onDeleted }: { d: DesignRow; template?: string; onClose: () => void; onEdit: () => void; onDeleted: () => void }) {
   const { me } = useStore()
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
   const mine = can(me, 'library.delete') || can(me, 'library.write')
   return (
-    <Sheet title={d.name} eyebrow="Design" onClose={onClose}>
+    <Sheet title={d.name} eyebrow="Thumbnail" onClose={onClose}>
       {d.media_id && <img src={`/api/library/${d.media_id}/file?v=${d.version}`} alt={d.name} style={{ width: '100%', borderRadius: 12, boxShadow: 'var(--shadow-1)' }} />}
-      <p className="muted" style={{ margin: 0 }}>{d.width} × {d.height} · saved {dateShort(d.updated_at, me.org.timezone)}. Choose it as a thumbnail from a post or broadcast in Content.</p>
+      <p className="muted" style={{ margin: 0 }}>{d.width} × {d.height} · saved {dateShort(d.updated_at, me.org.timezone)}{template ? <> · made from the template “{template}”</> : ''}. Choose it as a thumbnail from a post or a service.</p>
       <div className="cluster">
-        {can(me, 'library.write') && <button className="btn primary" onClick={onEdit}><Icon name="edit" size={18} />Edit design</button>}
+        {can(me, 'library.write') && <button className="btn primary" onClick={onEdit}><Icon name="edit" size={18} />Edit thumbnail</button>}
         {d.media_id && <a className="btn" href={`/api/library/${d.media_id}/file`} download><Icon name="upload" size={18} />Download</a>}
         {mine && (confirm
           ? <><button className="btn danger" disabled={busy} onClick={async () => {
-              const r = await run(() => api.deleteDesign(d.id), 'Design deleted')
+              const r = await run(() => api.deleteDesign(d.id), 'Thumbnail deleted')
               if (r) onDeleted()
             }}>Yes, delete</button><button className="btn" onClick={() => setConfirm(false)}>Keep</button></>
           : <button className="btn danger" onClick={() => setConfirm(true)}><Icon name="trash" size={18} />Delete</button>)}

@@ -37,7 +37,7 @@ def handle(route):
     elif path.endswith('/api/calendar'): body = ENTRIES
     elif path.endswith('/api/content'): body = CONTENT
     elif path.endswith('/api/channels'): body = CHANNELS
-    elif path.endswith(('/api/library', '/api/alerts', '/api/series', '/api/channels/providers', '/api/designs', '/api/bin', '/api/people', '/api/people/invites')): body = []
+    elif path.endswith(('/api/library', '/api/alerts', '/api/series', '/api/channels/providers', '/api/designs', '/api/studio/templates', '/api/studio/templates/alike', '/api/bin', '/api/people', '/api/people/invites')): body = []
     elif path.endswith('/api/getstarted'): body = {'steps': [], 'done': 0, 'total': 0}
     else: body = {'feeds': [], 'keys': [], 'missed': [], 'schedules': [], 'receiving': [], 'next': None, 'enabled': False, 'can_manage': False, 'broadcast': None, 'items': [], 'alerts': []}
     route.fulfill(status=200, content_type='application/json', body=json.dumps(body))

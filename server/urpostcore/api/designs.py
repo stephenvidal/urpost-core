@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from .. import addons
 from ..deps import Auth, current, get_db, require
-from ..models import Design, MediaItem, now
+from ..models import Design, DesignTemplate, MediaItem, now
 from ..security import can
 from ..storage import media_path, safe_name
 from .library import in_use, media_row
@@ -47,7 +47,8 @@ def media_refs(doc: dict) -> set[int]:
 
 def _row(d: Design, with_doc: bool = False) -> dict:
     out = {"id": d.id, "name": d.name, "width": d.width, "height": d.height, "media_id": d.media_id, "version": d.version,
-           "created_by": d.created_by, "created_at": d.created_at.isoformat(), "updated_at": d.updated_at.isoformat()}
+           "created_by": d.created_by, "created_at": d.created_at.isoformat(), "updated_at": d.updated_at.isoformat(),
+           "template_id": d.template_id}
     if with_doc:
         out["doc"] = d.doc
     return out
@@ -127,6 +128,14 @@ def _name(name: str) -> str:
     return name
 
 
+def _template(auth: Auth, template_id: int | None) -> int | None:
+    """The template a thumbnail was started from, if it is still one of the organization's templates."""
+    if not template_id:
+        return None
+    t = auth.scope.get(DesignTemplate, template_id)
+    return t.id if t and t.removed_at is None else None
+
+
 def _get(auth: Auth, design_id: int) -> Design:
     d = auth.scope.get(Design, design_id)
     if not d:
@@ -146,7 +155,7 @@ def get_design(design_id: int, auth: Auth = Depends(current)):
 
 @router.post("", status_code=201)
 def create(request: Request, name: str = Form(...), doc: str = Form(...), file: UploadFile = File(...),
-           frame: UploadFile | None = File(None), create_key: str | None = Form(None),
+           frame: UploadFile | None = File(None), create_key: str | None = Form(None), template_id: int | None = Form(None),
            auth: Auth = Depends(require("library.write")), db: Session = Depends(get_db)):
     if create_key is not None:
         try:
@@ -173,7 +182,7 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
         written = []
         try:
             d = auth.scope.add(Design(name=clean_name, width=1280, height=720, doc=layout,
-                                      created_by=auth.user.id, create_key=create_key))
+                                      created_by=auth.user.id, create_key=create_key, template_id=_template(auth, template_id)))
             if frame is not None:
                 source = _save_image(request, auth, frame, f"{clean_name} frame", d.id, written)
                 if framed:  # a template's photo frame (-1 in the browser) takes the frame; the background stays a colour
@@ -196,7 +205,8 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
     if frame is not None:
         raise HTTPException(422, "A frame needs a create key")
     layout = _doc(auth, doc)
-    d = auth.scope.add(Design(name=_name(name), width=layout["w"], height=layout["h"], doc=layout, created_by=auth.user.id))
+    d = auth.scope.add(Design(name=_name(name), width=layout["w"], height=layout["h"], doc=layout, created_by=auth.user.id,
+                              template_id=_template(auth, template_id)))
     d.media_id = _save_image(request, auth, file, d.name, d.id).id
     auth.scope.audit("design.create", str(d.id), name=d.name)
     return {**_row(d, with_doc=True), "image": media_row(auth.scope.get(MediaItem, d.media_id))}

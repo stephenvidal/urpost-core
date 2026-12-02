@@ -561,6 +561,7 @@ class Design(Base):
     create_key: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    template_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the template it was started from (additive)
 
 
 class BrandKit(Base):
@@ -591,6 +592,12 @@ class DesignTemplate(Base):
     doc: Mapped[dict] = mapped_column(JSON, default=dict)
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Additive (Dec 2, 2026): a template is changed in place with "Update template"; the version stops a stale editor
+    # saving over a newer change. Removing it sets removed_at (Recently removed, 30 days); it is never erased by urPost.
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class StreamboxKey(Base):

@@ -109,7 +109,7 @@ export type Streambox = {
 }
 export type R2View = { account_id: string; bucket: string; prefix: string; key_id_tail: string; secret_set: boolean; configured: boolean }
 export type SbNewKey = { id: number; secret: string; stream_key: string; address: string | null; url: string | null; label: string }
-export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
+export type BinItem = { kind: 'schedule' | 'content' | 'template'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
 export type AskView = { configured: boolean; key_tail: string; provider: string; base_url: string; model: string; monthly_cap: number; rate_in: number; rate_out: number; spent: number; calls: number }
 export type AskStep = { action: string; label: string; ok: boolean; why: string; status: string; error: string }
 export type AskPlan = { id: number; text: string; say: string; status: 'proposed' | 'done' | 'undone' | 'dismissed'; ignored: number; steps: AskStep[]; created_at: string; done_at: string | null }
@@ -143,9 +143,9 @@ export type Media = {
   restoring: boolean // being brought back
   moving: boolean // a move to the NAS is queued or running
 }
-export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string }
+export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string; template_id?: number | null }
 export type BrandKit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null; saved: boolean; updated_at: string | null }
-export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string }
+export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string; updated_at?: string; version?: number; used_by?: number; can_change?: boolean }
 export type DesignFull = DesignRow & { doc: Doc }
 export type Delivery = {
   channel_id: number
@@ -388,9 +388,12 @@ export const api = {
   templates: () => call<TemplateRow[]>('GET', '/api/studio/templates'),
   saveTemplate: (name: string, doc: Doc) => call<TemplateRow>('POST', '/api/studio/templates', { name, doc }),
   deleteTemplate: (id: number) => call('DELETE', `/api/studio/templates/${id}`),
+  updateTemplate: (id: number, b: { version: number; name?: string; doc?: Doc }) => call<TemplateRow>('PUT', `/api/studio/templates/${id}`, b),
+  templatesAlike: () => call<number[][]>('GET', '/api/studio/templates/alike'),
+  mergeTemplates: (keep: number, remove: number[]) => call<{ kept: TemplateRow; removed: number[] }>('POST', '/api/studio/templates/merge', { keep, remove }),
   designs: () => call<DesignRow[]>('GET', '/api/designs'),
   design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
-  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string }) => {
+  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string; templateId?: number | null }) => {
     const f = new FormData()
     f.append('name', b.name)
     f.append('doc', JSON.stringify(b.doc))
@@ -398,6 +401,7 @@ export const api = {
     f.append('file', b.picture, 'design.jpg')
     if (!b.id && b.frame) f.append('frame', b.frame, 'frame.jpg')
     if (!b.id && b.createKey) f.append('create_key', b.createKey)
+    if (!b.id && b.templateId) f.append('template_id', String(b.templateId))
     return b.id ? call<DesignFull & { kept_previous: boolean }>('PUT', `/api/designs/${b.id}`, f) : call<DesignFull>('POST', '/api/designs', f)
   },
   deleteDesign: (id: number) => call<{ ok: boolean; kept_image: boolean }>('DELETE', `/api/designs/${id}`),
