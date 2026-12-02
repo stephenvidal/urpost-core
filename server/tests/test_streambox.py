@@ -173,7 +173,8 @@ def test_the_recording_airs_in_the_cadence_week_and_never_earlier(box, tmp_path,
         svc.fill(sc, box.app.state.broadcaster, T0 - timedelta(days=1))
         db.commit()
         slots = {as_dt: x for x in sc.all(Slot) for as_dt in [x.scheduled_at.replace(tzinfo=timezone.utc)]}
-        assert slots[T0].status == "open" and slots[T0 + timedelta(weeks=1)].status == "filled"
+        # never earlier: the push's own week is not filled (once T0 has passed by the real clock it reads "missed", not "open")
+        assert slots[T0].status in ("open", "missed") and slots[T0].entry_id is None and slots[T0 + timedelta(weeks=1)].status == "filled"
         assert slots[T0 + timedelta(weeks=2)].status == "open"
 
 
