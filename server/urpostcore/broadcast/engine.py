@@ -39,7 +39,7 @@ from typing import Any, Callable
 from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from .. import addons
+from .. import addons, program
 from ..config import Settings
 from ..crypto import SecretBox
 from ..models import (title_of, 
@@ -78,7 +78,9 @@ def _push_cmd(ffmpeg: str, media: Path, prov: Provider, target: str, offset: flo
               progress: Path | None = None) -> list[str]:
     seek = ["-ss", f"{offset:.1f}"] if offset > 0 else []
     prog = ["-progress", str(progress), "-stats_period", "2"] if progress else []
-    return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", *prog, "-re", *seek, "-i", str(media), "-c", "copy",
+    # A running order (intro, service, closing; program.py) is an ffconcat list: the pieces play back to back, copied.
+    fmt = ["-f", "concat", "-safe", "0"] if media.suffix == ".ffconcat" else []
+    return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", *prog, "-re", *seek, *fmt, "-i", str(media), "-c", "copy",
             *prov.output_args(target)]
 
 
@@ -568,6 +570,10 @@ class Broadcaster:
                 bc.status = "primed"
                 self._emit(db, bc, "broadcast.status", {"status": "primed"})
             db.commit()
+        try:
+            self.prepare(bid)  # the intro and closing, made to match this recording, well before it starts
+        except Exception:
+            log.exception("preparing the intro/closing for broadcast %s failed", bid)
 
     # ---- Going live and staying live -------------------------------------------------
     def _run(self, bid: int) -> None:
@@ -578,14 +584,19 @@ class Broadcaster:
         try:
             bc = db.get(Broadcast, bid)
             resuming = bc.status == "live"
-            ctx = self._ctx(db, bc)
             recording = db.get(MediaItem, bc.media_id)
-            media = media_path(self.settings.media_dir, recording)
+            logs = self.settings.data_dir / "tmp" / "broadcast-logs" / str(bc.id)
+            logs.mkdir(parents=True, exist_ok=True)
+            # The running order (intro, the service, closing) is fixed now and kept on the receipt, so a restart
+            # mid-service plays the same one.
+            order = (bc.receipt or {}).get("program") if resuming else self._air_order(db, bc, recording)
+            if order and not resuming:
+                bc.duration_s = order["total"] or bc.duration_s
+            media = self._input(order, recording, logs)
+            ctx = self._ctx(db, bc)
             if not (ffmpeg and media.is_file()):
                 raise RuntimeError("ffmpeg or the recording is missing on the server")
             timeout = int(ctx.duration_s) + TIMEOUT_MARGIN_S if ctx.duration_s else FALLBACK_TIMEOUT_S
-            logs = self.settings.data_dir / "tmp" / "broadcast-logs" / str(bc.id)
-            logs.mkdir(parents=True, exist_ok=True)
             # One clock for the whole service: on a resume it continues from when the bc started.
             elapsed = (self.clock() - as_utc(bc.started_at)).total_seconds() if (resuming and bc.started_at) else 0.0
             t0 = time.monotonic() - elapsed
@@ -608,7 +619,8 @@ class Broadcaster:
 
             bc = db.get(Broadcast, bid)
             if not resuming:
-                bc.receipt = {"timeout_s": timeout, "duration_s": ctx.duration_s, "started_at": utcnow().isoformat()}
+                bc.receipt = {"timeout_s": timeout, "duration_s": ctx.duration_s, "started_at": utcnow().isoformat(),
+                              **({"program": order} if order else {})}
             bc.status = "live" if any(p.phase == "up" for p in pushes) else ("starting" if any(p.phase == "pending" for p in pushes) else "failed")
             self._emit(db, bc, "broadcast.status", {"status": bc.status})
             db.commit()
@@ -650,6 +662,57 @@ class Broadcaster:
             db.close()
             self._stops.pop(bid, None)
             self._commands.pop(bid, None)
+
+    # ---- Intro and closing (program.py) -------------------------------------------------------------
+    def _program(self, db: Session, bc: Broadcast, recording: MediaItem, build: bool = False, air: bool = False) -> dict:
+        rev = db.get(Revision, bc.revision_id)
+        content = db.get(ContentItem, rev.content_id) if rev else None
+        return program.plan(db, self.settings, bc.org_id, content, rev.data if rev else None, recording, build=build, air=air)
+
+    def _air_order(self, db: Session, bc: Broadcast, recording: MediaItem | None) -> dict | None:
+        """The running order that goes out now: only pieces already prepared (nothing is encoded at go-live time).
+        None plays the recording as it is, which is also what happens if anything here goes wrong."""
+        if recording is None:
+            return None
+        try:
+            pl = self._program(db, bc, recording, air=True)
+        except Exception:
+            log.exception("running order for broadcast %s couldn't be worked out; playing the recording as it is", bc.id)
+            return None
+        return None if pl["plain"] and not pl["notes"] else program.for_receipt(pl)
+
+    def _input(self, order: dict | None, recording: MediaItem | None, logs: Path) -> Path:
+        plain = media_path(self.settings.media_dir, recording) if recording is not None else logs / "missing"
+        parts = (order or {}).get("parts") or []
+        if len(parts) <= 1 and not any(p.get("inpoint") for p in parts):
+            return plain
+        if not all(Path(p["file"]).is_file() for p in parts):
+            log.warning("a piece of the running order is missing; playing the recording as it is")
+            return plain
+        return program.concat_file(logs, parts)
+
+    def prepare(self, bid: int) -> dict | None:
+        """Makes the intro and closing files this broadcast needs (cached), so they are ready before it starts."""
+        with self.sf() as db:
+            bc = db.get(Broadcast, bid)
+            if bc is None or bc.status not in OPEN:
+                return None
+            rec = db.get(MediaItem, bc.media_id)
+            return self._program(db, bc, rec, build=True) if rec is not None else None
+
+    def prepare_soon(self, bids: list[int]) -> None:
+        """Prepares in the background (after a change in Settings or on a service), never blocking the request."""
+        if not bids:
+            return
+
+        def work() -> None:
+            for bid in bids:
+                try:
+                    self.prepare(bid)
+                except Exception:
+                    log.exception("preparing the intro/closing for broadcast %s failed", bid)
+
+        threading.Thread(target=work, name="program-prepare", daemon=True).start()
 
     def _start_backups(self, pushes: list[_Push], ffmpeg: str, media: Path, pos: float, logs: Path) -> None:
         """A parallel second feed to the platform's backup ingest (same clock, own reconnects).

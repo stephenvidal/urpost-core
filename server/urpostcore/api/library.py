@@ -46,6 +46,11 @@ def in_use(scope: Scope, media_id: int) -> str | None:
         return "Content uses this picture for replay"
     if scope.one(BrandKit, BrandKit.logo_media_id == media_id):
         return "The brand kit uses this logo"
+    from .. import program
+
+    slot = program.uses(scope.db, scope.org_id, media_id)
+    if slot:
+        return slot
     from .designs import media_refs  # designs import this module
 
     if any(media_id in media_refs(d.doc or {}) for d in scope.all(Design)):
@@ -337,6 +342,11 @@ def locks(scope: Scope, media_id: int) -> list[dict]:
             out.append({"text": f"A {j.kind} job is still waiting or running for it", "go": {"tab": "library", "open": None}})
     if scope.one(BrandKit, BrandKit.logo_media_id == media_id):
         out.append({"text": "The brand kit uses this logo. Choose another logo first", "go": {"tab": "library", "open": None}})
+    from .. import program
+
+    slot = program.uses(scope.db, scope.org_id, media_id)
+    if slot:
+        out.append({"text": f"{slot}. Choose another file in Settings › Intro and closing first", "go": {"tab": "program", "open": None}})
     from .designs import media_refs  # designs import this module
 
     for d in scope.all(Design):

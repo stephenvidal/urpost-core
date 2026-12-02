@@ -263,6 +263,22 @@ export type Person = { user_id: number; email: string; name: string; role: strin
 
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
 export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; max_attempts?: number; progress: number; stage?: string | null; worker?: string | null; updated_at?: string; not_before?: string | null; error: string | null; created_at: string; result?: Record<string, unknown> }
+/** Settings › Intro and closing (program.py): the church's pieces played around every live service. */
+export type ProgramSlot = { media_id: number | null; seconds: number; media: Media | null; image: boolean; missing: boolean; length_s: number | null }
+export type ProgramSettings = { intro: ProgramSlot; closing: ProgramSlot; intro_default: 'own' | 'slot'; can_edit: boolean }
+export type ProgramPart = { role: 'intro' | 'main' | 'closing'; media_id: number; title: string; image: boolean; inpoint: number; seconds: number; ready: boolean }
+/** One service's running order: keep the recording's intro or play the intro slot and start the service where the message begins. */
+export type ServiceProgram = { possible: false } | {
+  possible: true
+  choice: { intro: 'own' | 'slot'; start_s: number | null; closing: boolean; own: boolean }
+  suggest: { at: number | null; how: 'picture' | 'words' | null }
+  lines: { start: number; end: number; text: string }[]
+  parts: ProgramPart[]; total: number; start: number; notes: string[]; duration: number
+  video_id: number; cinematic: boolean; rev: number | null
+  slots: { intro: boolean; closing: boolean }; default: 'own' | 'slot'
+  on_air: { start: number; roles: string[]; notes: string[] } | null
+  can_edit: boolean
+}
 /** Settings › Cinematic Bible study (cinematic.py). */
 export type CinematicSettings = { kinds: string[]; auto_transcribe: boolean; auto_recreate: boolean; check_transcript: boolean; since: string | null; intro: 'auto' | 'none' | 'fixed'; intro_s: number | null; title_after_intro: boolean; centre_label: 'title' | 'series'; types: string[]; addon: boolean; transcribe_addon: boolean; proofread_addon: boolean; ai: boolean; can_edit: boolean }
 /** A service's cinematic version: the work under way, the versions made and which one the latest revision airs. */
@@ -426,6 +442,10 @@ export const api = {
   review: (recordingId: number) => call<ReviewState>('GET', `/api/library/${recordingId}/review`),
   askReview: (recordingId: number) => call<ReviewState>('POST', `/api/library/${recordingId}/review`),
   saveReview: (id: number, decisions: ReviewDecision[]) => call<ReviewState>('PUT', `/api/reviews/${id}`, { decisions }),
+  programSettings: () => call<ProgramSettings>('GET', '/api/program/settings'),
+  saveProgram: (b: { intro_media_id?: number | null; intro_seconds?: number; closing_media_id?: number | null; closing_seconds?: number; intro_default?: 'own' | 'slot' }) => call<ProgramSettings>('PUT', '/api/program/settings', b),
+  serviceProgram: (contentId: number) => call<ServiceProgram>('GET', `/api/content/${contentId}/program`),
+  saveServiceProgram: (contentId: number, b: { intro?: 'own' | 'slot' | null; start_s?: number | null; closing?: boolean | null }) => call<ServiceProgram>('PUT', `/api/content/${contentId}/program`, b),
   useCinematic: (contentId: number, mediaId: number | null) => call<Content>('PUT', `/api/content/${contentId}/cinematic/use`, { media_id: mediaId }),
   church: () => call<Church & { name: string; timezone: string }>('GET', '/api/church'),
   saveChurch: (b: Partial<Omit<Church, 'saved'>> & { timezone?: string; name?: string }) => call<Church & { name: string; timezone: string }>('PUT', '/api/church', b),

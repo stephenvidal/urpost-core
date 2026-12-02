@@ -141,6 +141,17 @@ def run(pub: "Broadcaster", bid: int, stage: str) -> dict[str, Any] | None:
             if ffmpeg and stage != "final":
                 ok, detail = _read_through(ffmpeg, media)
                 add("The whole recording reads cleanly", ok, detail)
+            try:  # the intro and closing (program.py): made now if they aren't ready yet
+                pl = pub._program(db, bc, rec, build=True)
+            except Exception as e:  # noqa: BLE001
+                pl = None
+                add("The intro and closing are ready", False, str(e)[:200])
+            for part in (pl or {}).get("parts", []):
+                if part["role"] != "main":
+                    add(f"The {part['role']} is ready", part["ready"],
+                        "" if part["ready"] else "It couldn't be made to match the recording, so it would be left out")
+            if pl and pl["start"] > 0:
+                add("The service starts after the intro", True, f"at {int(pl['start'] // 60)}:{int(pl['start'] % 60):02d} of the recording")
         free = shutil.disk_usage(pub.settings.data_dir).free
         add("Enough disk space on the server", free > pub.settings.disk_reserve_mb * 2**20, f"{free / 2**30:.1f} GB free")
 
