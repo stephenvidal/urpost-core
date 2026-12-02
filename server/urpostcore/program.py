@@ -32,6 +32,7 @@ import logging
 import os
 import subprocess
 import time
+import uuid
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -338,7 +339,10 @@ def bumper(settings: Settings, org_id: int, slot: MediaItem, seconds: float, sig
     if not ffmpeg or not src.is_file():
         return None
     folder.mkdir(parents=True, exist_ok=True)
-    part = out.with_suffix(".part.mp4")
+    # A unique temp name per attempt. The request thread and the background prepper can build the same piece at the
+    # same time; with one shared ".part" path both encoders write one file and a half-written MP4 replaces the good
+    # one (readers then see "Invalid mvhd time scale" and the piece is dropped from the air).
+    part = out.with_name(f"{out.stem}.part-{os.getpid()}-{uuid.uuid4().hex[:8]}.mp4")
     image = is_image(slot)
     has_audio = bool(probe(settings, src).get("audio")) if not image else False
     length = seconds if image else (probe_duration(find_tool("ffprobe", settings.ffprobe), src) or 60)
