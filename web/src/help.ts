@@ -69,7 +69,7 @@ export const HELP: Record<string, Topic> = {
   posts: {
     title: 'Posts',
     what: 'Every post: the words, the video or picture, and where it goes. Nothing is sent until an Admin approves its exact words.',
-    how: ['Board shows what needs review, what is ready to schedule, what is scheduled and what is sent.', 'List shows the same posts in order, with filters.', 'New post writes one by hand. Make posts from a service asks the AI to draft from a transcript.', 'Editing approved words makes a new version that must be approved again.'],
+    how: ['Board shows what needs review, what is ready to schedule, what is scheduled and what is sent.', 'List shows the same posts in order, with filters.', 'New post: say what it is for, then Write with AI (three options in your brand voice) or write it yourself. Improve with AI rewrites it, suggests opening lines and hashtags, and writes a version for each platform. Every word still waits for an Admin to approve it.', 'Make posts from a service asks the AI to draft from a transcript.', 'Editing approved words makes a new version that must be approved again.'],
     admin: 'You approve. Open a post, read the exact version, and tap Approve. Archived posts can be deleted for good only if they never went out.',
     producer: 'You write, edit and schedule drafts. An Admin approves; the approval always belongs to the exact words you saw.',
     limited: 'You can read posts. Writing is for Producers and Contributors.',

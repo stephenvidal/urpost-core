@@ -6,10 +6,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import update
-from .. import addons
+from .. import addons, plans
+from ..postai import LABEL as PLATFORM_LABEL, LIMITS as PLATFORM_LIMITS
 from ..deps import Auth, current, require
 from ..security import can as _can
-from ..models import (AddonToken, Approval, Broadcast, BroadcastDestination, CalendarEntry, ContentItem, Delivery, Design, Job, MediaItem,
+from ..models import (AddonToken, Approval, Broadcast, BroadcastDestination, CalendarEntry, ContentItem, ContentPlan, Delivery, Design, Job, MediaItem,
                       Organization, Revision, Series, Slot, StreamboxFeed, as_utc, now, title_of)
 from ..storage import media_path
 from .thumbnail_settings import validate_image
@@ -28,6 +29,8 @@ class ContentIn(BaseModel):
     thumbnail_id: int | None = None
     thumbnail_default_version: int | None = None
     series_id: int | None = None  # a live broadcast meant for a recurring service
+    plan_id: int | None = None  # the content plan it belongs to; a post without one gets its own one-item plan
+    plan: plans.PlanIn | None = None  # goal, brief and dates for that new one-item plan
 
 
 class ServiceIn(BaseModel):
@@ -67,6 +70,20 @@ CLIP_FORMATS = ("vertical", "square", "landscape")
 CLIP_MIN_S, CLIP_MAX_S = 5.0, 180.0
 
 
+def check_versions(data: dict | None) -> None:
+    """``data.versions`` holds the words for one platform where they differ from the main text (approved with it)."""
+    v = (data or {}).get("versions")
+    if v is None:
+        return
+    if not isinstance(v, dict):
+        raise HTTPException(422, "Versions are words per platform")
+    for k, words in v.items():
+        if k not in PLATFORM_LIMITS or not isinstance(words, str):
+            raise HTTPException(422, f"Unknown platform version: {k}")
+        if len(words) > PLATFORM_LIMITS[k]:
+            raise HTTPException(422, f"The {PLATFORM_LABEL[k]} version is {len(words):,} characters; {PLATFORM_LABEL[k]} takes {PLATFORM_LIMITS[k]:,}")
+
+
 def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, str] | None = None) -> dict:
     return {
         "rev": r.rev, "body": r.body, "title": r.title, "data": r.data, "media_id": r.media_id, "thumbnail_id": r.thumbnail_id,
@@ -97,6 +114,8 @@ def detail(auth: Auth, c: ContentItem) -> dict:
         "airs": airs(auth, c),
         "plan": {"purpose": c.plan_purpose, "at": as_utc(c.suggest_at).isoformat() if c.suggest_at else None,
                  "channels": c.suggest_channels or []} if c.plan_purpose else None,
+        # the content plan it belongs to: goal, brief and dates (a post written on its own has a one-item plan)
+        "content_plan": (lambda p: plans.row(auth.scope, p) if p else None)(auth.scope.get(ContentPlan, c.plan_id) if c.plan_id else None),
     }
 
 
@@ -166,13 +185,22 @@ def create(body: ContentIn, request: Request, auth: Auth = Depends(require("cont
     if body.media_id is not None and (lambda mm: not mm or mm.removed_at)(auth.scope.get(MediaItem, body.media_id)):
         raise HTTPException(422, "No such library item")
     thumb = _thumbnail(auth, body.thumbnail_id)
+    check_versions(body.data)
+    plan_id = None
+    if body.plan_id is not None:
+        p = auth.scope.get(ContentPlan, body.plan_id)
+        if p is None or p.archived_at:
+            raise HTTPException(422, "No such plan")
+        plan_id = p.id
+    elif body.kind == "post" or body.plan is not None:
+        plan_id = plans.single_for(auth.scope, body.title, body.plan, auth.user.id).id
     mode, version = None, None
     if body.kind == 'broadcast' and body.thumbnail_default_version is not None and 'thumbnail_id' not in body.model_fields_set:
         thumb = _inherit(auth, request, body.thumbnail_default_version, allow_empty=True)
         mode = 'inherit' if thumb is not None else 'leave_unchanged'
         version = body.thumbnail_default_version if thumb is not None else None
     c = auth.scope.add(ContentItem(kind=body.kind, title=body.title, media_id=body.media_id, series_id=body.series_id,
-                                   created_by=auth.user.id))
+                                   created_by=auth.user.id, plan_id=plan_id))
     auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, thumbnail_id=thumb,
                             upcoming_thumbnail_mode=mode, thumbnail_default_version=version, author_id=auth.user.id))
     auth.scope.audit("content.create", str(c.id), kind=c.kind)
@@ -447,6 +475,7 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
             raise HTTPException(422, "Keep the title under 300 characters")
         if title == title_of(c, prev) and prev.title is None:
             title = None  # unchanged: an older revision's title still comes from the item
+    check_versions(body.data)
     if body.data is None and body.body == prev.body and title == prev.title and "thumbnail_id" not in body.model_fields_set:
         return detail(auth, c)  # nothing changed: no new revision to approve again
     thumb = _thumbnail(auth, body.thumbnail_id) if "thumbnail_id" in body.model_fields_set else prev.thumbnail_id
