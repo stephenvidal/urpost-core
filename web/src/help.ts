@@ -160,6 +160,15 @@ export const HELP: Record<string, Topic> = {
     admin: 'The church look reaches everyone on their next load. Colours for live, done and a warning never change, so red always means on air.',
     limited: 'You change your own look. An owner or admin sets the church\'s colour and fonts.',
   },
+  shares: {
+    title: 'Shared links',
+    what: 'Private links that let someone without an account watch, listen to or read something: a file, a post, or a whole service with its posts, clips and transcript.',
+    how: ['Open a file in Studio, or a post or service in Posts, and tap Share. A service also has Share the whole service.', 'Choose how long the link works (14 days unless you change it), whether they may download, and who it is for. Copy it or send it from your phone.', 'The page plays on a phone with no sign-in. It shows what is there when it is opened, so posts written later show too, and anything archived or deleted disappears.', 'Each link says whether it has been opened. Opening it yourself while signed in is not counted.', 'Turn off stops a link at once. Keep longer gives it more days from today.'],
+    admin: 'You see and can turn off every link the team made.',
+    producer: 'You can make links and turn them off.',
+    limited: 'Making links is for Owners, Admins, Producers and Contributors.',
+    tip: 'Anyone who has the link can open it, so send it only to the people it is for. Turn it off once they have seen it.',
+  },
   bin: {
     title: 'Recently removed',
     what: 'Schedules and posts removed in the last 30 days, so a mistake can be undone.',
@@ -237,6 +246,6 @@ export const HELP: Record<string, Topic> = {
 /** A page's help follows its title. */
 export const TOPIC_BY_TITLE: Record<string, string> = {
   Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic',
-  'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
+  'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Shared links': 'shares', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
   Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups',
 }

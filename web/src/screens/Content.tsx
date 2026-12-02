@@ -5,6 +5,7 @@ import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGoo
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer, JobStatus } from './Library'
 import { Board, MakePostsSheet, WritingNow } from './Board'
+import { ShareButton } from './Share'
 import { SeriesTag } from './Services'
 import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
 import { AiTools, AiWrite, PLATFORMS, PLATFORM_LIMIT, PlanFields, VersionsEditor, VersionsView, planLine } from './PostAI'
@@ -184,6 +185,8 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
             )}
             {can(me, 'schedule.edit') && last.approved && !onCalendar && airs?.state !== 'waiting' && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
             {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditing(true) }}><Icon name="edit" size={18} />Edit with AI help</button>}
+            <ShareButton target={service ? { kind: 'service', content_id: c.id } : { kind: 'post', content_id: c.id }} title={c.title || `Content ${c.id}`}
+              label={service ? 'Share the whole service' : 'Share'} />
           </div>
         </div>
       )}
