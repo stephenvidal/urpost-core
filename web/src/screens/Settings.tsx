@@ -21,6 +21,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
   { title: 'AI and storage', items: [
     { tab: 'askai', icon: 'search', title: 'Ask urPost', blurb: 'The AI key, a monthly spending limit, and what it has used', perm: 'library.settings' },
     { tab: 'pictures', icon: 'image', title: 'AI pictures', blurb: 'The picture service key, a limit, and no faces', perm: 'library.settings' },
+    { tab: 'program', icon: 'video', title: 'Intro and closing', blurb: 'The intro video and closing slide played around every live service', perm: 'library.settings' },
     { tab: 'cinematic', icon: 'video', title: 'Cinematic Bible study', blurb: 'Which services are re-made as a calm scripture video, and whether it happens by itself', perm: 'library.settings' },
     { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips and the NAS', perm: 'addons.manage' },
   ] },

@@ -156,6 +156,8 @@ class ContentItem(Base):
     suggest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     suggest_channels: Mapped[list | None] = mapped_column(JSON, nullable=True)
     plan_purpose: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Intro and closing for a live service (program.py): {intro: own|slot, start_s, closing}; unset follows the church's default
+    program: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class Revision(Base):

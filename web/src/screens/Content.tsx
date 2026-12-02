@@ -156,6 +156,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           {service && <CinematicPanel c={c} />}
+          {service && <IntroClosingPanel c={c} />}
           {c.kind === 'broadcast' ? <CoverPanel c={c} /> : <LegacyThumbnailPanel c={c} />}
           {service && !onCalendar && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
           <div className="cluster">
@@ -363,6 +364,120 @@ function seconds(t: string): number | null {
   const m = t.trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/)
   return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null
 }
+
+/** How the service begins and ends on air: keep the recording's own intro or play the church's intro slot and start
+ *  where the message begins (never cutting the first words), and whether the closing follows. No revision, no re-render. */
+function IntroClosingPanel({ c }: { c: Content }) {
+  const { me, go } = useStore()
+  const st = useLoad(() => api.serviceProgram(c.id))
+  const { busy, run } = useDo()
+  const [startText, setStartText] = useState<string | null>(null)
+  const player = useRef<HTMLVideoElement>(null)
+  const v = st.data
+  if (!v || !v.possible) return null
+  if (!v.slots.intro && !v.slots.closing && v.choice.intro === 'own') {
+    return can(me, 'library.settings') ? (
+      <div className="stack-s" data-testid="program-panel">
+        <span className="eyebrow">Intro and closing</span>
+        <span className="faint">This service plays its recording as it is. Add your own intro video or closing slide in Settings and every live service can use them.</span>
+        <div><button className="btn sm" onClick={() => go('program')}>Set them up</button></div>
+      </div>
+    ) : null
+  }
+  const edit = v.can_edit && !v.on_air
+  const save = (b: Parameters<typeof api.saveServiceProgram>[1], msg: string) =>
+    run(async () => { await api.saveServiceProgram(c.id, b); await st.reload(); return true }, msg)
+  const slot = v.choice.intro === 'slot'
+  const start = startText !== null ? seconds(startText) : v.choice.start_s ?? v.suggest.at
+  const shownStart = start ?? 0
+  const skipped = v.lines.filter((l) => l.end <= shownStart + 0.05)
+  const cut = v.lines.find((l) => l.start < shownStart - 0.05 && l.end > shownStart + 0.05)
+  const after = v.lines.filter((l) => l.start >= shownStart - 0.05).slice(0, 3)
+  const order = v.parts.map((p) => p.role === 'main'
+    ? `${v.cinematic ? 'Cinematic study' : 'Service'}${p.inpoint > 0 ? ` from ${clock(p.inpoint)}` : ''} (${clock(p.seconds)})`
+    : `${p.role === 'intro' ? 'Intro' : 'Closing'} (${clock(p.seconds)}${p.ready ? '' : ', prepared before it airs'})`)
+  const startOk = startText === null || (seconds(startText) !== null && seconds(startText)! >= 0 && seconds(startText)! < v.duration - 1)
+  return (
+    <div className="stack-s" data-testid="program-panel">
+      <span className="eyebrow">Intro and closing</span>
+      {v.on_air && <Notice>On air now with the order it started with. Changes here apply to the next time it airs.</Notice>}
+      <div className="card stack-s" style={{ padding: '.6rem .75rem' }}>
+        <span className="faint">On air, in order</span>
+        <span className="row-title" style={{ overflowWrap: 'anywhere' }}>{order.join('  →  ')}</span>
+        <span className="faint">{clock(v.total)} in all</span>
+      </div>
+      <div className="list">
+        <label className="row" style={{ cursor: edit ? 'pointer' : 'default', alignItems: 'flex-start' }}>
+          <input type="radio" name={`intro-${c.id}`} style={RADIO} checked={!slot} disabled={!edit || busy}
+            onChange={() => void save({ intro: 'own' }, 'Keeps the intro in the recording')} />
+          <span className="row-main"><span className="row-title">Keep the intro already in the recording</span><span className="faint">Nothing is cut, and the intro from Settings isn't played, so there is only ever one intro.</span></span>
+        </label>
+        <label className="row" style={{ cursor: edit && v.slots.intro ? 'pointer' : 'default', alignItems: 'flex-start' }}>
+          <input type="radio" name={`intro-${c.id}`} style={RADIO} checked={slot} disabled={!edit || busy || (!v.slots.intro && !slot)}
+            onChange={() => void save({ intro: 'slot' }, 'Uses the intro from Settings')} />
+          <span className="row-main"><span className="row-title">Replace it with the intro from Settings</span>
+            <span className="faint">{v.slots.intro ? 'Your intro plays, then the service starts where the message begins.' : 'No intro is set yet in Settings › Intro and closing.'}</span></span>
+        </label>
+      </div>
+      {slot && (
+        <div className="stack-s">
+          <span className="row-title">Where the service starts</span>
+          <span className="faint">
+            {v.suggest.at !== null
+              ? `Suggested ${clock(v.suggest.at)}: ${v.suggest.how === 'picture' ? 'where the recording\'s own intro ends, found in the picture' : 'a second before the first words in the transcript'}.`
+              : 'No transcript yet, so there is no suggestion. Until a start is set, the recording plays from its first second (two intros rather than a cut message).'}
+            {v.start > 0 && ` It cuts at ${clock(v.start)}, the clean cut at or just before the start, so no words are lost.`}
+          </span>
+          <div className="clip-frame" style={{ aspectRatio: '16 / 9', width: '100%', maxWidth: 520 }}>
+            <video ref={player} src={`/api/library/${v.video_id}/file?inline=true#t=${shownStart}`} controls playsInline preload="metadata" />
+          </div>
+          <span className="cluster" style={{ gap: 8, alignItems: 'center' }}>
+            <input className="input" style={{ width: 110 }} inputMode="decimal" aria-label="Start time (minutes:seconds)" placeholder="m:ss"
+              value={startText ?? (start !== null ? clock(start) : '')} disabled={!edit || busy} onChange={(e) => setStartText(e.target.value)} />
+            <button className="btn sm" type="button" onClick={() => { if (player.current) { player.current.currentTime = shownStart; void player.current.play().catch(() => undefined) } }}>
+              <Icon name="video" size={16} />Play from here</button>
+            {edit && <button className="btn sm" type="button" disabled={busy} onClick={() => setStartText(clock(player.current?.currentTime ?? 0))}>Use the player's time</button>}
+            {edit && <button className="btn sm primary" disabled={busy || startText === null || !startOk}
+              onClick={async () => { if (await save({ start_s: seconds(startText ?? '') }, 'Start saved')) setStartText(null) }}>Save start</button>}
+            {edit && v.choice.start_s !== null && v.suggest.at !== null && <button className="btn sm quiet" disabled={busy}
+              onClick={async () => { if (await save({ start_s: null }, 'Back to the suggested start')) setStartText(null) }}>Use the suggestion</button>}
+          </span>
+          {!startOk && <span className="bad-ink">Type a time inside the recording, like 1:32.</span>}
+          {cut && <Notice tone="warn">This start is in the middle of “{cut.text}” ({clock(cut.start)}). Move it back to {clock(cut.start)} so those words aren't cut.</Notice>}
+          {v.lines.length > 0 && (
+            <div className="stack-s">
+              {skipped.length > 0 && (
+                <details><summary className="faint">Skipped before the start ({skipped.length} {skipped.length === 1 ? 'line' : 'lines'})</summary>
+                  <ul className="muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{skipped.slice(-6).map((l, i) => <li key={i}>{clock(l.start)} {l.text}</li>)}</ul>
+                </details>
+              )}
+              {after.length > 0 && (
+                <div className="stack-s">
+                  <span className="faint">First words after it</span>
+                  <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{after.map((l, i) => <li key={i}><span className="num">{clock(l.start)}</span> “{l.text}”</li>)}</ul>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <label className="row" style={{ cursor: edit && v.slots.closing ? 'pointer' : 'default', alignItems: 'flex-start' }}>
+        <input type="checkbox" style={RADIO} checked={v.choice.closing && v.slots.closing} disabled={!edit || busy || !v.slots.closing}
+          onChange={(e) => void save({ closing: e.target.checked }, e.target.checked ? 'The closing plays after the service' : 'No closing for this service')} />
+        <span className="row-main"><span className="row-title">Play the closing after the service</span>
+          <span className="faint">{v.slots.closing ? 'Your closing slide or video, after the last second of the service.' : 'No closing is set yet in Settings › Intro and closing.'}</span></span>
+      </label>
+      {v.notes.length > 0 && <ul className="faint" style={{ margin: 0, paddingLeft: 18 }}>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      <span className="faint">
+        {v.choice.own ? 'Set for this service.' : `Follows the church's choice for new services (${v.default === 'own' ? 'keep the recording\'s intro' : 'use the intro from Settings'}).`}
+        {' '}This changes no revision and needs no approval: the service video itself is untouched.
+        {can(me, 'library.settings') && <> <button className="btn sm quiet" onClick={() => go('program')}>Settings</button></>}
+      </span>
+    </div>
+  )
+}
+
+const RADIO = { width: 20, height: 20, marginTop: 2, accentColor: 'var(--brand)' } as const
 
 /** The clip's video: the one the latest revision carries (what gets approved and posted), and the cut to make another. */
 /** The service's cinematic version: make one, follow it, watch it, and choose which video the service airs. */

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { Channel, Content, Entry, Me } from './api'
 
-export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account' | 'church' | 'cinematic'
+export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account' | 'church' | 'cinematic' | 'program'
 
 export type Open = { content?: number; entry?: number; schedule?: boolean | number; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean; studio?: 'files' | 'templates' | 'brand' }
 

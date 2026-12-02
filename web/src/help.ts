@@ -140,6 +140,14 @@ export const HELP: Record<string, Topic> = {
     limited: 'Only an owner or admin changes these. A producer can ask for one from a service\'s sheet.',
     tip: 'Making the video takes about as long as the recording on a 4-core computer, longer on the 1-CPU server. Run the add-on on the church computer for long studies.',
   },
+  program: {
+    title: 'Intro and closing',
+    what: 'Your own intro video and closing slide, played around every live service: the intro, then the service (or its cinematic version), then the closing. The service video is never re-made, so a new intro can be swapped in any week.',
+    how: ['Choose a video or a picture for the Intro, and one for the Closing. A picture stays up 10 seconds unless you change it.', 'Choose what new services do: keep the intro already in their recording (nothing is cut, and the intro here isn\'t played), or use the intro from here.', 'On any service\'s sheet (Posts › the service › Intro and closing) you can choose differently for that one service and set exactly where it starts. The start is suggested from where the old intro ends, or from the first words in the transcript, and the transcript lines around it are shown so you can check nothing is cut.'],
+    admin: 'The intro and closing are fitted to each service once, ahead of time, and checked in the pre-flight. A piece that isn\'t ready when the service goes live is left out, and without the new intro the recording plays from its first second. A service on air keeps the order it started with.',
+    limited: 'Only an owner or admin changes the files. A producer can choose per service.',
+    tip: 'A closing slide that says where to find you (website, address, service times) is a good start.',
+  },
   account: {
     title: 'Your account',
     what: 'Your name and password, and signing out.',
@@ -228,7 +236,7 @@ export const HELP: Record<string, Topic> = {
 
 /** A page's help follows its title. */
 export const TOPIC_BY_TITLE: Record<string, string> = {
-  Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic',
+  Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic', 'Intro and closing': 'program',
   'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
   Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups',
 }
