@@ -808,3 +808,8 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .limits-note.warn { background: var(--warn-soft); }
 .limits-note.bad { background: var(--bad-soft); }
 .limits-note .muted { display: block; }
+
+/* ---- Ready to air: one-tap fixes ---- */
+.ready-row.todo { flex-wrap: wrap; }
+.ready-fixes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+@media (max-width: 520px) { .ready-row.todo .ready-fixes { flex-basis: 100%; justify-content: flex-start; padding-left: 52px; } }

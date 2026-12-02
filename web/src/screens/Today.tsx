@@ -5,8 +5,9 @@ import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
 import { LimitsNote } from './Limits'
+import { ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { needsPerson, useStore, type Open, type Tab } from '../store'
-import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
+import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useDo, useLoad, useNow, type IconName, type Tone } from '../ui'
 
 type Need = { dismiss?: () => void; key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
@@ -91,7 +92,7 @@ export function TodayScreen() {
 
       {ready && <StreamboxCard />}
 
-      {ready && next && <Readiness entry={next} content={content.find((c) => c.id === next.content_id)} channelCount={next.destinations.length} />}
+      {ready && next && <Readiness entry={next} content={content.find((c) => c.id === next.content_id)} onReview={setReviewing} />}
 
       {ready && week.length > 0 && (
         <Section title="This week" count={week.length}>
@@ -154,27 +155,68 @@ export function TodayScreen() {
   )
 }
 
-/** Is the next service ready to air? Each line is true or false from what the server holds; missing ones are listed, not hidden. */
-function Readiness({ entry, content, channelCount }: { entry: Entry; content?: Content; channelCount: number }) {
-  const { go } = useStore()
-  const rev = content?.revisions.find((r) => r.rev === entry.rev) ?? content?.revisions[content.revisions.length - 1]
-  const checks = [
-    { label: 'Video in the library', ok: !!(rev?.media_id ?? content?.media_id) },
-    { label: 'Title and description', ok: !!content?.title && !!rev?.body.trim() },
-    { label: 'Thumbnail chosen', ok: !!rev?.thumbnail_id },
-    { label: 'Channels picked', ok: channelCount > 0 },
-    { label: 'Approved by an Admin', ok: !!rev?.approved },
+type Fix = { label: string; primary?: boolean; run: () => void | Promise<void> }
+type Check = { key: string; label: string; ok: boolean; detail?: string; fixes: Fix[]; waiting?: string }
+
+/** Is the next service ready to air? Each line is true or false from what the server holds; missing ones are listed, not
+ *  hidden, and each has the one-tap fix for it right there (a person still approves: nothing here approves by itself). */
+function Readiness({ entry, content, onReview }: { entry: Entry; content?: Content; onReview: (id: number) => void }) {
+  const { me, go, channels, content: all, refresh } = useStore()
+  const [building, setBuilding] = useState(false)
+  const { busy, run } = useDo()
+  // The newest revision is what will air once approved (approving moves the calendar entry to it), so it is the one checked.
+  const last = content?.revisions[content.revisions.length - 1]
+  const rev = last
+  const open = () => content && go('content', { content: content.id })
+  const mayWrite = can(me, 'content.write') && !!content && !content.archived_at
+  const before = content ? lastThumbnail(content, all) : null
+  const setThumb = (id: number) => run(async () => { await api.setCovers(content!.id, { expected_rev: last!.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: id }); await refresh() }, 'Thumbnail chosen. It needs approving with the rest.')
+  const dests = entry.destinations.map((id) => channels.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c)
+  const broken = dests.filter((c) => c.status !== 'connected')
+  const checks: Check[] = [
+    { key: 'video', label: 'Video in the library', ok: !!(rev?.media_id ?? content?.media_id), fixes: mayWrite ? [{ label: 'Choose a video', primary: true, run: open }] : [] },
+    { key: 'words', label: 'Title and description', ok: !!content?.title && !!rev?.body.trim(), fixes: mayWrite ? [{ label: 'Write them', primary: true, run: open }] : [] },
+    { key: 'thumb', label: 'Thumbnail chosen', ok: !!rev?.thumbnail_id, fixes: mayWrite ? [
+      ...(thumbnailBuilderAvailable && can(me, 'library.write') ? [{ label: 'Auto-design', primary: true, run: () => setBuilding(true) }] : []),
+      ...(before ? [{ label: `Use ${before.label}`, run: () => setThumb(before.id) }] : []),
+    ] : [] },
+    { key: 'channels', label: 'Channels picked', ok: dests.length > 0, fixes: can(me, 'schedule.edit') ? [{ label: 'Pick channels', primary: true, run: () => go('services', { entry: entry.id }) }] : [] },
+    { key: 'logins', label: 'Channel logins working', ok: dests.length > 0 && broken.length === 0, detail: broken.length ? broken.map((c) => `${c.name}: ${c.status === 'error' ? 'login stopped working' : 'not checked yet'}`).join(' · ') : undefined,
+      fixes: dests.length && can(me, 'channels.manage') ? [{ label: broken.some((c) => c.status === 'error') ? 'Reconnect' : 'Check login', primary: true, run: () => go('channels') }] : [] },
+    { key: 'approved', label: 'Approved by an Admin', ok: !!rev?.approved, detail: !rev?.approved && content?.latest_approved_rev ? 'An earlier version was approved; the newest edit needs approving again.' : undefined,
+      fixes: content && can(me, 'content.approve') ? [{ label: 'Review and approve', primary: true, run: () => onReview(content.id) }] : [], waiting: can(me, 'content.approve') ? undefined : 'Waiting on an Admin' },
   ]
   const missing = checks.filter((c) => !c.ok)
   return (
     <Section title={missing.length ? `Ready to air: ${checks.length - missing.length} of ${checks.length}` : 'Ready to air'}>
       <div className="list">
         {checks.map((c) => (
-          <div className="row" key={c.label}><Glyph name={c.ok ? 'check' : 'alert'} tone={c.ok ? 'ok' : 'warn'} /><span className="row-main"><span className="row-title">{c.label}</span></span>{!c.ok && content && <button className="btn sm" onClick={() => go('content', { content: content.id })}>Fix</button>}</div>
+          <div className={`row ready-row${c.ok ? '' : ' todo'}`} key={c.key}>
+            <Glyph name={c.ok ? 'check' : 'alert'} tone={c.ok ? 'ok' : 'warn'} />
+            <span className="row-main"><span className="row-title">{c.label}</span>{!c.ok && c.detail && <span className="faint">{c.detail}</span>}</span>
+            {!c.ok && (c.fixes.length > 0 ? (
+              <span className="ready-fixes">{c.fixes.map((f) => <button key={f.label} className={`btn sm${f.primary ? ' primary' : ''}`} disabled={busy} onClick={() => void f.run()}>{f.label}</button>)}</span>
+            ) : c.waiting ? <Pill>{c.waiting}</Pill> : null)}
+          </div>
         ))}
       </div>
+      {building && content && last && <ThumbnailStudio title={content.title} seriesId={content.series_id} contentId={content.id} mediaId={last.media_id ?? content.media_id}
+        onClose={() => setBuilding(false)} onAttach={async (id) => { await setThumb(id); setBuilding(false) }} />}
     </Section>
   )
+}
+
+/** The thumbnail the newest other service used (same schedule first), to reuse with one tap. */
+export function lastThumbnail(c: Content, all: Content[]): { id: number; label: string } | null {
+  const used = all.filter((x) => x.id !== c.id && x.kind === 'broadcast').map((x) => {
+    const r = [...x.revisions].reverse().find((v) => v.approved && v.thumbnail_id)
+    return r ? { x, id: r.thumbnail_id!, at: r.created_at } : null
+  }).filter((v): v is NonNullable<typeof v> => !!v)
+  const pick = (list: typeof used) => list.sort((a, b) => b.at.localeCompare(a.at))[0]
+  const same = c.series_id ? pick(used.filter((v) => v.x.series_id === c.series_id)) : undefined
+  const any = same ?? pick(used)
+  if (!any) return null
+  return { id: any.id, label: same ? "last week's" : 'the last one' }
 }
 
 const STEP_OPEN: Record<string, Open> = { schedule: { view: 'schedules' }, kit: { studio: 'brand' }, recording: { studio: 'files' } }
