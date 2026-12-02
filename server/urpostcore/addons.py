@@ -17,7 +17,7 @@ from pathlib import Path
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from .models import AddonToken, Event, Job, MediaItem, as_utc, now
+from .models import AddonSetting, AddonToken, Event, Job, MediaItem, as_utc, now
 from .scope import Scope
 
 LEASE_S = 120  # a worker must heartbeat inside this, or the job goes back to the queue
@@ -62,6 +62,36 @@ BUNDLED = {
                 ("cinematic", "proofread"), ("jobs.work", "media.read", "media.attach", "drafts.create"), settings_from="ai-drafts"),
     )
 }
+
+
+AI_BUNDLE = "ai-drafts"
+
+
+def _ai_complete(d: dict) -> bool:
+    return bool(d.get("provider") and d.get("model") and d.get("api_key"))
+
+
+def ai_settings(scope: Scope, box, cfg) -> dict:
+    """The AI the drafts (and the cinematic add-on) write with: the key saved in Add-ons › AI drafts, else the one saved
+    for Ask urPost (Settings › Ask urPost, which itself falls back to URPOST_AI_* in private.env), so one key entered
+    anywhere is enough. `source` says which: "addon", "ask" or "none" (nothing usable yet)."""
+    row = scope.one(AddonSetting, AddonSetting.bundle == AI_BUNDLE)
+    own = box.open(row.sealed) if row else {}
+    if _ai_complete(own):
+        return {**own, "source": "addon"}
+    from . import askai
+
+    ask = askai.load(cfg, scope.db, box, scope.org_id)
+    provider = ask.get("provider") or "anthropic"
+    model = ask.get("model") or askai.DEFAULTS.get(provider, {}).get("model") or ""
+    base = (ask.get("base_url") or "") if provider == "compatible" else ""
+    if ask.get("api_key") and model and (provider != "compatible" or base):
+        return {"provider": provider, "model": model, "base_url": base, "api_key": ask["api_key"], "source": "ask"}
+    return {**own, "source": "none"}
+
+
+def ai_ready(scope: Scope, box, cfg) -> bool:
+    return ai_settings(scope, box, cfg)["source"] != "none"
 
 
 def settings_slug(token: AddonToken) -> str | None:

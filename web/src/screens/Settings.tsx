@@ -136,17 +136,17 @@ export function BinScreen() {
           onDelete={async () => { const r = await api.deleteAllArchived(); await refresh(); await list.reload(); toast(`${r.deleted} deleted${r.kept ? `, ${r.kept} kept because they went out` : ''}`) }} />
       )}
       {!list.data ? <Skeleton rows={2} /> : list.data.length === 0 ? (
-        <Empty icon="bin" title="Nothing was removed lately">Schedules and posts you remove show up here, with a Restore button.</Empty>
+        <Empty icon="bin" title="Nothing was removed lately">Schedules, posts and templates you remove show up here, with a Restore button.</Empty>
       ) : (
         <div className="list">
           {list.data.map((b) => (
             <div className="row" key={`${b.kind}${b.id}`}>
-              <Glyph name={b.kind === 'schedule' ? 'calendar' : 'content'} />
+              <Glyph name={b.kind === 'schedule' ? 'calendar' : b.kind === 'template' ? 'brush' : 'content'} />
               <span className="row-main">
                 <span className="row-title">{b.name}</span>
                 <span className="faint">{b.detail} · removed {dateShort(b.removed_at, me.org.timezone)} · {daysLeft(b.expires_at)} days left</span>
               </span>
-              {edit && <button className="btn sm" disabled={busy} onClick={() => void bring(b)}><Icon name="undo" size={16} />Restore</button>}
+              {(b.kind === 'template' ? can(me, 'library.write') : edit) && <button className="btn sm" disabled={busy} onClick={() => void bring(b)}><Icon name="undo" size={16} />Restore</button>}
               {b.kind === 'content' && can(me, 'content.delete') && <button className="btn sm quiet danger" disabled={busy} onClick={() => void wipe(b)}><Icon name="bin" size={16} />Delete</button>}
             </div>
           ))}

@@ -39,6 +39,11 @@ def aired(app, owner, series_id, ended=None):
         return b.id, media
 
 
+def ask_key(owner):
+    """The organization's AI key, saved once in Settings › Ask urPost: the drafts use it too."""
+    assert owner.put("/api/ask/ai", json={"provider": "anthropic", "api_key": "sk-ant-test-1234"}).status_code == 200
+
+
 def test_plan_is_saved_checked_and_can_be_cleared(owner):
     s, ch = a_series(owner)
     r = owner.put(f"/api/series/{s['id']}/post-plan", json=PLAN(ch))
@@ -134,6 +139,7 @@ def test_without_an_addon_nothing_is_queued_and_a_person_is_told(app, owner):
 def test_a_person_can_ask_for_posts_from_an_aired_service(app, owner):
     s, ch = a_series(owner)  # no plan on this schedule
     t = make_token(owner, kinds=("transcribe", "draft"))
+    ask_key(owner)
     bid, media = aired(app, owner, s["id"])
     listed = owner.get("/api/postplan/services").json()
     assert listed and listed[0]["broadcast_id"] == bid and listed[0]["state"] == "none" and listed[0]["plan_lines"] == 0
@@ -158,3 +164,124 @@ def test_only_those_who_can_queue_jobs_may_ask(app, owner):
     v = signed_in(app, "v@example.org")
     assert v.post("/api/postplan/run", json={"broadcast_id": 1}).status_code == 403
     assert v.get("/api/postplan/services").status_code == 200
+
+
+# ---- "It said it was working, but nothing showed up" (Dec 2, 2026) ----------------------------------------------
+def finish_transcript(app, w, media, segments=3):
+    job = w.post("/api/addon/jobs/lease", json={"kinds": ["transcribe"]}).json()["job"]
+    w.post("/api/addon/media/%d/derived" % media, params={"filename": "transcript.json", "kind": "document"}, content=b"{}",
+           headers={"content-type": "application/json"})
+    with app.state.session_factory() as db:
+        tid = db.query(MediaItem).filter(MediaItem.filename == "transcript.json").one().id
+    assert w.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": {"transcript_media_id": tid, "segments": segments}}).status_code == 200
+    return tid
+
+
+def test_asking_says_what_is_missing_before_any_work_starts(app, owner):
+    s, _ = a_series(owner)
+    bid, _ = aired(app, owner, s["id"])
+    ask = lambda: owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["clips"]})
+    make_token(owner, kinds=("transcribe",))
+    r = ask()
+    assert r.status_code == 409 and "AI drafts add-on" in r.json()["detail"]
+    make_token(owner, kinds=("draft",))
+    r = ask()  # an add-on without an AI key would sit idle for ever: say so now, not after an hour of transcribing
+    assert r.status_code == 409 and "AI key" in r.json()["detail"]
+    with app.state.session_factory() as db:
+        assert db.query(Job).count() == 0
+    ask_key(owner)
+    assert ask().status_code == 202
+
+
+def test_the_ask_urpost_key_or_private_env_reaches_the_drafts_addon(app, owner):
+    t = make_token(owner, kinds=("draft",))
+    w = addon_client(app, t["token"])
+    assert w.get("/api/addon/settings").json()["settings"].get("api_key") is None
+    app.state.settings.ai_provider, app.state.settings.ai_api_key = "openai", "sk-env-5678"  # URPOST_AI_* in private.env
+    got = w.get("/api/addon/settings").json()["settings"]
+    assert got == {"provider": "openai", "model": "gpt-4o-mini", "base_url": "", "api_key": "sk-env-5678"}
+    app.state.settings.ai_provider = app.state.settings.ai_api_key = None
+    ask_key(owner)  # saved in the app
+    got = w.get("/api/addon/settings").json()["settings"]
+    assert got["provider"] == "anthropic" and got["api_key"] == "sk-ant-test-1234" and got["model"]
+    owner.put("/api/addons/bundled/ai-drafts/settings", json={"provider": "openai", "api_key": "sk-own-9999"})
+    assert w.get("/api/addon/settings").json()["settings"]["api_key"] == "sk-own-9999"  # its own key wins
+
+
+def test_progress_reasons_and_results_are_shown_step_by_step(app, owner):
+    s, _ = a_series(owner)
+    t = make_token(owner, kinds=("transcribe", "draft"))
+    ask_key(owner)
+    bid, media = aired(app, owner, s["id"])
+    st = lambda: next(x for x in owner.get("/api/postplan/services").json() if x["broadcast_id"] == bid)
+    assert owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["video", "clips"]}).status_code == 202
+    got = st()  # nothing has asked for work yet
+    assert got["state"] == "working" and got["step"] == "transcript" and got["phase"] == "waiting" and "hasn't started" in got["why"]
+    w = addon_client(app, t["token"])
+    job = w.post("/api/addon/jobs/lease", json={"kinds": ["transcribe"]}).json()["job"]
+    w.post(f"/api/addon/jobs/{job['id']}/heartbeat", json={"progress": 0.4, "stage": "Heard 12:00 of 30:00", "worker": "vps"})
+    got = st()
+    assert got["phase"] == "running" and got["progress"] == 0.4 and got["stage"] == "Heard 12:00 of 30:00" and got["worker"] == "vps"
+    w.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": "out of memory", "retry": True})
+    got = st()
+    assert got["phase"] == "waiting" and got["error"] == "out of memory" and got["attempts"] == 1
+    with app.state.session_factory() as db:
+        db.query(Job).update({Job.not_before: None})
+        db.commit()
+    finish_transcript(app, w, media)
+    got = st()
+    assert got["step"] == "drafts" and got["steps"] == 2 and got["state"] == "working"
+    job = w.post("/api/addon/jobs/lease", json={"kinds": ["draft"]}).json()["job"]
+    assert st()["stage"] == "Starting"
+    ids = [w.post("/api/addon/drafts", json={"title": "A title", "body": "w", "data": {"ai": {"part": "video"}}}).json()["content_id"]]
+    w.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": {"content_ids": ids, "parts": ["video", "clips"], "clips": 0}})
+    got = st()
+    assert got["state"] == "done" and got["made"] == [{"id": ids[0], "title": "A title", "kind": "video title", "archived": False}]
+    assert any("No clip" in n for n in got["notes"])
+
+
+def test_a_transcript_with_no_speech_stops_with_a_reason(app, owner):
+    s, _ = a_series(owner)
+    t = make_token(owner, kinds=("transcribe", "draft"))
+    ask_key(owner)
+    bid, media = aired(app, owner, s["id"])
+    owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["clips"]})
+    finish_transcript(app, addon_client(app, t["token"]), media, segments=0)
+    got = owner.get("/api/postplan/services").json()[0]
+    assert got["state"] == "failed" and got["error"] == "The recording has no speech to write from"
+
+
+def test_a_transcript_already_being_made_is_followed_not_lost(app, owner):
+    """Tapping Transcribe in the Library (or the cinematic study asking) first used to leave the plan with no transcript
+    job to follow, so it never went on to the drafts."""
+    s, _ = a_series(owner)
+    t = make_token(owner, kinds=("transcribe", "draft"))
+    ask_key(owner)
+    bid, media = aired(app, owner, s["id"])
+    assert owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": media}}).status_code in (200, 201)
+    assert owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["clips"]}).status_code == 202
+    with app.state.session_factory() as db:
+        assert db.query(Job).filter(Job.kind == "transcribe").count() == 1
+    finish_transcript(app, addon_client(app, t["token"]), media)
+    with app.state.session_factory() as db:
+        assert db.query(Job).filter(Job.kind == "draft").one().payload["plan_broadcast_id"] == bid
+
+
+def test_a_cinematic_airing_drafts_from_the_original_recording(app, owner):
+    s, _ = a_series(owner)
+    t = make_token(owner, kinds=("transcribe", "draft"))
+    ask_key(owner)
+    bid, media = aired(app, owner, s["id"])
+    w = addon_client(app, t["token"])
+    with app.state.session_factory() as db:  # what aired was a cinematic video made from the recording
+        sc = Scope(db, 1)
+        cine = sc.add(MediaItem(kind="recording", title="Cinematic", filename="cinematic-1.mp4", parent_id=media))
+        db.flush()
+        db.get(Broadcast, bid).media_id = cine.id
+        db.commit()
+    assert owner.post("/api/postplan/run", json={"broadcast_id": bid, "parts": ["clips"]}).status_code == 202
+    with app.state.session_factory() as db:
+        assert db.query(Job).one().subject == {"media_id": media}
+    finish_transcript(app, w, media)
+    with app.state.session_factory() as db:
+        assert db.query(Job).filter(Job.kind == "draft").one().subject == {"media_id": media}

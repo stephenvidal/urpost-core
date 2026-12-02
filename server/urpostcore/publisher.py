@@ -6,11 +6,12 @@
   * an entry that missed its time by more than `late_hold_s` is held for a person, never sent late;
   * a delivery that was mid-send when the server stopped becomes "unknown": a person checks the channel and
     marks it sent or sends it again. Nothing is posted twice on its own;
-  * the text sent is the approved revision's text, exactly.
+  * the text sent is the approved revision's text, exactly (its own version for a platform when it has one).
 """
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import time
@@ -31,6 +32,13 @@ from .storage import media_path, public_media_url
 
 log = logging.getLogger("urpostcore.publisher")
 FINAL = {"sent", "skipped", "unknown"}  # a rerun leaves these alone
+
+
+def for_channel(item: OutItem, rev: Revision, ch: Channel | None) -> OutItem:
+    """The approved revision's own words for this platform (``data.versions``), else its main text."""
+    versions = rev.data.get("versions") if isinstance(rev.data, dict) else None
+    words = versions.get(ch.provider) if ch is not None and isinstance(versions, dict) else None
+    return dataclasses.replace(item, text=words) if isinstance(words, str) and words.strip() else item
 
 
 class Publisher:
@@ -141,7 +149,8 @@ class Publisher:
                         continue
                     if d is None:
                         d = scope.add(Delivery(entry_id=entry.id, channel_id=cid, revision_id=rev.id))
-                    self._deliver(db, scope, d, scope.get(Channel, cid), item, media)
+                    ch = scope.get(Channel, cid)
+                    self._deliver(db, scope, d, ch, for_channel(item, rev, ch), media)
                 self._finish(db, entry)
             except Exception:
                 log.exception("publishing run crashed")

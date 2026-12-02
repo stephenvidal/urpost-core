@@ -1,8 +1,4 @@
-import '@fontsource-variable/montserrat'
-import '@fontsource-variable/oswald'
-import '@fontsource-variable/playfair-display'
-import '@fontsource/anton'
-import '@fontsource/great-vibes'
+import '../design/fonts'
 import { type PointerEvent as RPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, type BrandKit, type DesignFull, type Media, type TemplateRow } from '../api'
 import {
@@ -11,8 +7,17 @@ import {
 } from '../design/doc'
 import { SAMPLE_ID, sampleImages } from '../design/sample'
 import { BackLayer, Icon, Skeleton, useDo, useToast } from '../ui'
+import { looksLike, sameName } from '../design/templateMatch'
 
-type Props = { designId?: number; preset?: (typeof SIZES)[number]['key']; onClose: () => void; onSaved?: (d: DesignFull) => void }
+type Props = {
+  designId?: number; preset?: (typeof SIZES)[number]['key']; onClose: () => void; onSaved?: (d: DesignFull) => void
+  /** Open a saved template: `use` starts a new thumbnail from it (the template stays as it is), `edit` changes the template itself. */
+  template?: TemplateRow; open?: 'use' | 'edit'
+  /** The start screen makes a new template instead of a thumbnail. */
+  newTemplate?: boolean
+  onTemplateSaved?: (t: TemplateRow) => void
+}
+type Mode = 'design' | 'template'
 type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'e'
 type Drag = { mode: 'move' | Handle; id: string; start: { x: number; y: number }; l0: Layer; b0: { x: number; y: number; w: number; h: number } }
 
@@ -20,14 +25,27 @@ const today = () => new Date().toLocaleDateString('en-US', { month: 'short', day
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const mediaRefs = (d: Doc) => [d.bg.media_id, ...d.layers.map((l) => (l.type === 'image' ? l.media_id : null))].filter((x): x is number => !!x)
 
-/** The designer: a canvas to make thumbnails and title cards. Opens full screen over the app. */
-export default function Designer({ designId, preset, onClose, onSaved }: Props) {
+const blank = (doc: Doc, name: string, id = 0, version = 0): DesignFull =>
+  ({ id, name, width: doc.w, height: doc.h, media_id: null, version, created_by: null, created_at: '', updated_at: '', doc })
+
+/** The designer: a canvas to make thumbnails and title cards, and to change templates. Opens full screen over the app.
+ *  A thumbnail is saved to Studio › Thumbnails; a template only changes with "Update template", and a new template is
+ *  only made with "Save as a new template", which asks first. */
+export default function Designer({ designId, preset, onClose, onSaved, template, open, newTemplate, onTemplateSaved }: Props) {
   const toast = useToast()
-  const [loaded, setLoaded] = useState<DesignFull | null>(null)
+  const editing = !!template && open === 'edit'
+  const [loaded, setLoaded] = useState<DesignFull | null>(() =>
+    template ? (editing ? blank(template.doc, template.name, template.id, template.version ?? 1) : blank(template.doc, `${template.name} · ${today()}`)) : null)
+  const [mode, setMode] = useState<Mode>(editing || newTemplate ? 'template' : 'design')
+  const [origin, setOrigin] = useState<TemplateRow | null>(template ?? null)
+  const [round, setRound] = useState(0)  // a new editor each time the canvas changes what it is (template → thumbnail)
   const [failed, setFailed] = useState('')
   useEffect(() => {
     if (!designId) return
-    api.design(designId).then(setLoaded).catch((e) => setFailed(e instanceof Error ? e.message : String(e)))
+    api.design(designId).then((d) => {
+      setLoaded(d)
+      if (d.template_id) api.templates().then((ts) => setOrigin(ts.find((t) => t.id === d.template_id) ?? null)).catch(() => undefined)
+    }).catch((e) => setFailed(e instanceof Error ? e.message : String(e)))
   }, [designId])
 
   useEffect(() => {  // the editor owns the screen while it's open
@@ -45,14 +63,19 @@ export default function Designer({ designId, preset, onClose, onSaved }: Props) 
       </div>
     )
   }
-  if (!loaded) return <Start preset={preset} onClose={onClose} onStart={(doc, name) => setLoaded({ id: 0, name, width: doc.w, height: doc.h, media_id: null, version: 0, created_by: null, created_at: '', updated_at: '', doc })} />
-  return <Editor initial={loaded} onClose={onClose} onSaved={(d) => { toast('Design saved to the Library'); onSaved?.(d) }} />
+  if (!loaded) return <Start preset={preset} mode={mode} onClose={onClose} onStart={(doc, name, from) => { setOrigin(from ?? null); setLoaded(blank(doc, name)) }} />
+  return <Editor key={round} initial={loaded} mode={mode} origin={origin} onClose={onClose}
+    onSaved={(d) => { toast('Thumbnail saved. Find it in Studio › Thumbnails'); onSaved?.(d) }}
+    onTemplate={(t) => { setOrigin(t); onTemplateSaved?.(t) }}
+    onUse={(doc, t) => {  // a thumbnail from the template on the canvas; the template stays as it was saved
+      setOrigin(t); setMode('design'); setLoaded(blank(doc, `${t.name} · ${today()}`)); setRound((r) => r + 1)
+    }} />
 }
 
 // ---- Choosing a size and a starting point --------------------------------------------------------------
-function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => void; onStart: (d: Doc, name: string) => void }) {
+function Start({ preset, mode, onClose, onStart }: { preset?: string; mode: Mode; onClose: () => void; onStart: (d: Doc, name: string, from?: TemplateRow) => void }) {
   const [size, setSize] = useState<string>(preset ?? 'youtube')
-  const [name, setName] = useState(`Thumbnail ${today()}`)
+  const [name, setName] = useState(mode === 'template' ? '' : `Thumbnail ${today()}`)
   const s = SIZES.find((x) => x.key === size) ?? SIZES[0]
   const [kit, setKit] = useState<BrandKit | null>(null)
   const [saved, setSaved] = useState<TemplateRow[]>([])
@@ -63,10 +86,27 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
       <BackLayer onBack={onClose} />
       <div className="studio-top">
         <button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
-        <span className="studio-title"><span className="eyebrow">New design</span><strong>Pick a size and a start</strong></span>
+        <span className="studio-title"><span className="eyebrow">{mode === 'template' ? 'New template' : 'New thumbnail'}</span><strong>Pick a size and a start</strong></span>
       </div>
       <div className="studio-start">
-        <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span>{mode === 'template' ? 'Template name' : 'Name'}</span><input className="input" value={name} placeholder={mode === 'template' ? 'For example: Sunday bold' : ''} onChange={(e) => setName(e.target.value)} /></label>
+        {mode === 'template' && <p className="faint" style={{ margin: 0 }}>You're making a template: a starting layout for thumbnails. Pick a start, then mark which words and picture fill in from each service.</p>}
+        {(() => {
+          const mine = saved.filter((t) => t.width === s.w && t.height === s.h)
+          if (!mine.length) return null
+          return (
+            <div className="field"><span>Your templates</span>
+              <div className="tpl-grid">
+                {mine.map((t) => (
+                  <button key={`saved${t.id}`} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(t.doc, name.trim(), mode === 'design' ? t : undefined)}>
+                    <Preview doc={withSample(t.doc, false)} images={sampleImages()} />
+                    <span className="row-title">{t.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )
+        })()}
         <div className="field"><span>Size</span>
           <div className="size-grid">
             {SIZES.map((x) => (
@@ -77,7 +117,7 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
             ))}
           </div>
         </div>
-        {[{ title: 'Start from', list: TEMPLATES }, { title: 'Artistic', list: ARTISTIC }].map((g) => (
+        {[{ title: 'Built-in', list: TEMPLATES }, { title: 'Artistic', list: ARTISTIC }].map((g) => (
         <div key={g.title} className="field"><span>{g.title}</span>
           <div className="tpl-grid">
             {g.list.map((t) => {
@@ -89,12 +129,6 @@ function Start({ preset, onClose, onStart }: { preset?: string; onClose: () => v
                 </button>
               )
             })}
-            {g.list === TEMPLATES && saved.filter((t) => t.width === s.w && t.height === s.h).map((t) => (
-              <button key={`saved${t.id}`} className="tpl-card" disabled={!name.trim()} onClick={() => onStart(t.doc, name.trim())}>
-                <Preview doc={t.doc} />
-                <span className="row-title">{t.name}</span>
-              </button>
-            ))}
           </div>
         </div>
         ))}
@@ -149,7 +183,14 @@ function useImages(doc: Doc) {
   return { images, tick }
 }
 
-function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: () => void; onSaved: (d: DesignFull) => void }) {
+type EditorProps = {
+  initial: DesignFull; mode: Mode; origin: TemplateRow | null; onClose: () => void; onSaved: (d: DesignFull) => void
+  onTemplate: (t: TemplateRow) => void; onUse: (doc: Doc, t: TemplateRow) => void
+}
+
+function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: EditorProps) {
+  const [ask, setAsk] = useState<null | 'new' | 'update'>(null)
+  const [menu, setMenu] = useState(false)
   const [hist, setHist] = useState<{ list: Doc[]; i: number }>({ list: [initial.doc], i: 0 })
   const last = useRef<{ key: string; at: number }>({ key: '', at: 0 })
   const [draft, setDraft] = useState<Doc | null>(null)
@@ -316,12 +357,32 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
   }
 
   const save = async () => {
+    if (mode === 'template') {
+      if (!meta.id) { setAsk('new'); return }
+      const t = await api.updateTemplate(meta.id, { version: meta.version, name: meta.name, doc: committed })
+      setMeta({ id: t.id, version: t.version ?? meta.version + 1, name: t.name })
+      setSaved({ doc: JSON.stringify(committed), name: t.name })
+      onTemplate(t)
+      toast(`Template “${t.name}” updated`)
+      return
+    }
     const picture = await exportJpeg(committed, images)
-    const r = await api.saveDesign({ id: meta.id || undefined, name: meta.name, doc: committed, version: meta.id ? meta.version : undefined, picture })
+    const r = await api.saveDesign({ id: meta.id || undefined, name: meta.name, doc: committed, version: meta.id ? meta.version : undefined, picture, templateId: origin?.id })
     setMeta({ id: r.id, version: r.version, name: r.name })
     setSaved({ doc: JSON.stringify(committed), name: r.name })
     onSaved(r)
   }
+  // Saved as a new template (after the person said yes). In template mode the canvas becomes that template.
+  const savedNew = (t: TemplateRow) => {
+    setAsk(null)
+    onTemplate(t)
+    if (mode === 'template') { setMeta({ id: t.id, version: t.version ?? 1, name: t.name }); setSaved({ doc: JSON.stringify(committed), name: t.name }) }
+    toast(`New template “${t.name}” saved. Find it in Studio › Templates`)
+  }
+  const updatedOrigin = (t: TemplateRow) => { setAsk(null); onTemplate(t); toast(`Template “${t.name}” updated`) }
+  const mayChangeOrigin = !!origin && origin.can_change !== false
+  const word = (a: string, b: string) => <>{a}<span className="hide-narrow"> {b}</span></>
+  const primary = mode === 'template' ? (meta.id ? (dirty ? word('Update', 'template') : word('Template', 'saved')) : word('Save', 'template')) : (meta.id && !dirty ? 'Saved' : word('Save', 'thumbnail'))
 
   const selBox = layer ? box(layer) : null
   return (
@@ -329,13 +390,42 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
       <BackLayer onBack={() => (dirty ? setLeaving(true) : onClose())} />
       <div className="studio-top">
         <button className="icon-btn" aria-label="Close" onClick={() => (dirty ? setLeaving(true) : onClose())}><Icon name="x" /></button>
-        <input className="studio-name" value={meta.name} aria-label="Design name" onChange={(e) => setMeta({ ...meta, name: e.target.value })} />
+        <input className="studio-name" value={meta.name} aria-label={mode === 'template' ? 'Template name' : 'Thumbnail name'} onChange={(e) => setMeta({ ...meta, name: e.target.value })} />
         <button className="icon-btn" aria-label="Undo" disabled={hist.i === 0} onClick={undo}><Icon name="undo" /></button>
         <button className="icon-btn" aria-label="Redo" disabled={hist.i === hist.list.length - 1} onClick={redo}><Icon name="redo" /></button>
-        <button className="btn sm quiet" disabled={busy || !meta.name.trim()} title="Keep this look to start new designs from" onClick={() => void run(async () => { await api.saveTemplate(meta.name.trim(), committed); toast('Saved as a template') })}>Save as template</button>
+        <span className="studio-menu-wrap">
+          <button className="btn sm quiet" aria-label="Template options" aria-haspopup="menu" aria-expanded={menu} disabled={busy} onClick={() => setMenu((m) => !m)}>
+            <Icon name="copy" size={18} /><span className="hide-narrow">Template</span>
+          </button>
+          {menu && <>
+            <button className="studio-menu-scrim" aria-label="Close menu" onClick={() => setMenu(false)} />
+            <div className="studio-menu card" role="menu">
+              {mode === 'template' && !!meta.id && origin && (
+                <button role="menuitem" onClick={() => { setMenu(false); onUse(committed, origin) }}>
+                  <strong>Use this template</strong><span className="faint">Make a thumbnail from what's on the canvas. The template stays as it was saved.</span>
+                </button>
+              )}
+              {mode === 'design' && origin && mayChangeOrigin && (
+                <button role="menuitem" onClick={() => { setMenu(false); setAsk('update') }}>
+                  <strong>Update “{origin.name}”</strong><span className="faint">Make this layout the template. Thumbnails already made from it don't change.</span>
+                </button>
+              )}
+              <button role="menuitem" disabled={!meta.name.trim()} onClick={() => { setMenu(false); setAsk('new') }}>
+                <strong>Save as a new template…</strong><span className="faint">Adds another template beside the ones you have. You'll be asked to confirm.</span>
+              </button>
+            </div>
+          </>}
+        </span>
         <button className="btn primary sm" disabled={busy || !meta.name.trim() || (!dirty && !!meta.id)} onClick={() => void run(save)}>
-          <Icon name="check" size={18} />{busy ? 'Saving…' : meta.id && !dirty ? 'Saved' : 'Save'}
+          <Icon name="check" size={18} />{busy ? 'Saving…' : primary}
         </button>
+      </div>
+      <div className={`studio-context ${mode}`} role="note">
+        {mode === 'template'
+          ? <><span className="pill brand">Template</span><span>{meta.id ? <>You're changing the template itself. <span className="hide-narrow">Thumbnails already made from it don't change.</span></> : 'A new template. Save template asks you to confirm.'}</span></>
+          : origin
+            ? <><span className="pill">Thumbnail</span><span>Made from the template <strong>“{origin.name}”</strong>. Saving keeps the template as it is.</span></>
+            : <><span className="pill">Thumbnail</span><span>Saved to Studio › Thumbnails.</span></>}
       </div>
       <div className="studio-body">
         <div className="stage-wrap" ref={wrapRef} style={{ '--ar': doc.w / doc.h } as React.CSSProperties}>
@@ -424,12 +514,15 @@ function Editor({ initial, onClose, onSaved }: { initial: DesignFull; onClose: (
           setPicking(null)
         }} />
       )}
+      {ask === 'new' && <NewTemplateDialog doc={committed} name={mode === 'template' ? meta.name : origin ? `${meta.name}` : meta.name}
+        onCancel={() => setAsk(null)} onSaved={savedNew} onUpdateInstead={mode === 'design' && mayChangeOrigin ? () => setAsk('update') : undefined} origin={origin} />}
+      {ask === 'update' && origin && <UpdateTemplateDialog doc={committed} template={origin} onCancel={() => setAsk(null)} onSaved={updatedOrigin} />}
       {leaving && (
         <div className="studio-confirm" role="alertdialog" aria-label="Unsaved changes">
           <BackLayer onBack={() => setLeaving(false)} />
           <div className="card pad stack">
             <strong className="h-card">Leave without saving?</strong>
-            <p className="muted" style={{ margin: 0 }}>Your changes to this design will be lost.</p>
+            <p className="muted" style={{ margin: 0 }}>Your changes to this {mode === 'template' ? 'template' : 'thumbnail'} will be lost.</p>
             <div className="cluster">
               <button className="btn primary" onClick={() => setLeaving(false)}>Keep editing</button>
               <button className="btn danger" onClick={onClose}>Leave</button>
@@ -665,6 +758,70 @@ function FrameGrab({ videos, onDone }: { videos: Media[]; onDone: (m: Media) => 
       )}
       <Slider label="Moment" value={Math.round(at)} min={0} max={Math.max(1, Math.floor(dur))} unit={` s · ${mmss(at)}`} onChange={(v) => { setAt(v); if (ref.current) ref.current.currentTime = v }} />
       <button className="btn primary" disabled={busy || !dur} onClick={() => void run(grab)}><Icon name="image" size={18} />Use this frame</button>
+    </div>
+  )
+}
+
+
+// ---- Templates: a new one only on purpose, an update only after saying so ------------------------------------
+/** "Save as a new template": the second step. Names the template, says how many there are at this size and which
+ *  one this looks like, and offers to update that one instead. Nothing is saved until "Yes, save a new template". */
+function NewTemplateDialog({ doc, name: start, origin, onCancel, onSaved, onUpdateInstead }: {
+  doc: Doc; name: string; origin: TemplateRow | null; onCancel: () => void; onSaved: (t: TemplateRow) => void; onUpdateInstead?: () => void
+}) {
+  const [name, setName] = useState(start)
+  const [list, setList] = useState<TemplateRow[] | null>(null)
+  const { busy, run } = useDo()
+  useEffect(() => { api.templates().then(setList).catch(() => setList([])) }, [])
+  const here = (list ?? []).filter((t) => t.width === doc.w && t.height === doc.h)
+  const taken = here.find((t) => sameName(t.name, name)) ?? (list ?? []).find((t) => sameName(t.name, name))
+  const like = here.find((t) => looksLike(name, doc, t))
+  return (
+    <div className="studio-confirm" role="alertdialog" aria-modal="true" aria-label="Save another template?">
+      <BackLayer onBack={onCancel} />
+      <div className="card pad stack">
+        <strong className="h-card">Save another template?</strong>
+        <p className="muted" style={{ margin: 0 }}>
+          This adds a new template{list ? <> beside the {here.length === 0 ? 'none' : here.length} you have at {doc.w} × {doc.h}</> : ''}. It doesn't change any template you already have.
+          {origin && onUpdateInstead ? ' To change the template you started from, update it instead.' : ''}
+        </p>
+        <label className="field"><span>Name of the new template</span>
+          <input className="input" value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-invalid={!!taken} />
+        </label>
+        {taken && <p className="bad-ink" style={{ margin: 0 }}>There's already a template called “{taken.name}”. Pick another name, or update that one.</p>}
+        {!taken && like && <p className="notice-inline" style={{ margin: 0 }}>This looks a lot like “{like.name}”. If you meant to change that one, update it instead of making a copy.</p>}
+        <div className="cluster">
+          <button className="btn primary" disabled={busy || !name.trim() || !!taken || list === null}
+            onClick={() => void run(async () => { onSaved(await api.saveTemplate(name.trim(), doc)) })}>Yes, save a new template</button>
+          {onUpdateInstead && origin && <button className="btn" disabled={busy} onClick={onUpdateInstead}>Update “{origin.name}” instead</button>}
+          <button className="btn quiet" onClick={onCancel}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** "Update template" from a thumbnail: the template takes this layout. */
+function UpdateTemplateDialog({ doc, template, onCancel, onSaved }: { doc: Doc; template: TemplateRow; onCancel: () => void; onSaved: (t: TemplateRow) => void }) {
+  const { busy, run } = useDo()
+  const fits = template.width === doc.w && template.height === doc.h
+  return (
+    <div className="studio-confirm" role="alertdialog" aria-modal="true" aria-label={`Update ${template.name}?`}>
+      <BackLayer onBack={onCancel} />
+      <div className="card pad stack">
+        <strong className="h-card">Update “{template.name}”?</strong>
+        {fits
+          ? <p className="muted" style={{ margin: 0 }}>New thumbnails made from it will start with this layout, words and pictures. Thumbnails already made{template.used_by ? ` (${template.used_by})` : ''} don't change.</p>
+          : <p className="bad-ink" style={{ margin: 0 }}>This canvas is {doc.w} × {doc.h} and the template is {template.width} × {template.height}, so save it as a new template instead.</p>}
+        <div className="cluster">
+          <button className="btn primary" disabled={busy || !fits} onClick={() => void run(async () => {
+            const fresh = (await api.templates()).find((t) => t.id === template.id)
+            if (!fresh) throw new Error('That template was removed. Save this as a new template instead.')
+            onSaved(await api.updateTemplate(template.id, { version: fresh.version ?? 1, doc }))
+          })}>Update template</button>
+          <button className="btn quiet" onClick={onCancel}>Cancel</button>
+        </div>
+      </div>
     </div>
   )
 }

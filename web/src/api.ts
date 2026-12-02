@@ -43,7 +43,18 @@ export type Content = {
   revisions: Revision[]
   airs?: Airs | null
   plan?: { purpose: 'video' | 'clip' | 'notes'; at: string | null; channels: number[] } | null
+  content_plan?: ContentPlan | null
 }
+/** What a set of posts is for. A post written on its own has a one-item plan; a campaign (later) has many items. */
+export type ContentPlan = { id: number; kind: 'single' | 'campaign'; name: string; goal: string; brief: string; starts_on: string | null; ends_on: string | null; channels: string[]; items: number; archived: boolean }
+export type PlanBody = { name?: string; goal?: string; brief?: string; starts_on?: string | null; ends_on?: string | null; channels?: string[] }
+export type Platform = 'facebook' | 'instagram' | 'youtube'
+export type PostAiStatus = { configured: boolean; over_cap: boolean; spent: number; monthly_cap: number; brand_rev: number | null; platforms: Platform[]; goals: { id: string; words: string }[]; hows: string[] }
+/** One piece of AI writing, already checked by the server: gaps it left for facts, words the brand avoids, hashtags. */
+export type AiPiece = { text: string; gaps: string[]; avoid: string[]; tags: string[] }
+export type AiTask = 'write' | 'rewrite' | 'hooks' | 'hashtags' | 'versions'
+export type AiAsk = { task: AiTask; idea?: string; text?: string; how?: string; hint?: string; platforms?: Platform[]; content_id?: number; plan_id?: number; plan?: PlanBody; media_id?: number | null }
+export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; note?: string } & Partial<AiPiece>
 /** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
 export type Airs =
   | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
@@ -67,7 +78,14 @@ export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
 export type PlanLine = { purpose: 'video' | 'clip' | 'notes'; weekday: number; time: string; channels: number[] }
 export type PostPlan = { enabled: boolean; lines: PlanLine[] }
-export type PlanService = { broadcast_id: number; title: string; series: string | null; ended_at: string; plan_lines: number; state: 'none' | 'working' | 'done' | 'failed' }
+/** Where a service's posts are: which step, how far, why it waits or stopped, and what it made (postplan.status). */
+export type PlanProgress = {
+  state: 'none' | 'working' | 'done' | 'failed'
+  step?: 'transcript' | 'drafts'; steps?: number; phase?: 'waiting' | 'running'; progress?: number
+  why?: string; stage?: string; worker?: string | null; error?: string | null; attempts?: number; max_attempts?: number
+  made?: { id: number; title: string; kind: string; archived: boolean }[]; notes?: string[]; finished_at?: string; updated_at?: string
+}
+export type PlanService = { broadcast_id: number; title: string; series: string | null; ended_at: string; plan_lines: number } & PlanProgress
 export type Series = {
   id: number
   name: string
@@ -109,7 +127,7 @@ export type Streambox = {
 }
 export type R2View = { account_id: string; bucket: string; prefix: string; key_id_tail: string; secret_set: boolean; configured: boolean }
 export type SbNewKey = { id: number; secret: string; stream_key: string; address: string | null; url: string | null; label: string }
-export type BinItem = { kind: 'schedule' | 'content'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
+export type BinItem = { kind: 'schedule' | 'content' | 'template'; id: number; name: string; detail: string; removed_at: string; expires_at: string }
 export type AskView = { configured: boolean; key_tail: string; provider: string; base_url: string; model: string; monthly_cap: number; rate_in: number; rate_out: number; spent: number; calls: number }
 export type AskStep = { action: string; label: string; ok: boolean; why: string; status: string; error: string }
 export type AskPlan = { id: number; text: string; say: string; status: 'proposed' | 'done' | 'undone' | 'dismissed'; ignored: number; steps: AskStep[]; created_at: string; done_at: string | null }
@@ -143,9 +161,9 @@ export type Media = {
   restoring: boolean // being brought back
   moving: boolean // a move to the NAS is queued or running
 }
-export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string }
+export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string; template_id?: number | null }
 export type BrandKit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null; saved: boolean; updated_at: string | null }
-export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string }
+export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string; updated_at?: string; version?: number; used_by?: number; can_change?: boolean }
 export type DesignFull = DesignRow & { doc: Doc }
 export type Delivery = {
   channel_id: number
@@ -253,7 +271,7 @@ export type ReviewState = { transcript_id: number | null; addon: boolean; ai: bo
 export type ReviewDecision = { id: number; action: 'accept' | 'keep'; text?: string; remember?: boolean }
 /** What the cinematic add-on reports beside its revision (Revision.data.cinematic). */
 export type CinematicInfo = { job_id: number; media_id: number; poster_id?: number; version?: string; shown?: { centre: number; notes: number; parts: number }; dropped?: [string, string, string][]; sync?: { ok: boolean; problems: string[]; unchecked: number }; model?: string; seconds?: number; intro?: { end: number; how: string }; title?: { text: string; said_at: number | null; source: string; after_intro: boolean } }
-export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean }
+export type AISettings = { provider: 'anthropic' | 'openai' | 'compatible' | null; model: string; base_url: string; has_key: boolean; ready: boolean; uses_ask_key?: boolean }
 export type Bundled = { slug: string; name: string; blurb: string; kinds: string[]; scopes: string[]; installed: boolean; on: boolean; token_id: number | null; last_used_at: string | null; settings: AISettings | null }
 /** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */
 export type ArticleCheck = { text: string; status: 'pass' | 'flag' | 'person' | 'wait'; detail: string }
@@ -362,13 +380,16 @@ export const api = {
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),
   logout: () => call('POST', '/api/auth/logout'),
   content: () => call<Content[]>('GET', '/api/content'),
-  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number }) =>
+  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
   useAsService: (media_id: number, slot_id?: number) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
   setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
   setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),
-  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; title?: string }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  postAiStatus: () => call<PostAiStatus>('GET', '/api/postai/status'),
+  postAi: (b: AiAsk) => call<AiAnswer>('POST', '/api/postai', b),
+  editPlan: (id: number, b: PlanBody) => call<ContentPlan>('PATCH', `/api/plans/${id}`, b),
+  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),
@@ -408,9 +429,12 @@ export const api = {
   templates: () => call<TemplateRow[]>('GET', '/api/studio/templates'),
   saveTemplate: (name: string, doc: Doc) => call<TemplateRow>('POST', '/api/studio/templates', { name, doc }),
   deleteTemplate: (id: number) => call('DELETE', `/api/studio/templates/${id}`),
+  updateTemplate: (id: number, b: { version: number; name?: string; doc?: Doc }) => call<TemplateRow>('PUT', `/api/studio/templates/${id}`, b),
+  templatesAlike: () => call<number[][]>('GET', '/api/studio/templates/alike'),
+  mergeTemplates: (keep: number, remove: number[]) => call<{ kept: TemplateRow; removed: number[] }>('POST', '/api/studio/templates/merge', { keep, remove }),
   designs: () => call<DesignRow[]>('GET', '/api/designs'),
   design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
-  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string }) => {
+  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string; templateId?: number | null }) => {
     const f = new FormData()
     f.append('name', b.name)
     f.append('doc', JSON.stringify(b.doc))
@@ -418,6 +442,7 @@ export const api = {
     f.append('file', b.picture, 'design.jpg')
     if (!b.id && b.frame) f.append('frame', b.frame, 'frame.jpg')
     if (!b.id && b.createKey) f.append('create_key', b.createKey)
+    if (!b.id && b.templateId) f.append('template_id', String(b.templateId))
     return b.id ? call<DesignFull & { kept_previous: boolean }>('PUT', `/api/designs/${b.id}`, f) : call<DesignFull>('POST', '/api/designs', f)
   },
   deleteDesign: (id: number) => call<{ ok: boolean; kept_image: boolean }>('DELETE', `/api/designs/${id}`),
@@ -452,7 +477,7 @@ export const api = {
   bin: () => call<BinItem[]>('GET', '/api/bin'),
   restoreFromBin: (kind: BinItem['kind'], id: number) => call('POST', `/api/bin/${kind}/${id}/restore`),
   planServices: () => call<PlanService[]>('GET', '/api/postplan/services'),
-  makePosts: (broadcast_id: number, parts: string[]) => call<{ state: string }>('POST', '/api/postplan/run', { broadcast_id, parts }),
+  makePosts: (broadcast_id: number, parts: string[]) => call<PlanProgress>('POST', '/api/postplan/run', { broadcast_id, parts }),
   setPostPlan: (id: number, plan: PostPlan) => call<Series>('PUT', `/api/series/${id}/post-plan`, plan),
   removeSeries: (id: number) => call('DELETE', `/api/series/${id}`),
   streambox: () => call<Streambox>('GET', '/api/streambox'),

@@ -1,12 +1,13 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, ApiError, api, can, clipOf, type Airs, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
+import { aiOf, ApiError, api, can, clipOf, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer, JobStatus } from './Library'
-import { Board, MakePostsSheet } from './Board'
+import { Board, MakePostsSheet, WritingNow } from './Board'
 import { SeriesTag } from './Services'
 import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
+import { AiTools, AiWrite, PLATFORMS, PLATFORM_LIMIT, PlanFields, VersionsEditor, VersionsView, planLine } from './PostAI'
 
 /** 87.2 -> "1:27" (minutes:seconds into the recording). */
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -20,13 +21,14 @@ export function ContentScreen() {
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
-  const [making, setMaking] = useState(false)
+  const [making, setMaking] = useState<boolean | number>(false)
   const [view, setView] = useState<View>(() => { try { return localStorage.getItem('urpost.postsView') === 'list' ? 'list' : 'board' } catch { return 'board' } })
   const pick = (v: View) => { setView(v); try { localStorage.setItem('urpost.postsView', v) } catch { /* a remembered view is a convenience only */ } }
   const tz = me.org.timezone
 
   useEffect(() => {
     if (open?.content) { setSelected(open.content); clearOpen() }
+    else if (open?.makePosts || open?.waiting) { setMaking(open.makePosts ?? true); clearOpen() }
   }, [open, clearOpen])
 
   const archived = content.filter((c) => c.archived_at)
@@ -47,6 +49,7 @@ export function ContentScreen() {
         <button aria-pressed={view === 'board'} onClick={() => pick('board')}>Board</button>
         <button aria-pressed={view === 'list'} onClick={() => pick('list')}>List</button>
       </div></div>
+      <WritingNow onOpen={setSelected} />
       {view === 'board' && (ready ? <Board onOpen={setSelected} onMake={() => setMaking(true)} /> : <Skeleton rows={4} />)}
       {view === 'list' && <div><div className="seg" role="group" aria-label="Filter">
         {(['all', 'needs', 'approved', ...(archived.length || filter === 'archived' ? ['archived'] : [])] as Filter[]).map((f) => (
@@ -82,7 +85,7 @@ export function ContentScreen() {
         </div>
       ))}
 
-      {making && <MakePostsSheet onClose={() => setMaking(false)} />}
+      {making !== false && <MakePostsSheet focus={typeof making === 'number' ? making : undefined} onOpen={setSelected} onClose={() => setMaking(false)} />}
       {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { const id = current?.id; setSelected(null); go('calendar', { schedule: id ?? true }) }} />}
       {creating && <NewSheet onClose={() => setCreating(false)} onSaved={async (c) => { await refresh(); setCreating(false); setSelected(c.id) }} />}
     </>
@@ -96,6 +99,8 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(last.body)
   const [name, setName] = useState(c.title)
+  const savedVersions = () => ({ ...((last.data?.versions ?? {}) as Partial<Record<Platform, string>>) })
+  const [versions, setVersions] = useState<Partial<Record<Platform, string>>>(savedVersions)
   const [archiving, setArchiving] = useState(false)
   const { busy, run } = useDo()
   const st = stageOf(c, entries)
@@ -133,14 +138,18 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
       {editing ? (
         <form className="stack" onSubmit={async (ev) => {
           ev.preventDefault()
-          if (await run(() => api.edit(c.id, text, name.trim() !== c.title ? { title: name.trim() } : undefined), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
+          const vChanged = JSON.stringify(versions) !== JSON.stringify(savedVersions())
+          const data = vChanged ? (() => { const d: Record<string, unknown> = { ...last.data }; if (Object.keys(versions).length) d.versions = versions; else delete d.versions; return d })() : undefined
+          if (await run(() => api.edit(c.id, text, { ...(name.trim() !== c.title ? { title: name.trim() } : {}), ...(data ? { data } : {}) }), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
         }}>
           <Field label={service ? 'Title (on YouTube and Facebook)' : 'Title'}><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={service ? 100 : 300} required aria-label="Title" /></Field>
           <Field label={service ? 'Description' : 'Text'}><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={service ? 'Description' : 'Text'} rows={6} /></Field>
+          <AiTools text={text} setText={setText} ctx={{ content_id: c.id }} platforms={(c.content_plan?.channels ?? []) as Platform[]} />
+          {c.kind === 'post' && <VersionsEditor text={text} versions={versions} setVersions={setVersions} platforms={(c.content_plan?.channels ?? []) as Platform[]} ctx={{ content_id: c.id }} />}
           <p className="muted">Saving makes revision {last.rev + 1}. {last.approved ? 'It needs approval again; until then the approved version is what goes out.' : 'Approve it once everything looks right.'}</p>
           <div className="cluster">
-            <button className="btn primary" disabled={busy || !name.trim() || (text === last.body && name.trim() === c.title)}>Save</button>
-            <button type="button" className="btn" onClick={() => { setText(last.body); setName(c.title); setEditing(false) }}>Cancel</button>
+            <button className="btn primary" disabled={busy || !name.trim() || (text === last.body && name.trim() === c.title && JSON.stringify(versions) === JSON.stringify(savedVersions()))}>Save</button>
+            <button type="button" className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditing(false) }}>Cancel</button>
           </div>
         </form>
       ) : (
@@ -153,6 +162,8 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
               {last.body.trim() ? <Prose text={last.body} /> : <span className="faint">No description yet. Add one so viewers know what the service is about.</span>}
             </div>
           ) : <Prose text={last.body} />}
+          {!service && <VersionsView data={last.data} />}
+          {c.content_plan && c.kind === 'post' && planLine(c.content_plan) && <span className="faint">Plan: {planLine(c.content_plan)}</span>}
           <AIDetails c={c} />
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           {service && <CinematicPanel c={c} />}
@@ -173,7 +184,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
               }}><Icon name="check" size={18} />{service ? 'Approve the service' : `Approve revision ${last.rev}`}</button>
             )}
             {can(me, 'schedule.edit') && last.approved && !onCalendar && airs?.state !== 'waiting' && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
-            {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setEditing(true) }}><Icon name="edit" size={18} />Edit</button>}
+            {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditing(true) }}><Icon name="edit" size={18} />Edit with AI help</button>}
           </div>
         </div>
       )}
@@ -698,31 +709,50 @@ function LegacyThumbnailPanel({ c }: { c: Content }) {
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Content) => void }) {
+  const { channels } = useStore()
   const media = useLoad(() => api.library())
   const settings = useLoad(() => api.thumbnailSettings())
   const [useDefault, setUseDefault] = useState(true)
   const [conflict, setConflict] = useState('')
   const [f, setF] = useState({ kind: 'post', title: '', body: '', media_id: '' })
+  // The post's plan (goal, dates, platforms). Platforms start as the ones this church has connected.
+  const connected = PLATFORMS.filter((p) => channels.some((c) => c.provider === p && c.status !== 'removed'))
+  const [plan, setPlan] = useState<PlanBody>({ goal: 'other', starts_on: null, ends_on: null, channels: connected })
+  const [versions, setVersions] = useState<Partial<Record<Platform, string>>>({})
   const { busy, run } = useDo()
+  const post = f.kind === 'post'
+  const platforms = (plan.channels ?? []) as Platform[]
+  const ctx = { plan, media_id: f.media_id ? Number(f.media_id) : null }
+  const tooLong = (Object.entries(versions) as [Platform, string][]).some(([p, v]) => v.length > PLATFORM_LIMIT[p])
   return (
-    <Sheet title="New content" eyebrow="Draft" onClose={onClose}>
+    <Sheet title={post ? 'New post' : 'New content'} eyebrow="Draft" onClose={onClose}>
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault()
         const c = await run(async () => {
-          try { return await api.createContent({ ...f, media_id: f.media_id ? Number(f.media_id) : null, ...(f.kind === 'broadcast' && useDefault && settings.data?.upcoming_thumbnail_id && !settings.error ? { thumbnail_default_version: settings.data.version } : {}) }) }
+          try {
+            return await api.createContent({
+              ...f, media_id: f.media_id ? Number(f.media_id) : null,
+              ...(post ? { plan, ...(Object.keys(versions).length ? { data: { versions } } : {}) } : {}),
+              ...(f.kind === 'broadcast' && useDefault && settings.data?.upcoming_thumbnail_id && !settings.error ? { thumbnail_default_version: settings.data.version } : {}),
+            })
+          }
           catch (e) {
             if (e instanceof ApiError && e.status === 409 && useDefault) { setUseDefault(false); await settings.reload(); setConflict('The workspace default changed. Review it and choose again before saving.') }
             throw e
           }
-        }, 'Draft saved')
+        }, 'Draft saved. An Admin approves it before it goes out')
         if (c) onSaved(c)
       }}>
         <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
           <option value="post">Post</option><option value="broadcast">Live broadcast (plays a recording)</option></select></Field>
-        <Field label="Title"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></Field>
-        <Field label="Text"><textarea className="textarea" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required /></Field>
-        <Field label={f.kind === 'broadcast' ? 'Recording to play live' : 'Library file (optional)'}><select className="select" value={f.media_id} required={f.kind === 'broadcast'} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
+        {post && <PlanFields plan={plan} setPlan={setPlan} />}
+        {post && <AiWrite ctx={ctx} platforms={platforms} onUse={(t) => setF({ ...f, body: t, title: f.title || firstWords(t) })} />}
+        <Field label="Title"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required aria-label="Title" /></Field>
+        <Field label="Text"><textarea className="textarea" rows={post ? 7 : 4} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required aria-label="Text" /></Field>
+        {post && <AiTools text={f.body} setText={(t) => setF({ ...f, body: t })} ctx={ctx} platforms={platforms} />}
+        <Field label={f.kind === 'broadcast' ? 'Recording to play live' : 'Picture or video (optional)'}><select className="select" value={f.media_id} required={f.kind === 'broadcast'} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
           <option value="">{f.kind === 'broadcast' ? 'Choose a recording…' : 'None'}</option>{(media.data ?? []).filter((m) => f.kind !== 'broadcast' || m.kind === 'recording').map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></Field>
+        {post && <VersionsEditor text={f.body} versions={versions} setVersions={setVersions} platforms={platforms} ctx={ctx} />}
         {f.kind === 'broadcast' && <div className="thumb-panel stack-s">
           <span className="eyebrow">Workspace upcoming cover</span>
           {settings.error ? <p className="muted">Workspace default unavailable. You can save without it.</p> : !settings.data ? <p className="muted">Loading workspace default…</p> : settings.data.upcoming_thumbnail_id ? <>
@@ -731,8 +761,16 @@ function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Cont
           </> : <p className="muted">No workspace default is set (version {settings.data.version}).</p>}
           {conflict && <Notice tone="warn">{conflict}</Notice>}
         </div>}
-        <button className="btn primary block" disabled={busy || (f.kind === 'broadcast' && !settings.data && !settings.error)}>Save draft</button>
+        {post && <p className="faint">Saving makes a draft. Nothing is posted until an Admin approves these exact words and it is scheduled.</p>}
+        <button className="btn primary block" disabled={busy || tooLong || (f.kind === 'broadcast' && !settings.data && !settings.error)}>Save draft</button>
       </form>
     </Sheet>
   )
+}
+
+/** A title from the first words of a post, for when the AI wrote the words and no title was typed yet. */
+function firstWords(t: string): string {
+  const line = (t.split('\n').map((x) => x.trim()).find((x) => x && !x.startsWith('#')) ?? '').split(/[.!?:](\s|$)/)[0]
+  const words = line.replace(/[^\p{L}\p{N}'’ -]/gu, '').split(/\s+/).filter(Boolean).slice(0, 7).join(' ')
+  return words.length > 60 ? words.slice(0, 60) : words
 }

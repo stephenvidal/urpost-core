@@ -3,7 +3,7 @@ import type { Channel, Content, Entry, Me } from './api'
 
 export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account' | 'church' | 'cinematic' | 'program'
 
-export type Open = { content?: number; entry?: number; schedule?: boolean | number; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean; studio?: 'files' | 'templates' | 'brand' }
+export type Open = { content?: number; entry?: number; schedule?: boolean | number; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean; makePosts?: number; studio?: 'thumbnails' | 'files' | 'templates' | 'brand' }
 
 /** What every screen shares: who is signed in and the working set (content, calendar, channels). */
 export interface Store {
