@@ -43,7 +43,18 @@ export type Content = {
   revisions: Revision[]
   airs?: Airs | null
   plan?: { purpose: 'video' | 'clip' | 'notes'; at: string | null; channels: number[] } | null
+  content_plan?: ContentPlan | null
 }
+/** What a set of posts is for. A post written on its own has a one-item plan; a campaign (later) has many items. */
+export type ContentPlan = { id: number; kind: 'single' | 'campaign'; name: string; goal: string; brief: string; starts_on: string | null; ends_on: string | null; channels: string[]; items: number; archived: boolean }
+export type PlanBody = { name?: string; goal?: string; brief?: string; starts_on?: string | null; ends_on?: string | null; channels?: string[] }
+export type Platform = 'facebook' | 'instagram' | 'youtube'
+export type PostAiStatus = { configured: boolean; over_cap: boolean; spent: number; monthly_cap: number; brand_rev: number | null; platforms: Platform[]; goals: { id: string; words: string }[]; hows: string[] }
+/** One piece of AI writing, already checked by the server: gaps it left for facts, words the brand avoids, hashtags. */
+export type AiPiece = { text: string; gaps: string[]; avoid: string[]; tags: string[] }
+export type AiTask = 'write' | 'rewrite' | 'hooks' | 'hashtags' | 'versions'
+export type AiAsk = { task: AiTask; idea?: string; text?: string; how?: string; hint?: string; platforms?: Platform[]; content_id?: number; plan_id?: number; plan?: PlanBody; media_id?: number | null }
+export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; note?: string } & Partial<AiPiece>
 /** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
 export type Airs =
   | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
@@ -353,13 +364,16 @@ export const api = {
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),
   logout: () => call('POST', '/api/auth/logout'),
   content: () => call<Content[]>('GET', '/api/content'),
-  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number }) =>
+  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
   useAsService: (media_id: number, slot_id?: number) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
   setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
   setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),
-  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; title?: string }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  postAiStatus: () => call<PostAiStatus>('GET', '/api/postai/status'),
+  postAi: (b: AiAsk) => call<AiAnswer>('POST', '/api/postai', b),
+  editPlan: (id: number, b: PlanBody) => call<ContentPlan>('PATCH', `/api/plans/${id}`, b),
+  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),

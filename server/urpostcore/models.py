@@ -156,6 +156,8 @@ class ContentItem(Base):
     suggest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     suggest_channels: Mapped[list | None] = mapped_column(JSON, nullable=True)
     plan_purpose: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # The content plan this item belongs to (its goal and dates). Null on items made before plans existed.
+    plan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Revision(Base):
@@ -662,6 +664,27 @@ class TranscriptReview(Base):
     saved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class ContentPlan(Base):
+    """What a set of posts is for: a goal, a short brief, the dates it runs and the channels it uses. A post written on
+    its own is a plan with one item; a campaign (later) is the same plan with a cadence and many items, so nothing about
+    posts changes when campaigns arrive. A plan never approves or schedules anything: each item is still approved."""
+
+    __tablename__ = "content_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="single")  # single | campaign
+    name: Mapped[str] = mapped_column(String(200), default="")
+    goal: Mapped[str] = mapped_column(String(30), default="other")  # plans.GOALS
+    brief: Mapped[str] = mapped_column(Text, default="")  # who it is for, what to say, in the person's words
+    starts_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    channels: Mapped[list] = mapped_column(JSON, default=list)  # platforms it writes for: facebook | instagram | youtube
+    cadence: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # campaigns: how often and on which days (not used yet)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ServerState(Base):
     """Small values the server keeps for itself, such as how far the alerts have read. Not organization data."""
 
@@ -675,5 +698,5 @@ ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
     AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed, LiveComment, Invite,
-    TranscriptReview,
+    TranscriptReview, ContentPlan,
 )
