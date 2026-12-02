@@ -61,6 +61,26 @@ export type Airs =
   | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; paused: boolean }
   | { state: 'no_date'; series: string }
   | { state: 'none' }
+/** A private, expiring no-sign-in link to one file, one post, or a whole service (`/s/<secret>`). */
+export type ShareLink = {
+  id: number
+  kind: 'media' | 'post' | 'service'
+  media_id: number | null
+  content_id: number | null
+  label: string
+  allow_download: boolean
+  state: 'active' | 'expired' | 'off'
+  url: string | null
+  created_at: string
+  created_by: string | null
+  expires_at: string
+  revoked_at: string | null
+  opens: number
+  first_opened_at: string | null
+  last_opened_at: string | null
+  what: string
+}
+export type ShareTarget = { kind: 'media'; media_id: number } | { kind: 'post' | 'service'; content_id: number }
 export type Slot = {
   id: number
   series_id: number
@@ -394,6 +414,11 @@ export const api = {
   uploadLimits: () => call<import('./upload').UploadLimits>('GET', '/api/library/limits'),
   setUploadLimit: (mb: number | null) => call<import('./upload').UploadLimits>('PUT', '/api/library/limits', { upload_limit_mb: mb }),
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
+  shares: (q: { kind?: string; media_id?: number; content_id?: number } = {}) =>
+    call<ShareLink[]>('GET', `/api/shares?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
+  makeShare: (b: ShareTarget & { days: number; label?: string; allow_download?: boolean }) => call<ShareLink>('POST', '/api/shares', b),
+  changeShare: (id: number, b: { days?: number; label?: string; allow_download?: boolean }) => call<ShareLink>('PATCH', `/api/shares/${id}`, b),
+  turnOffShare: (id: number) => call<ShareLink>('DELETE', `/api/shares/${id}`),
   cinematicSettings: () => call<CinematicSettings>('GET', '/api/cinematic/settings'),
   saveCinematic: (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate' | 'check_transcript' | 'intro' | 'intro_s' | 'title_after_intro' | 'centre_label'>>) => call<CinematicSettings>('PUT', '/api/cinematic/settings', b),
   cinematic: (contentId: number) => call<CinematicState>('GET', `/api/content/${contentId}/cinematic`),
