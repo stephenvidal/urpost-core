@@ -18,7 +18,8 @@ from datetime import datetime
 
 from . import askai, brand
 
-TASKS = ("write", "rewrite", "hooks", "hashtags", "versions")
+TASKS = ("write", "rewrite", "hooks", "hashtags", "versions", "describe")
+MAX_TRANSCRIPT = 120_000  # characters of a transcript a title and description are written from (about two hours)
 PLATFORMS = brand.PLATFORMS  # facebook | instagram | youtube
 LABEL = brand.PLATFORM_LABEL
 # What each platform takes, and what reads well there. The first number is the platform's hard limit (the publisher
@@ -70,7 +71,7 @@ def _clean_tag(t: str) -> str | None:
 
 def _tag_cap(b: brand.BrandData | None, platform: str | None = None) -> int:
     if b is None:
-        return 5
+        return 3 if platform == "youtube" else 5
     policy = b.hashtags.policy
     if policy == "none":
         return 0
@@ -166,6 +167,14 @@ def ask_for(task: str, idea: str = "", text: str = "", how: str = "", hint: str 
     if task == "hashtags":
         return (f"Suggest up to eight hashtags for this post: a mix of our own (if the brand guide lists any) and widely "
                 f"used ones people really search. No spaces inside a tag.\n\nThe post:\n{text}\n\n" 'JSON: {"hashtags": ["#...", ...]}')
+    if task == "describe":
+        return ("Write the YouTube and Facebook title and description for this recorded service, from its transcript below. "
+                "Titles: three different ones, each under 70 characters, clear and warm, no clickbait, no ALL CAPS, no emoji; "
+                "the best first. Description: two or three short paragraphs in plain words: what the message is about and "
+                "its main points in the order they come, then a warm invitation to watch. Use only what the transcript says; "
+                "never invent a quote, a story or a Bible reference it doesn't name. No hashtags in the words."
+                f"{facts}\n\nTranscript (each line starts with its time):\n{text}\n\n"
+                'JSON: {"titles": ["...", "...", "..."], "description": "...", "hashtags": ["#...", ...]}')
     if task == "versions":
         names = ", ".join(LABEL[p] for p in (platforms or []))
         keys = ", ".join(f'"{p}": "..."' for p in (platforms or []))
@@ -220,6 +229,16 @@ def check(task: str, raw: dict, b: brand.BrandData | None, platforms: list[str])
         if b is not None and b.hashtags.policy == "none":
             return {"hashtags": [], "note": "Your brand voice says no hashtags."}
         return {"hashtags": tags()}
+    if task == "describe":
+        titles: list[str] = []
+        for t in (raw.get("titles") or []) if isinstance(raw.get("titles"), list) else []:
+            t = " ".join(str(t).split()).strip(' "“”')
+            if t and len(t) <= 100 and t.lower() not in {x.lower() for x in titles}:
+                titles.append(t)
+        desc = str(raw.get("description") or "").strip()
+        if not titles or not desc:
+            raise askai.AIError("The AI didn't write a title and description. Try again.")
+        return {"titles": titles[:3], **piece(desc, "youtube")}
     if task == "versions":
         got = raw.get("versions") if isinstance(raw.get("versions"), dict) else {}
         out = {}

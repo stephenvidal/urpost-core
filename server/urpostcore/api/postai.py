@@ -7,12 +7,15 @@ URPOST_AI_* in private.env) and counts against the same monthly cost cap.
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import askai, brand, plans, postai
+from .. import askai, brand, plans, postai, postplan
 from ..deps import Auth, current, require
-from ..models import Channel, ContentItem, ContentPlan, MediaItem, Organization, Revision
+from ..models import Channel, ContentItem, ContentPlan, MediaItem, Organization, Revision, Series
+from ..storage import media_path
 
 router = APIRouter(tags=["postai"])
 
@@ -50,9 +53,12 @@ class HelpIn(BaseModel):
 def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("content.write"))):
     if body.task not in postai.TASKS:
         raise HTTPException(422, "Unknown kind of help")
+    transcript = ""
+    if body.task == "describe":  # a service's title and description from its own transcript
+        transcript = _service_transcript(request, auth, body.content_id)
     if body.task == "write" and len(body.idea.strip()) < 3:
         raise HTTPException(422, "Say in a few words what the post is about")
-    if body.task != "write" and len(body.text.strip()) < 3:
+    if body.task not in ("write", "describe") and len(body.text.strip()) < 3:
         raise HTTPException(422, "Write a few words first, then ask for help with them")
     if body.task == "rewrite" and body.how and body.how not in postai.HOWS:
         raise HTTPException(422, "Unknown kind of rewrite")
@@ -97,11 +103,13 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
     b = brand.approved(auth.scope)
     org = db.get(Organization, auth.org_id)
     system = postai.context(org.name if org else "", b[1] if b else None, plan_ctx, platforms, postai.today_words(org.timezone if org else "UTC"))
-    user = postai.ask_for(body.task, idea=body.idea.strip(), text=body.text.strip(), how=body.how, hint=body.hint.strip(),
-                          platforms=platforms, facts="\n".join(facts))
+    if body.task == "describe" and content is not None:
+        facts += _service_facts(auth, content)
+    user = postai.ask_for(body.task, idea=body.idea.strip(), text=transcript or body.text.strip(), how=body.how, hint=body.hint.strip(),
+                          platforms=platforms or (["youtube"] if body.task == "describe" else []), facts="\n".join(facts))
     try:
         text, tin, tout = askai.chat(cfg, system, user, getattr(request.app.state, "ai_transport", None),
-                                     max_tokens=2500 if body.task in ("write", "versions") else 1200)
+                                     max_tokens=2500 if body.task in ("write", "versions", "describe") else 1200)
     except askai.AIError as e:
         raise HTTPException(422, str(e)) from e
     askai.add_spent(db, auth.org_id, askai.cost(cfg, tin, tout))  # counted whether or not the answer is usable
@@ -114,6 +122,43 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
     auth.scope.audit(f"postai.{body.task}", str(content.id) if content else "", platforms=platforms, how=body.how or None)
     db.commit()
     return {**out, "task": body.task, "brand_rev": b[0] if b else None, "ai": _ai_state(request, auth)}
+
+
+def _service_transcript(request: Request, auth: Auth, content_id: int | None) -> str:
+    """The transcript of a service's recording as timed lines, or a refusal in plain words (before any AI is paid for)."""
+    c = auth.scope.get(ContentItem, content_id) if content_id else None
+    if c is None or c.kind != "broadcast" or not c.media_id:
+        raise HTTPException(422, "Choose the service to write for")
+    mid = postplan.source_media(auth.scope, c.media_id)
+    rows = [m for m in auth.scope.all(MediaItem, MediaItem.parent_id == mid, MediaItem.removed_at.is_(None), order_by=MediaItem.id)
+            if m.filename == "transcript.json"]
+    if not rows:
+        raise HTTPException(409, "This recording has no transcript yet. Transcribe it first, then try again.")
+    try:
+        doc = json.loads(media_path(request.app.state.settings.media_dir, rows[-1]).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise HTTPException(409, "The transcript couldn't be read. Transcribe the recording again.") from e
+    lines = []
+    for s in doc.get("segments") or []:
+        t = " ".join(str(s.get("text") or "").split())
+        if t and isinstance(s.get("start"), (int, float)):
+            sec = int(s["start"])
+            lines.append(f"[{sec // 60}:{sec % 60:02d}] {t}")
+    text = "\n".join(lines)
+    if len(text) < 200:
+        raise HTTPException(409, "The transcript has almost no speech in it, so there is nothing to write from.")
+    return text[: postai.MAX_TRANSCRIPT]
+
+
+def _service_facts(auth: Auth, c: ContentItem) -> list[str]:
+    """What the AI may name besides the transcript: the schedule, its usual speaker and the date it airs."""
+    out = []
+    s = auth.scope.get(Series, c.series_id) if c.series_id else None
+    if s is not None:
+        out.append(f"It is part of: {s.name}")
+        if s.default_speaker:
+            out.append(f"Usual speaker: {s.default_speaker}")
+    return out
 
 
 # ---- content plans -------------------------------------------------------------------------------------------------------
