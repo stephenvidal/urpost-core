@@ -33,6 +33,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "jobs.read": {"owner", "admin", "producer", "monitor"},
     "addons.read": {"owner", "admin", "monitor"},
     "audit.read": {"owner", "admin", "monitor"},
+    "limits.read": {"owner", "admin", "monitor"},  # Settings › Limits and status (meters and each part's last sign of life)
 }
 
 # What an add-on token can be given. There is deliberately no approval scope: approving is a person's act,

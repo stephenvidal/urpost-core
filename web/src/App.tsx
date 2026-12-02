@@ -10,6 +10,7 @@ import { BrandScreen } from './screens/BrandVoice'
 import { ServicesScreen } from './screens/Calendar'
 import { AccountScreen, BinScreen, SettingsScreen } from './screens/Settings'
 import { SharesScreen } from './screens/Share'
+import { LimitsScreen } from './screens/Limits'
 import { AppearanceScreen } from './screens/Appearance'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
@@ -36,14 +37,14 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin', 'church', 'cinematic', 'program', 'shares'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin', 'church', 'cinematic', 'program', 'shares', 'limits'] },
 ]
 const TITLES: Partial<Record<Tab, string>> = {
   today: 'Home', services: 'Services', calendar: 'Services', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
   account: 'Your account', church: 'Church details', cinematic: 'Cinematic Bible study', program: 'Intro and closing', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
-  askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed', shares: 'Shared links',
+  askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed', shares: 'Shared links', limits: 'Limits and status',
 }
-const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings', cutover: 'channels.manage', backups: 'library.settings', church: 'library.settings', cinematic: 'library.settings', program: 'library.settings', shares: 'library.write' }
+const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings', cutover: 'channels.manage', backups: 'library.settings', church: 'library.settings', cinematic: 'library.settings', program: 'library.settings', shares: 'library.write', limits: 'limits.read' }
 
 /** The look: the church's colour and fonts (from /api/auth/me, so everyone gets them on their next load) plus this person's
  *  own mode, text size and motion. `preview` shows an unsaved church look on the Appearance page only. */
@@ -273,6 +274,7 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           {active === 'cinematic' && <CinematicScreen />}
           {active === 'program' && <IntroClosingScreen />}
           {active === 'shares' && <SharesScreen />}
+          {active === 'limits' && <LimitsScreen />}
         </div></main>
         {prompt && <LeaveDialog kind={prompt} onStay={() => setPrompt(null)} onLeave={() => {
           const k = prompt

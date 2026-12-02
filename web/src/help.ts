@@ -243,6 +243,13 @@ export const HELP: Record<string, Topic> = {
     how: ['Included add-ons run beside urPost; turn one on when you need it.', 'Add makes a key for an add-on running on another computer; it is shown once.', 'Turn off revokes the key.', 'Add-ons write drafts only; they never approve and cannot touch a broadcast.'],
     admin: 'You turn add-ons on and off. Nothing runs until somebody asks for a transcript, drafts or a clip.',
   },
+  limits: {
+    title: 'Limits and status',
+    what: 'How close the church is to each free or set limit, and when each part of urPost last showed it was working.',
+    how: ['Each bar turns amber past 80%. At 95% an alert goes to Telegram or email.', 'R2 storage is measured once an hour; Measure now asks at once.', 'The list below shows each part, from the website player to the church PC, with when it was last heard from.', 'Red means something is broken: open the part\'s own page to fix it.'],
+    admin: 'You raise a limit on the page that sets it: Ask urPost, AI pictures, or your Cloudflare plan for R2.',
+    limited: 'You can read every meter and status here. Nothing on this page changes anything.',
+  },
   backups: {
     title: 'Backups',
     what: 'A copy of everything is made each night, and an encrypted copy can go to R2.',
@@ -255,5 +262,5 @@ export const HELP: Record<string, Topic> = {
 export const TOPIC_BY_TITLE: Record<string, string> = {
   Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic', 'Intro and closing': 'program',
   'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Shared links': 'shares', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
-  Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups',
+  Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups', 'Limits and status': 'limits',
 }

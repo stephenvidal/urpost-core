@@ -4,6 +4,7 @@ import { OnAirBar } from './LiveRoom'
 import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { StreamboxCard } from './Streambox'
+import { LimitsNote } from './Limits'
 import { needsPerson, useStore, type Open, type Tab } from '../store'
 import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
 
@@ -61,6 +62,8 @@ export function TodayScreen() {
       <OnAirBar />
 
       <GetStarted />
+
+      {ready && <LimitsNote />}
 
       {!ready ? <Skeleton rows={1} height={190} /> : next && cd ? (
         <section className="hero" aria-label="Next up">

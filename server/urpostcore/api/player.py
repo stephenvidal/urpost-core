@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import limits
 from ..deps import Auth, current, get_db, require
 from ..models import Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Organization, Revision, title_of
 from ..scope import Scope
@@ -68,6 +69,7 @@ def public_live(slug: str, db: Session = Depends(get_db)):
     org = _org_by_slug(db, slug)
     if org is None:
         return JSONResponse({"state": "offline", "org": "", "live": None, "next": None}, status_code=404, headers=NO_STORE)
+    limits.note_seen(db, f"player:{org.id}")  # for Limits and status; written at most once a minute
     return JSONResponse(live_state(db, org), headers=NO_STORE)
 
 

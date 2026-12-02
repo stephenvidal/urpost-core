@@ -19,6 +19,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { tab: 'cutover', icon: 'check', title: 'Ready for a real service?', blurb: 'What is set up before a church service goes out from here', perm: 'channels.manage' },
   ] },
   { title: 'AI and storage', items: [
+    { tab: 'limits', icon: 'shield', title: 'Limits and status', blurb: 'Storage, YouTube and AI limits, and when each part last showed it was working', perm: 'limits.read' },
     { tab: 'askai', icon: 'search', title: 'Ask urPost', blurb: 'The AI key, a monthly spending limit, and what it has used', perm: 'library.settings' },
     { tab: 'pictures', icon: 'image', title: 'AI pictures', blurb: 'The picture service key, a limit, and no faces', perm: 'library.settings' },
     { tab: 'program', icon: 'video', title: 'Intro and closing', blurb: 'The intro video and closing slide played around every live service', perm: 'library.settings' },

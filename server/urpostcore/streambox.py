@@ -322,6 +322,8 @@ class StreamboxWatcher:
         self.ffprobe = find_tool("ffprobe", settings.ffprobe)
         self._stop = threading.Event()
         self._workers: list[threading.Thread] = []
+        self.last_ok_at: datetime | None = None  # when MediaMTX last answered (Limits and status)
+        self.last_error: str | None = None
 
     @property
     def enabled(self) -> bool:
@@ -338,7 +340,9 @@ class StreamboxWatcher:
                     live[int(m.group(1))] = p
         except Exception as e:  # noqa: BLE001 - MediaMTX being down must not stop the clock; try again next tick
             log.warning("streambox: MediaMTX did not answer (%s)", e)
+            self.last_error = str(e)[:200]
             return
+        self.last_ok_at, self.last_error = at, None
         with self.factory() as db:
             for key_id, p in live.items():
                 key = db.get(StreamboxKey, key_id)
