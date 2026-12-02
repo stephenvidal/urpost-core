@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import series as svc
 from ..deps import Auth, current, require
-from ..models import ContentItem, Series, Slot, as_utc, now
+from ..models import ContentItem, DesignTemplate, Series, Slot, as_utc, now
 
 router = APIRouter(prefix="/api/bin", tags=["bin"])
 
@@ -34,6 +34,10 @@ def items(auth: Auth = Depends(current)):
         if _fresh(c.archived_at):
             out.append({"kind": "content", "id": c.id, "name": c.title or f"Content {c.id}", "removed_at": as_utc(c.archived_at).isoformat(),
                         "detail": c.kind.capitalize(), "expires_at": (as_utc(c.archived_at) + timedelta(days=KEEP_DAYS)).isoformat()})
+    for t in auth.scope.all(DesignTemplate, DesignTemplate.removed_at.is_not(None)):
+        if _fresh(t.removed_at):
+            out.append({"kind": "template", "id": t.id, "name": t.name, "removed_at": as_utc(t.removed_at).isoformat(),
+                        "detail": f"Template · {t.width} × {t.height}", "expires_at": (as_utc(t.removed_at) + timedelta(days=KEEP_DAYS)).isoformat()})
     return sorted(out, key=lambda r: r["removed_at"], reverse=True)
 
 
@@ -59,3 +63,17 @@ def restore_content(content_id: int, auth: Auth = Depends(require("schedule.edit
     c.archived_at = None
     auth.scope.audit("content.restore", str(c.id))
     return {"ok": True}
+
+
+@router.post("/template/{template_id}/restore")
+def restore_template(template_id: int, auth: Auth = Depends(require("library.write"))):
+    t = auth.scope.get(DesignTemplate, template_id)
+    if not t or not t.removed_at or not _fresh(t.removed_at):
+        raise HTTPException(404, "Not in Recently removed")
+    taken = {x.name.casefold() for x in auth.scope.all(DesignTemplate, DesignTemplate.removed_at.is_(None))}
+    base, n = t.name, 2
+    while t.name.casefold() in taken:  # names stay unique; a restored copy gets a number
+        t.name, n = f"{base} ({n})", n + 1
+    t.removed_at = None
+    auth.scope.audit("template.restore", str(t.id), name=t.name)
+    return {"ok": True, "name": t.name}

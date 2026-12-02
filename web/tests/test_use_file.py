@@ -56,6 +56,7 @@ try:
             page.keyboard.press('Escape'); page.wait_for_timeout(300)
             # 2. a video offers "Use as a service"
             page.locator('nav.nav').get_by_role('button', name='Studio').first.click(force=True); page.wait_for_timeout(500)
+            page.get_by_role('button', name='Files', exact=True).click(); page.wait_for_timeout(300)
             page.get_by_text('Sunday message.mp4').first.click(); page.wait_for_selector('.sheet')
             sheet = page.locator('.sheet'); assert 'Use this for' in sheet.inner_text() and 'Use as a service' in sheet.inner_text()
             assert page.get_by_role('button', name='Make a post with this picture').count() == 0

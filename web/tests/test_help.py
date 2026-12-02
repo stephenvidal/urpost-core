@@ -21,7 +21,7 @@ def handle(route):
     path = route.request.url.split('?')[0]
     if path.endswith('/api/auth/me'): body = me()
     elif path.endswith('/api/getstarted'): body = {'steps': [], 'done': 0, 'total': 0}
-    elif path.endswith(('/api/content', '/api/calendar', '/api/channels', '/api/library', '/api/alerts', '/api/series', '/api/channels/providers', '/api/designs', '/api/people', '/api/people/invites', '/api/addons', '/api/bin', '/api/studio/templates')): body = []
+    elif path.endswith(('/api/content', '/api/calendar', '/api/channels', '/api/library', '/api/alerts', '/api/series', '/api/channels/providers', '/api/designs', '/api/people', '/api/people/invites', '/api/addons', '/api/bin', '/api/studio/templates', '/api/studio/templates/alike')): body = []
     elif path.endswith('/api/cutover'): body = {'ready': False, 'rows': [{'key': 'a', 'label': 'A check', 'state': 'todo', 'detail': 'd', 'fix': 'f'}]}
     elif path.endswith('/api/studio/brand'): body = {'colors': {'primary': '#0e6b73', 'accent': '#e2b45c', 'light': '#f6f1e7', 'dark': '#0d1630'}, 'heading_font': 'bricolage', 'body_font': 'instrument', 'logo_media_id': None, 'saved': False}
     elif path.endswith('/api/church'): body = {**CHURCH, 'name': 'Grace Chapel', 'timezone': 'America/New_York'}
@@ -72,7 +72,7 @@ try:
                     nav('Settings'); page.get_by_role('button', name='Church details').click(); page.wait_for_selector('text=Main service')
                     assert page.get_by_role('button', name='Help: Church details').count() == 1
                     shot('4-church-details')
-                for tab, label in (('Posts', 'Help: Board'), ('Studio', 'Help: Files')):
+                for tab, label in (('Posts', 'Help: Board'), ('Studio', 'Help: Thumbnails')):
                     nav(tab); page.wait_for_timeout(200)
                     assert page.get_by_role('button', name=label).count() == 1, label
                     page.get_by_role('button', name=label).click(); page.wait_for_selector('.sheet'); close()
@@ -81,7 +81,7 @@ try:
                 def check_inline(where):
                     bad = page.evaluate('''() => [...document.querySelectorAll('.help-btn')].filter(b => b.offsetParent && b.parentElement.firstChild.nodeType === 3).map(b => { const t = b.parentElement.firstChild, g = document.createRange(); g.selectNodeContents(t); const w = g.getBoundingClientRect(), r = b.getBoundingClientRect(); return { dy: Math.abs((r.top + r.bottom) / 2 - (w.top + w.bottom) / 2), hh: w.height } }).filter(m => m.dy > 24)''')
                     assert not bad, (where, name, bad)
-                for tab, views in (('Services', ('Upcoming', 'Past', 'Calendar', 'Schedules')), ('Posts', ('Board', 'List')), ('Studio', ('Files', 'Templates', 'Brand kit'))):
+                for tab, views in (('Services', ('Upcoming', 'Past', 'Calendar', 'Schedules')), ('Posts', ('Board', 'List')), ('Studio', ('Thumbnails', 'Templates', 'Files', 'Brand kit'))):
                     nav(tab); page.wait_for_timeout(300)
                     for v in views:
                         page.get_by_role('button', name=v, exact=True).first.click(); page.wait_for_timeout(300); check_inline(f'{tab}/{v}')
