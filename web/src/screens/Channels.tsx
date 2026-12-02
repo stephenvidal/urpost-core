@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, can, type Channel, type ChannelUsage, type ConnectApps, type Provider } from '../api'
+import { api, can, expiringSoon, expiryWords, type Channel, type ChannelUsage, type ConnectApps, type Provider } from '../api'
 import { useStore } from '../store'
 import { dateShort, Empty, PlatformMark, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
 
@@ -34,6 +34,7 @@ export function ChannelsScreen() {
                 <span className="muted">{label(c.provider)}{c.external_name && c.external_name !== c.name && ` · ${c.external_name}`}</span>
                 <span className="faint">{c.last_checked_at ? `Checked ${dateShort(c.last_checked_at, tz)}, ${timeOf(c.last_checked_at, tz)}` : 'Never checked'}</span>
                 {c.last_error && <span className="notice bad" style={{ marginTop: 6 }}>{c.last_error}</span>}
+                {c.status !== 'error' && <Expiry c={c} tz={tz} />}
               </span>
               <Pill tone={TONE[c.status]}>{LABEL[c.status]}</Pill>
               {manage && <Icon name="chevron" size={18} />}
@@ -227,6 +228,7 @@ function ChannelSheet({ c, provider, onClose }: { c: Channel; provider?: Provide
         <Pill tone={TONE[c.status]}>{LABEL[c.status]}</Pill>
         {c.external_name && <span className="faint">{c.external_name}</span>}
       </div>
+      {c.status !== 'error' && <Expiry c={c} tz={me.org.timezone} sheet />}
       {mode !== 'remove' && <>
         <form className="stack-s" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.editChannel(c.id, { name: name.trim() }), 'Name saved')) await refresh() }}>
           <Field label="Name you'll recognize">
@@ -359,4 +361,20 @@ function WebsitePlayer({ canManage }: { canManage: boolean }) {
     </section>
     </Section>
   )
+}
+
+const EXPIRY_KIND: Record<string, string> = {
+  data_access: "Facebook asks for a fresh sign-in every 90 days. Sign in again before then and nothing stops.",
+  google_testing: "Your Google app is in Testing mode, so Google ends its logins after 7 days. Publishing the app in Google Cloud (OAuth consent screen › Publish) stops that.",
+  login: 'The platform set this end date for the login.',
+}
+
+/** "Login expires in N days": amber within two weeks, a quiet date further out, nothing when it doesn't expire. */
+function Expiry({ c, tz, sheet = false }: { c: Channel; tz: string; sheet?: boolean }) {
+  const words = expiryWords(c)
+  if (!words || !c.login_expires_at) return null
+  if (!expiringSoon(c)) return sheet ? <p className="faint">Login good until {dateShort(c.login_expires_at, tz)}. {EXPIRY_KIND[c.login_expiry_kind ?? 'login']}</p> : null
+  return sheet
+    ? <Notice tone="warn"><strong>{words}</strong> ({dateShort(c.login_expires_at, tz)}). {EXPIRY_KIND[c.login_expiry_kind ?? 'login']} Use Sign in again below.</Notice>
+    : <span className="notice warn expiry-note" style={{ marginTop: 6 }}><Icon name="clock" size={15} />{words}. Sign in again to keep it working.</span>
 }

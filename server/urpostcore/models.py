@@ -293,6 +293,10 @@ class Channel(Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # When the platform says this login stops working (logins.py): None means it doesn't expire or isn't known.
+    login_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    login_expiry_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)  # login | data_access | google_testing
+    login_expiry_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class OAuthApp(Base):

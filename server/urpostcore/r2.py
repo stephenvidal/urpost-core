@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
+from xml.etree import ElementTree
 
 import httpx
 
@@ -113,6 +114,40 @@ class R2:
         except httpx.HTTPError as e:
             raise R2Error(f"Could not reach R2: {type(e).__name__}") from e
         return n
+
+    def usage(self, max_pages: int = 200) -> dict:
+        """How much the whole bucket holds: {"bytes", "objects"} from ListObjectsV2, a page of 1,000 at a time.
+        Listing is a class A operation on R2 (1 million a month are free), so callers do this at most hourly."""
+        total = count = 0
+        token = ""
+        for _ in range(max_pages):
+            params = {"list-type": "2", "max-keys": "1000"} | ({"continuation-token": token} if token else {})
+            query = "&".join(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}" for k, v in sorted(params.items()))
+            path = "/" + self.bucket
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            headers = {"host": self.host, "x-amz-content-sha256": UNSIGNED, "x-amz-date": stamp}
+            auth = sign("GET", path, query, headers, UNSIGNED, stamp, self.key_id, self.secret)
+            send = {k: v for k, v in headers.items() if k != "host"} | {"Authorization": auth}
+            try:
+                r = self.client.get(f"{self.base}{path}?{query}", headers=send)
+            except httpx.HTTPError as e:
+                raise R2Error(f"Could not reach R2: {type(e).__name__}") from e
+            if r.status_code in (401, 403):
+                raise R2Error("R2 refused to list the bucket (the access key needs read access to it)")
+            if r.status_code >= 300:
+                raise R2Error(f"R2 answered {r.status_code}")
+            try:
+                root = ElementTree.fromstring(r.content)
+            except ElementTree.ParseError as e:
+                raise R2Error("R2 sent a listing that could not be read") from e
+            ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+            for item in root.iter(f"{ns}Contents"):
+                total += int(item.findtext(f"{ns}Size") or 0)
+                count += 1
+            token = root.findtext(f"{ns}NextContinuationToken") or ""
+            if (root.findtext(f"{ns}IsTruncated") or "").lower() != "true" or not token:
+                return {"bytes": total, "objects": count}
+        return {"bytes": total, "objects": count, "partial": True}
 
     def size_of(self, name: str) -> int | None:
         r = self._request("HEAD", name)

@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .. import heartbeat
+from .. import heartbeat, limits
 from ..deps import Auth, get_db, require
 
 router = APIRouter(tags=["heartbeat"])
@@ -15,6 +15,7 @@ def beat(request: Request, db=Depends(get_db)):
     presented = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
     if not heartbeat.token_ok(db, presented, request.app.state.settings.heartbeat_token):
         raise HTTPException(401, "Not allowed")
+    limits.note_seen(db, "heartbeat")
     ok, facts = heartbeat.status(db, request.app.state.broadcaster)
     return JSONResponse(facts, status_code=200 if ok else 503, headers={"Cache-Control": "no-store"})
 

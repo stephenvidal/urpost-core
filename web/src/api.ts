@@ -248,7 +248,20 @@ export type Channel = {
   has_login: boolean
   /** Removed channels stay in the list only so old receipts can still name them. */
   removed: boolean
+  /** When the platform says this login stops working; null when it doesn't expire or isn't known. */
+  login_expires_at?: string | null
+  login_expiry_kind?: 'login' | 'data_access' | 'google_testing' | null
+  login_expires_in_days?: number | null
 }
+
+/** Logins this close to ending are flagged on Channels, Home and Ready to air (alerts go at 14 and 3 days). */
+export const EXPIRY_WARN_DAYS = 14
+export function expiryWords(c: Pick<Channel, 'login_expires_in_days'>): string | null {
+  const n = c.login_expires_in_days
+  if (n === null || n === undefined) return null
+  return n === 0 ? 'Login expires today' : n === 1 ? 'Login expires tomorrow' : `Login expires in ${n} days`
+}
+export const expiringSoon = (c: Pick<Channel, 'login_expires_in_days' | 'status'>) => c.status !== 'removed' && c.login_expires_in_days != null && c.login_expires_in_days <= EXPIRY_WARN_DAYS
 export type ChannelUsage = {
   upcoming: { id: number; title: string; scheduled_at: string; status: string; only_channel: boolean; live: boolean }[]
   busy: string | null
@@ -360,6 +373,12 @@ export class ApiError extends Error {
     super(message)
   }
 }
+
+export type LimitLevel = 'ok' | 'near' | 'over'
+export type LimitMeter = { key: string; label: string; used: number; limit: number; unit: 'bytes' | 'units' | 'usd' | 'pictures'; pct: number | null; level: LimitLevel; note: string; period: string; set?: boolean; measured?: boolean; at?: string | null; error?: string | null }
+export type PartState = 'ok' | 'quiet' | 'off' | 'broken'
+export type StatusPart = { key: string; label: string; state: PartState; last_at: string | null; detail: string; group: string }
+export type LimitsReport = { meters: LimitMeter[]; parts: StatusPart[]; near: string[]; broken: string[]; thresholds: { near: number; over: number } }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData
@@ -550,6 +569,8 @@ export const api = {
   rejoinDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/rejoin`),
   planB: (entryId: number) => call<PlanBKit>('GET', `/api/planb/${entryId}`),
   sentByHand: (entryId: number, channel_ids: number[], url?: string) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null }),
+  limits: () => call<LimitsReport>('GET', '/api/limits'),
+  measureR2: () => call<{ ok: boolean; error: string | null; bytes: number | null }>('POST', '/api/limits/r2/measure'),
   offsite: () => call<OffsiteState>('GET', '/api/offsite'),
   offsiteEnable: () => call<OffsiteState & { recovery_key: string }>('POST', '/api/offsite/enable'),
   offsiteOff: () => call<OffsiteState>('DELETE', '/api/offsite'),
