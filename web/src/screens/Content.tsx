@@ -10,6 +10,9 @@ import { SeriesTag } from './Services'
 import { ReviewDone, TranscriptCheck } from './TranscriptCheck'
 import { AiTools, AiWrite, PLATFORMS, PLATFORM_LIMIT, PlanFields, VersionsEditor, VersionsView, planLine } from './PostAI'
 import { PostPreview } from './PostPreview'
+import { FromTranscript } from './FromTranscript'
+import { PreflightTab, ReceiptTab, ServiceTabBar, serviceEntry, useBroadcast, type SvcTab } from './ServiceTabs'
+import { LearnFromEdit, NotLikeUs } from './LearnVoice'
 
 // The picture maker brings the designer's fonts and templates, so it loads only when a post is opened.
 const PostPicture = lazy(() => import('./PostPicture').then((m) => ({ default: m.PostPicture })))
@@ -114,6 +117,9 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   const onCalendar = !!airs && (airs.state === 'scheduled' || airs.state === 'held' || airs.state === 'publishing')
   const upcoming = entries.filter((e) => e.content_id === c.id && (e.status === 'scheduled' || e.status === 'held'))
   const sending = entries.some((e) => e.content_id === c.id && e.status === 'publishing')
+  const svcEntry = service ? serviceEntry(entries, c.id) : null
+  const { b: bc, reload: reloadBc } = useBroadcast(svcEntry?.id ?? null)
+  const [tab, setTab] = useState<SvcTab>('details')
   const steps = service ? [
     { label: 'Title and words', done: !!c.title.trim() && !!last.body.trim() },
     { label: 'Thumbnail', done: !!last.thumbnail_id },
@@ -143,6 +149,8 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   )
   return (
     <Sheet title={c.title || `Content ${c.id}`} eyebrow={c.kind === 'post' ? 'Post' : c.media_id ? 'Live broadcast' : 'Broadcast description'} onClose={onClose}>
+      {svcEntry && <ServiceTabBar tab={tab} onTab={setTab} b={bc} />}
+      {svcEntry && tab !== 'details' ? (tab === 'preflight' ? <PreflightTab entryId={svcEntry.id} b={bc} reload={reloadBc} /> : <ReceiptTab entryId={svcEntry.id} b={bc} reload={reloadBc} />) : <>
       <Path steps={steps} />
       {editing ? (
         <form className="stack" onSubmit={async (ev) => {
@@ -153,6 +161,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
         }}>
           <Field label={service ? 'Title (on YouTube and Facebook)' : 'Title'}><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={service ? 100 : 300} required aria-label="Title" /></Field>
           <Field label={service ? 'Description' : 'Text'}><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={service ? 'Description' : 'Text'} rows={6} /></Field>
+          {service && <FromTranscript c={c} onTitle={setName} onDesc={setText} />}
           <AiTools text={text} setText={setText} ctx={{ content_id: c.id }} platforms={(c.content_plan?.channels ?? []) as Platform[]} />
           {c.kind === 'post' && <VersionsEditor text={text} versions={versions} setVersions={setVersions} platforms={(c.content_plan?.channels ?? []) as Platform[]} ctx={{ content_id: c.id }} />}
           {c.kind === 'post' && <PostPreview title={name} text={text} versions={versions} mediaId={last.media_id ?? c.media_id} at={when?.scheduled_at ?? c.plan?.at} platforms={previewOn} />}
@@ -176,6 +185,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           {c.kind === 'post' && <PostPreview key={last.rev} title={c.title} text={last.body} versions={(last.data?.versions ?? {}) as Partial<Record<Platform, string>>} mediaId={last.media_id ?? c.media_id} at={when?.scheduled_at ?? c.plan?.at} platforms={previewOn} />}
           {c.content_plan && c.kind === 'post' && planLine(c.content_plan) && <span className="faint">Plan: {planLine(c.content_plan)}</span>}
           <AIDetails c={c} />
+          {c.kind === 'post' && <LearnFromEdit c={c} />}
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
           {service && <CinematicPanel c={c} />}
           {service && <IntroClosingPanel c={c} />}
@@ -236,6 +246,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           </div>
         </div>
       )}
+      </>}
     </Sheet>
   )
 }
@@ -356,6 +367,7 @@ function AIDetails({ c }: { c: Content }) {
       {ai.part === 'article' && <ArticleChecks ai={ai} />}
       {(ai.notes ?? []).map((n) => <span key={n} className="faint">{n}.</span>)}
       {mayTeach && ai.part !== 'video' && <TeachVoice c={c} />}
+      <NotLikeUs c={c} />
     </div>
   )
 }

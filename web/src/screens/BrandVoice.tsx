@@ -17,6 +17,7 @@ const SECTION_KEYS: Record<string, (keyof BrandData)[]> = {
   sound: ['tone', 'voice', 'do', 'dont', 'phrases', 'greeting', 'sign_off', 'emoji', 'hashtags'],
   channel: ['platforms'],
   examples: ['examples'],
+  learned: ['learned', 'not_like_us'],
 }
 
 /** The shape of a social post under the draft's rules, live as it is edited. Mirrors the server's sample_post. */
@@ -232,6 +233,37 @@ function DraftEditor({ state, onChanged }: { state: BrandState; onChanged: () =>
         ))}
         {editable && f.examples.length < 4 && (
           <div><button className="btn" onClick={() => set({ examples: [...f.examples, { platform: 'facebook', text: '' }] })}><Icon name="plus" size={18} />Add an example</button></div>
+        )}
+      </Fold>
+
+      <Fold title="Learned from your edits" sub="Rules from changes people made, and drafts that didn't sound like us" changed={changed('learned')}>
+        {(f.learned ?? []).length === 0 && (f.not_like_us ?? []).length === 0 && <p className="faint" style={{ margin: 0 }}>Nothing yet. When someone changes a draft urPost wrote, the post offers what it noticed (“You shortened this. Keep posts short?”), and a thumbs-down keeps a draft as “doesn't sound like us”. Both land here in the draft for an Admin to approve.</p>}
+        {(f.learned ?? []).length > 0 && (
+          <div className="stack-s"><span className="eyebrow">Rules</span>
+            <div className="list">
+              {f.learned.map((x, i) => (
+                <div className="row" key={x} style={{ minHeight: 0, padding: '8px 14px' }}>
+                  <span className="row-main">{x}</span>
+                  {editable && <button className="icon-btn" aria-label={`Remove “${x}”`} onClick={() => set({ learned: f.learned.filter((_, j) => j !== i) })}><Icon name="x" size={18} /></button>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {(f.not_like_us ?? []).length > 0 && (
+          <div className="stack-s"><span className="eyebrow">Doesn't sound like us</span>
+            <div className="list">
+              {f.not_like_us.map((x, i) => (
+                <div className="row" key={i} style={{ minHeight: 0, padding: '10px 14px', alignItems: 'flex-start' }}>
+                  <span className="row-main">
+                    <span className="muted" style={{ overflowWrap: 'anywhere' }}>“{x.text.length > 220 ? `${x.text.slice(0, 220)}…` : x.text}”</span>
+                    <span className="faint">{[PLATFORM_LABEL[x.platform as keyof typeof PLATFORM_LABEL] ?? x.platform, x.why].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  {editable && <button className="icon-btn" aria-label="Remove" onClick={() => set({ not_like_us: f.not_like_us.filter((_, j) => j !== i) })}><Icon name="x" size={18} /></button>}
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </Fold>
 

@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import { TitleHelp, ChannelTag, Empty, Icon, Pill, Section, Skeleton, useDo, type Tone } from '../ui'
 import { PlanBSheet } from './PlanB'
 import { LiveCommentsCard } from './LiveComments'
+import { ReachStats } from './ServiceTabs'
 import './LiveRoom.css'
 
 /** The control room's one read. Polls every few seconds while a service is on air, slowly otherwise. */
@@ -96,6 +97,8 @@ export function LiveRoomScreen() {
         </div>
       </Section>
 
+      <section className="card stack-s" aria-label="Reach"><ReachStats key={`${room.entry_id}:${room.ended}`} entryId={room.entry_id} live={!room.ended} /></section>
+
       <LiveCommentsCard onAir={!room.ended} />
 
       <Section title="What happened" count={room.log.length || undefined}>
@@ -143,7 +146,8 @@ function DestCard({ d, edit, busy, onStop, onRejoin }: { d: LiveDest; edit: bool
         <ChannelTag provider={d.provider} name={d.channel} size={24} />
         <Pill tone={p.tone}>{p.label}</Pill>
       </div>
-      <div className="lr-stats">
+      <div className={`lr-stats ${typeof d.viewers === 'number' || typeof d.peak_viewers === 'number' ? 'four' : ''}`}>
+        {(typeof d.viewers === 'number' || typeof d.peak_viewers === 'number') && <div><b className="num">{d.viewers ?? '–'}</b><span>watching{typeof d.peak_viewers === 'number' ? ` · ${d.peak_viewers} most` : ''}</span></div>}
         <div><b className="num">{d.drops}</b><span>drop{d.drops === 1 ? '' : 's'}</span></div>
         <div><b className="num">{d.off_air_s} s</b><span>off air</span></div>
         <div><b className="num">{d.behind_s ?? 0} s</b><span>behind clock</span></div>
