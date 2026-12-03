@@ -90,10 +90,15 @@ h1{font-size:clamp(20px,5vw,32px);margin:4px 0 0}.sub{opacity:.75}.count{font-si
 a.btn{color:var(--bg);background:var(--gold);padding:10px 18px;border-radius:99px;text-decoration:none;font-weight:600;margin-top:8px}
 </style></head><body><div id="app" aria-live="polite"></div>
 <script>
-var SLUG=__SLUG__,ORG=__ORGJSON__,app=document.getElementById('app'),shown='',target=0,timer=0;
+var SLUG=__SLUG__,ORG=__ORGJSON__,TZ=__TZ__,app=document.getElementById('app'),shown='',target=0,timer=0;
 function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function fmt(ms){var s=Math.max(0,Math.floor(ms/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=s%60;
  var p=function(n){return n<10?'0'+n:n};return (d?d+'d ':'')+(d||h?p(h)+':':'')+p(m)+':'+p(x)}
+function whenText(t){var o={weekday:'long',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'},d=new Date(t);
+ try{var church=d.toLocaleString([],Object.assign({timeZone:TZ,timeZoneName:'short'},o)),mine=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if(!mine||mine===TZ||d.toLocaleString([],Object.assign({timeZone:TZ},o))===d.toLocaleString([],o))return church;
+  return church+' ('+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' your time)'}
+ catch(e){return d.toLocaleString([],o)}}
 function tick(){var el=document.getElementById('count');if(!el)return;var left=target-Date.now();
  if(left<=0){el.textContent='Starting soon';return}el.textContent=fmt(left)}
 function render(d){
@@ -102,7 +107,7 @@ function render(d){
  if(d.state==='live'&&it.video_id){app.innerHTML='<iframe title="'+esc(it.title||ORG)+'" src="https://www.youtube-nocookie.com/embed/'+encodeURIComponent(it.video_id)+'?autoplay=1&rel=0&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>';return}
  if(d.state==='live'){app.innerHTML='<span class="pill">Live now</span><h1>'+esc(it.title||ORG)+'</h1>'+(it.watch_url?'<a class="btn" target="_blank" rel="noopener" href="'+esc(it.watch_url)+'">Watch live</a>':'');return}
  if(d.state==='upcoming'){target=Date.parse(it.publish_at);
-  var when=new Date(target).toLocaleString([], {weekday:'long',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  var when=whenText(target);
   app.innerHTML='<span class="pill soon">Next service</span><h1>'+esc(it.title||ORG)+'</h1><div class="count" id="count"></div><div class="sub">'+esc(when)+'</div>';
   tick();timer=setInterval(tick,1000);return}
  app.innerHTML='<h1>'+esc(ORG)+'</h1><div class="sub">Nothing is on air right now. Check back at our next service.</div>'}
@@ -111,11 +116,21 @@ load();setInterval(function(){if(!document.hidden)load()},20000);document.addEve
 </script></body></html>"""
 
 
+OFF_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nothing on air</title><meta name="robots" content="noindex">
+<style>html,body{height:100%;margin:0}body{background:#0c1b33;color:#f4efe3;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
+display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;box-sizing:border-box}p{opacity:.75;margin:0}</style>
+</head><body><p>Nothing is on air here right now.</p></body></html>"""
+
+
 def _page(db: Session, slug: str) -> HTMLResponse:
     org = _org_by_slug(db, slug)
     if org is None:
-        raise HTTPException(404, "This player isn't switched on")
+        # A plain page, not JSON: a church site may still frame this address after the player is turned off.
+        return HTMLResponse(OFF_PAGE, status_code=404, headers={"Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors *"})
     body = (PAGE.replace("__ORGJSON__", json.dumps(org.name).replace("</", "<\\/")).replace("__SLUG__", json.dumps(org.player_slug))
+            .replace("__TZ__", json.dumps(org.timezone or "UTC"))
             .replace("__ORG__", html.escape(org.name)))
     # Any site may frame it: that is its job. Nothing on it is private.
     return HTMLResponse(body, headers={"Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors *"})

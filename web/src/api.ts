@@ -59,6 +59,7 @@ export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPi
 export type Airs =
   | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
   | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; paused: boolean }
+  | { state: 'aired'; status: string; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
   | { state: 'no_date'; series: string }
   | { state: 'none' }
 /** A private, expiring no-sign-in link to one file, one post, or a whole service (`/s/<secret>`). */
