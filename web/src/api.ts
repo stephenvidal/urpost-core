@@ -42,7 +42,7 @@ export type Content = {
   latest_approved_rev: number | null
   revisions: Revision[]
   airs?: Airs | null
-  plan?: { purpose: 'video' | 'clip' | 'notes'; at: string | null; channels: number[] } | null
+  plan?: { purpose: PlanLine['purpose']; at: string | null; channels: number[] } | null
   content_plan?: ContentPlan | null
 }
 /** What a set of posts is for. A post written on its own has a one-item plan; a campaign (later) has many items. */
@@ -52,9 +52,9 @@ export type Platform = 'facebook' | 'instagram' | 'youtube'
 export type PostAiStatus = { configured: boolean; over_cap: boolean; spent: number; monthly_cap: number; brand_rev: number | null; platforms: Platform[]; goals: { id: string; words: string }[]; hows: string[] }
 /** One piece of AI writing, already checked by the server: gaps it left for facts, words the brand avoids, hashtags. */
 export type AiPiece = { text: string; gaps: string[]; avoid: string[]; tags: string[] }
-export type AiTask = 'write' | 'rewrite' | 'hooks' | 'hashtags' | 'versions'
+export type AiTask = 'write' | 'rewrite' | 'hooks' | 'hashtags' | 'versions' | 'describe'
 export type AiAsk = { task: AiTask; idea?: string; text?: string; how?: string; hint?: string; platforms?: Platform[]; content_id?: number; plan_id?: number; plan?: PlanBody; media_id?: number | null }
-export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; note?: string } & Partial<AiPiece>
+export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; titles?: string[]; note?: string } & Partial<AiPiece>
 /** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
 export type Airs =
   | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
@@ -96,7 +96,7 @@ export type Slot = {
 }
 export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
 export type ScheduleKind = 'service' | 'study' | 'special'
-export type PlanLine = { purpose: 'video' | 'clip' | 'notes'; weekday: number; time: string; channels: number[] }
+export type PlanLine = { purpose: 'video' | 'clip' | 'notes' | 'quote' | 'reminder'; weekday: number; time: string; channels: number[] }
 export type PostPlan = { enabled: boolean; lines: PlanLine[] }
 /** Where a service's posts are: which step, how far, why it waits or stopped, and what it made (postplan.status). */
 export type PlanProgress = {
@@ -309,7 +309,7 @@ export type Bundled = { slug: string; name: string; blurb: string; kinds: string
 /** What the AI drafts add-on keeps beside each draft (Revision.data.ai). */
 export type ArticleCheck = { text: string; status: 'pass' | 'flag' | 'person' | 'wait'; detail: string }
 export type ArticleMeta = { excerpt: string; service_type: string | null; speaker: string | null; service_date: string | null; primary_scripture: string | null; supporting_scriptures: string[]; video: { url: string; source: string } | null; chapters: { at: number; title: string }[]; topics: string[]; review_status: string; words: number }
-export type AIDraft = { part: 'video' | 'clip' | 'article'; article?: ArticleMeta; checklist?: ArticleCheck[]; flags?: string[]; recording_id: number; job_id: number; model: string; title_options?: string[]; notes?: string[]; brand_rev?: number | null; start?: number; end?: number; quote?: string }
+export type AIDraft = { part: 'video' | 'clip' | 'article' | 'quote' | 'reminder'; hook?: string; next_service?: { name: string; at: string; words: string } | null; article?: ArticleMeta; checklist?: ArticleCheck[]; flags?: string[]; recording_id: number; job_id: number; model: string; title_options?: string[]; notes?: string[]; brand_rev?: number | null; start?: number; end?: number; quote?: string }
 /** The cut a rendered clip was made with (Revision.data.clip), set by the clips add-on. */
 export type ClipCut = { start: number; end: number; format: 'vertical' | 'square' | 'landscape'; captions: boolean; job_id: number; poster_id?: number }
 export const clipOf = (r: Revision | undefined): ClipCut | null => (r?.data && typeof r.data.clip === 'object' && r.data.clip ? (r.data.clip as ClipCut) : null)
@@ -428,7 +428,7 @@ export const api = {
   postAiStatus: () => call<PostAiStatus>('GET', '/api/postai/status'),
   postAi: (b: AiAsk) => call<AiAnswer>('POST', '/api/postai', b),
   editPlan: (id: number, b: PlanBody) => call<ContentPlan>('PATCH', `/api/plans/${id}`, b),
-  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; media_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),

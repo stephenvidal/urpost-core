@@ -49,6 +49,7 @@ class RevisionIn(BaseModel):
     title: str | None = None  # left out: keeps the last one's. The title YouTube and Facebook show; part of what is approved
     data: dict | None = None  # left out: the next revision keeps the last one's (an AI draft's moment, a clip's cut)
     thumbnail_id: int | None = None  # left out: keeps the last one's; null removes it
+    media_id: int | None = None  # a post's picture or video, part of what is approved; left out keeps it, null removes it
 
 
 class CoversIn(BaseModel):
@@ -476,7 +477,19 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
         if title == title_of(c, prev) and prev.title is None:
             title = None  # unchanged: an older revision's title still comes from the item
     check_versions(body.data)
-    if body.data is None and body.body == prev.body and title == prev.title and "thumbnail_id" not in body.model_fields_set:
+    media = prev.media_id
+    if "media_id" in body.model_fields_set:
+        if c.kind != "post":
+            raise HTTPException(422, "Only a post's picture can be changed here")
+        if body.media_id is not None:
+            m = auth.scope.get(MediaItem, body.media_id)
+            if m is None or m.removed_at or not ((m.content_type or "").startswith(("image/", "video/")) or m.kind in ("image", "clip", "recording")):
+                raise HTTPException(422, "A post's picture is a picture or video from the library")
+            if m.offloaded_at:
+                raise HTTPException(409, "That file is on the NAS. Bring it back first")
+        media = body.media_id
+    if body.data is None and body.body == prev.body and title == prev.title and "thumbnail_id" not in body.model_fields_set \
+            and media == prev.media_id:
         return detail(auth, c)  # nothing changed: no new revision to approve again
     thumb = _thumbnail(auth, body.thumbnail_id) if "thumbnail_id" in body.model_fields_set else prev.thumbnail_id
     mode, version = prev.upcoming_thumbnail_mode, prev.thumbnail_default_version
@@ -484,10 +497,10 @@ def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("conten
         mode, version = ('custom' if thumb is not None else 'leave_unchanged'), None
     # A rendered clip and its thumbnail stay with the words: changing the caption keeps both, and all need approval again.
     auth.scope.add(Revision(content_id=c.id, rev=prev.rev + 1, body=body.body, title=title, data=prev.data if body.data is None else body.data,
-                            media_id=prev.media_id, thumbnail_id=thumb, upcoming_thumbnail_mode=mode,
+                            media_id=media, thumbnail_id=thumb, upcoming_thumbnail_mode=mode,
                             thumbnail_default_version=version, replay_thumbnail_id=prev.replay_thumbnail_id,
                             replay_thumbnail_intent=prev.replay_thumbnail_intent, author_id=auth.user.id))
-    auth.scope.audit("content.edit", str(c.id), rev=prev.rev + 1)
+    auth.scope.audit("content.edit", str(c.id), rev=prev.rev + 1, **({"picture": media} if media != prev.media_id else {}))
     addons.emit(auth.scope, "revision.created", content_id=c.id, rev=prev.rev + 1, by="user")
     return detail(auth, c)
 

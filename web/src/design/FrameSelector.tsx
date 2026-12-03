@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 export type CapturedFrame = { blob: Blob; at: number; suggested?: boolean }
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-async function seek(video: HTMLVideoElement, at: number): Promise<void> {
+export async function seek(video: HTMLVideoElement, at: number): Promise<void> {
   if (Math.abs(video.currentTime - at) < .01 && video.readyState >= 2 && !video.seeking) return
   await new Promise<void>((resolve, reject) => {
     const done = () => { cleanup(); resolve() }
@@ -15,7 +15,7 @@ async function seek(video: HTMLVideoElement, at: number): Promise<void> {
   })
 }
 
-async function capture(video: HTMLVideoElement): Promise<Blob | null> {
+export async function capture(video: HTMLVideoElement): Promise<Blob | null> {
   const sample = document.createElement('canvas'); sample.width = 64; sample.height = 36
   const s = sample.getContext('2d')!; s.drawImage(video, 0, 0, 64, 36)
   const data = s.getImageData(0, 0, 64, 36).data

@@ -198,6 +198,10 @@ def create_job(body: JobIn, auth: Auth = Depends(require("jobs.create"))):
         if not isinstance(parts, list) or not parts or any(p not in addons.DRAFT_PARTS for p in parts):
             raise HTTPException(422, f"Choose what to draft: {', '.join(addons.DRAFT_PARTS)}")
         body.payload["parts"] = [p for p in addons.DRAFT_PARTS if p in parts]
+        if "reminder" in parts and "next_service" not in body.payload:  # the facts the reminder may name; never made up
+            from .. import postplan
+
+            body.payload["next_service"] = postplan.next_service(auth.scope)
     j = addons.queue_if_taken(auth.scope, body.kind, body.subject, body.payload)
     if j is None:
         raise HTTPException(409, "That work is already queued")

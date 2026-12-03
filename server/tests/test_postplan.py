@@ -285,3 +285,41 @@ def test_a_cinematic_airing_drafts_from_the_original_recording(app, owner):
     finish_transcript(app, w, media)
     with app.state.session_factory() as db:
         assert db.query(Job).filter(Job.kind == "draft").one().subject == {"media_id": media}
+
+
+def test_quote_and_reminder_lines_ask_for_them_and_get_their_own_suggestions(app, owner):
+    """Batch 2: a plan can say "a quote post Monday at noon, a reminder Wednesday at 5", and the reminder job carries the
+    next service's day and time so the AI never has to guess it."""
+    s, ch = a_series(owner)
+    plan = {"lines": [{"purpose": "quote", "weekday": 0, "time": "12:00", "channels": [ch]},
+                      {"purpose": "reminder", "weekday": 2, "time": "17:00", "channels": [ch]}]}
+    assert owner.put(f"/api/series/{s['id']}/post-plan", json=plan).status_code == 200
+    t = make_token(owner, kinds=("transcribe", "draft"))
+    bid, media = aired(app, owner, s["id"])
+    w = addon_client(app, t["token"])
+    w.post("/api/addon/media/%d/derived" % media, params={"filename": "transcript.json", "kind": "document"}, content=b"{}",
+           headers={"content-type": "application/json"})
+    with app.state.session_factory() as db:
+        postplan.on_broadcast_ended(Scope(db, 1), db.get(Broadcast, bid))
+        db.commit()
+        d = db.query(Job).filter(Job.kind == "draft").one()  # a transcript exists: straight to drafts
+        assert d.payload["parts"] == ["quotes", "reminder"]
+        nxt = d.payload["next_service"]
+        assert nxt["name"] == "Saturday service" and "Saturday" in nxt["words"] and "11:00 AM" in nxt["words"]
+    job = w.post("/api/addon/jobs/lease", json={"kinds": ["draft"]}).json()["job"]
+    ids = [w.post("/api/addon/drafts", json={"title": p, "body": "words", "data": {"ai": {"part": p}}}).json()["content_id"] for p in ("quote", "reminder")]
+    assert w.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": {"content_ids": ids, "parts": ["quotes", "reminder"], "quotes": 1}}).status_code == 200
+    tz = ZoneInfo(owner.get("/api/auth/me").json()["org"]["timezone"])
+    plans = [owner.get(f"/api/content/{i}").json()["plan"] for i in ids]
+    assert [p["purpose"] for p in plans] == ["quote", "reminder"]
+    local = [as_utc(datetime.fromisoformat(p["at"])).astimezone(tz) for p in plans]
+    assert [(x.weekday(), x.hour) for x in local] == [(0, 12), (2, 17)]
+    st = postplan.status  # the words a person sees for what was made
+    with app.state.session_factory() as db:
+        made = st(Scope(db, 1), bid)["made"]
+    assert [m["kind"] for m in made] == ["quote post", "reminder"]
+
+
+def test_next_service_is_none_when_nothing_is_coming(app, owner):
+    with app.state.session_factory() as db:
+        assert postplan.next_service(Scope(db, 1)) is None

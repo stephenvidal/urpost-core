@@ -4,7 +4,9 @@ Takes the job kind `draft` (core queues one when a transcript finishes, or when 
 It reads the transcript through the core API, asks the AI provider a person chose in Add-ons › AI drafts, and
 writes back, as drafts only:
   - one post for the full video: the best title, a description, and the other title ideas beside it;
-  - one post per clip moment: a caption, with the moment's start, end and the words said.
+  - one post per clip moment: a caption, with the moment's start, end and the words said;
+  - quote posts: a line said word for word in the message, with a caption (the app makes its picture);
+  - a midweek reminder for the next service, whose day and time core sends with the job.
 It can never approve anything; core has no approval scope for add-ons.
 
   URPOST_URL=https://core.example URPOST_ADDON_TOKEN=upa_... python drafts_addon.py
@@ -32,9 +34,12 @@ import article
 WORKER = os.environ.get("URPOST_WORKER_NAME") or os.environ.get("HOSTNAME") or "AI drafts"
 
 KIND = "draft"
-PARTS = ("video", "clips", "post")  # what a draft job can write; the request names which
+PARTS = ("video", "clips", "post", "quotes", "reminder")  # what a draft job can write; the request names which
 MAX_TRANSCRIPT_CHARS = 400_000  # about a four-hour service; longer ones are refused rather than cut silently
 CLIP_MIN_S, CLIP_MAX_S = 10, 90
+QUOTE_MIN_WORDS, QUOTE_MAX_WORDS, QUOTE_MAX_CHARS = 5, 40, 240  # a line that fits on a picture and still says something
+QUOTES_MAX = 3
+CAPTION_MAX = 600
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -73,6 +78,36 @@ Rules:
 - Only mention a Bible passage if the transcript names it.
 - Don't name the speaker unless the transcript does.
 - The transcript was made by speech recognition, so fix obvious mishearings in what you write, but never in quote."""
+
+
+def extras_schema(parts: list[str]) -> dict[str, Any]:
+    """The answer for quote posts and the reminder: only the fields asked for, so strict schemas stay strict."""
+    props: dict[str, Any] = {}
+    if "quotes" in parts:
+        props["quotes"] = {"type": "array", "items": {"type": "object", "properties": {
+            "quote": {"type": "string"}, "start": {"type": "number"}, "caption": {"type": "string"}},
+            "required": ["quote", "start", "caption"], "additionalProperties": False}}
+    if "reminder" in parts:
+        props["reminder"] = {"type": "object", "properties": {"text": {"type": "string"}, "hook": {"type": "string"}},
+                             "required": ["text", "hook"], "additionalProperties": False}
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+EXTRAS = """You write social posts for {org}'s media team from the transcript of a recorded service or message.
+A person reads, edits and approves everything you write before anything is published, so be accurate rather than clever.
+
+Answer with JSON only.{asks}
+
+Rules:
+- Use only what the transcript and the facts below say. Never invent quotes, stories, names, dates, times or Bible references.
+- Don't name the speaker unless the transcript does.
+- A quote is copied word for word from the transcript; you may only trim words from its start or end."""
+
+ASK_QUOTES = """
+- quotes: the 2 or 3 most striking single lines from the message, each one a complete thought someone would share on its own. quote: {min_w} to {max_w} words, copied word for word. start: the time (seconds) of the transcript line it comes from. caption: the post that goes with the quote picture, one to three short sentences that add context or a question to think about, under 300 characters, no hashtags."""
+
+ASK_REMINDER = """
+- reminder: a short midweek post that invites people to the next service. text: two to four short sentences: one idea from this message as a hook, then the invitation with the day and time given below, then a warm close. Under 400 characters, no hashtags. hook: the idea from the message it opens with, in a few words. {when}"""
 
 
 class AIError(Exception):
@@ -230,6 +265,99 @@ def check(answer: dict, segments: list[dict], opening_s: float = 0, avoid: list[
     return titles, description, clips, notes
 
 
+def check_extras(answer: dict, segments: list[dict], opening_s: float = 0, avoid: list[str] | None = None,
+                 when: str = "") -> tuple[list[dict], dict | None, list[str]]:
+    """Quote posts keep only lines really said in the message (word for word, a sensible length); the reminder is kept
+    to a short post, and when no service time was given it must leave a gap for it rather than make one up."""
+    notes: list[str] = []
+    said_all = [(s["start"], s["end"], f" {_words(s['text'])} ") for s in segments if s["start"] >= opening_s]
+    whole = " " + " ".join(t.strip() for *_, t in said_all) + " "
+    quotes: list[dict] = []
+    for q in answer.get("quotes") or []:
+        if not isinstance(q, dict):
+            continue
+        text = " ".join(str(q.get("quote") or "").split()).strip(' "“”')
+        caption = str(q.get("caption") or "").strip()[:CAPTION_MAX]
+        n = len(text.split())
+        if not text or not QUOTE_MIN_WORDS <= n <= QUOTE_MAX_WORDS or len(text) > QUOTE_MAX_CHARS:
+            notes.append(f"Left out a quote: \"{text[:40]}…\" is too long or too short for a picture" if text else "Left out an empty quote")
+            continue
+        w = f" {_words(text)} "
+        if not w.strip() or w not in whole:
+            notes.append(f"Left out a quote: \"{text[:40]}\" isn't word for word in the message")
+            continue
+        try:
+            start = float(q.get("start"))
+        except (TypeError, ValueError):
+            start = -1.0
+        # The line's real time: the one it says, if the words are there, else wherever they are.
+        hit = next((a for a, b, t in said_all if a - 15 <= start <= b + 15 and w in t), None)
+        if hit is None:
+            hit = next((a for a, b, t in said_all if w in t), None)
+        if hit is None:  # said across two lines: keep the time the AI gave, inside the message
+            hit = max(start, opening_s)
+        if any(f" {_words(x['quote'])} " == w for x in quotes):
+            continue
+        quotes.append({"quote": text, "start": round(float(hit), 2), "caption": caption})
+    quotes = quotes[:QUOTES_MAX]
+    reminder = None
+    r = answer.get("reminder")
+    if isinstance(r, dict) and str(r.get("text") or "").strip():
+        text = str(r["text"]).strip()[:CAPTION_MAX]
+        if not when and not re.search(r"\[[^\]]{2,40}\]", text):
+            notes.append("The reminder names no service time; add it before approving")
+        reminder = {"text": text, "hook": str(r.get("hook") or "").strip()[:120]}
+    for w in avoid or []:
+        pat = re.compile(rf"(?<!\w){re.escape(w)}(?!\w)", re.I)
+        hits = [*(("a quote post", x["caption"]) for x in quotes), *((("the reminder", reminder["text"]),) if reminder else ())]
+        where = [name for name, text in hits if pat.search(text)]
+        if where:
+            notes.append(f"Uses \"{w}\", a word the brand voice avoids, in {', '.join(dict.fromkeys(where))}")
+    return quotes, reminder, notes
+
+
+def write_extras(client: httpx.Client, job: dict, writer: Writer, org_name: str, info: dict, segments: list[dict],
+                 voice: dict, base: dict, parts: list[str], made: list[int]) -> dict:
+    """Quote posts (a line said in the message, with a caption; the picture is made in the app) and a midweek reminder
+    for the next service. Drafts like the rest; nothing here is approved or scheduled."""
+    payload = job.get("payload") or {}
+    nxt = payload.get("next_service") or {}
+    when = str(nxt.get("words") or "").strip()
+    want = [p for p in ("quotes", "reminder") if p in parts]
+    asks = (ASK_QUOTES.format(min_w=QUOTE_MIN_WORDS, max_w=QUOTE_MAX_WORDS) if "quotes" in want else "") + (
+        ASK_REMINDER.format(when=f"The next service: {when}." if when else
+                            "No date or time for the next service was given: write [day and time] where it goes.") if "reminder" in want else "")
+    system = EXTRAS.format(org=org_name or "the organization", asks=asks)
+    if voice.get("structure"):
+        system += f"\n\nService structure: {voice['structure']} Quotes come from the message only."
+    if voice.get("block"):
+        system += f"\n\n{voice['block']}"
+    opening = voice.get("opening_s") or 0
+    message = [s for s in segments if s["start"] >= opening] or segments
+    prompt = (f"Recording: {info['title']}\nLength: {clock(segments[-1]['end'])}\n\n"
+              f"Transcript (each line starts with its time):\n{transcript_text(message)}")
+    raw = writer.write(system, prompt, extras_schema(want))
+    try:
+        answer = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+    except ValueError as e:
+        raise AIError("The AI didn't answer in the expected format") from e
+    quotes, reminder, notes = check_extras(answer, segments, opening, voice.get("avoid_words") or [], when)
+    for q in quotes if "quotes" in want else []:
+        first = " ".join(q["quote"].split()[:7])
+        d = client.post("/api/addon/drafts", json={
+            "title": f"Quote: {first}{'…' if len(q['quote'].split()) > 7 else ''}"[:300], "body": q["caption"] or q["quote"],
+            "data": {"ai": {**base, "part": "quote", "quote": q["quote"], "start": q["start"], "notes": notes}},
+        }).raise_for_status().json()
+        made.append(d["content_id"])
+    if reminder and "reminder" in want:
+        d = client.post("/api/addon/drafts", json={
+            "title": f"Reminder: {nxt.get('name') or 'next service'}"[:300], "body": reminder["text"],
+            "data": {"ai": {**base, "part": "reminder", "hook": reminder["hook"], "next_service": nxt or None, "notes": notes}},
+        }).raise_for_status().json()
+        made.append(d["content_id"])
+    return {"quotes": len(quotes) if "quotes" in want else None, "reminder": bool(reminder) if "reminder" in want else None, "notes": len(notes)}
+
+
 def _get_transcript(client: httpx.Client, media_id: int, payload: dict) -> dict:
     doc_id = payload.get("transcript_media_id")
     if not doc_id:
@@ -291,6 +419,11 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str,
                 }).raise_for_status().json()
                 made.append(d["content_id"])
             result["clips"] = len(clips)
+    if "quotes" in parts or "reminder" in parts:
+        say("Writing the " + " and ".join(w for p, w in (("quotes", "quote posts"), ("reminder", "reminder")) if p in parts), 0.4)
+        extra = write_extras(client, job, writer, org_name, info, segments, voice, base, parts, made)
+        result["quotes"], result["reminder"] = extra["quotes"], extra["reminder"]
+        result["notes"] = result["notes"] + extra["notes"]
     if "post" in parts:
         say("Writing the study notes", 0.55 if len(parts) > 1 else 0.15)
     result["article"] = write_article(client, job, writer, org_name, info, segments, voice, base, made) if "post" in parts else "not asked for"

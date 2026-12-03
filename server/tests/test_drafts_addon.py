@@ -364,3 +364,59 @@ def test_the_token_file_is_read_when_no_key_is_in_the_environment(tmp_path, monk
     assert da.current_token() == "" and ta.current_token() == ""
     (tmp_path / "token").write_text("upa_abc\n")
     assert da.current_token() == "upa_abc" and ta.current_token() == "upa_abc"
+
+
+# ---- Quote posts and the midweek reminder (batch 2) --------------------------------------------------------------------
+EXTRAS = {
+    "quotes": [
+        {"quote": "God is not finished with you.", "start": 31, "caption": "Hold on to this one this week."},
+        {"quote": "when fear knocks, let faith answer the door", "start": 200, "caption": "Fear knocks. Faith answers."},
+        {"quote": "God is not finished with you.", "start": 31, "caption": "A duplicate"},  # the same line twice: once
+        {"quote": "Turn to John 3:16 and believe today", "start": 5, "caption": "Never said"},  # not in the transcript
+        {"quote": "Welcome", "start": 0, "caption": "Too short"},
+        {"quote": "God is not fin", "start": 31, "caption": "Cut mid-word"},  # part of a word is not a quote
+    ],
+    "reminder": {"text": "Fear knocks, faith answers. Join us Sunday at 11:00 AM. Bring a friend.", "hook": "Faith answers"},
+}
+
+
+def test_quote_posts_keep_only_lines_really_said_and_the_reminder_gets_the_next_service(app, owner):
+    m = recording_with_transcript(app, owner)
+    turn_on(owner, "ai-drafts")
+    set_ai(owner)
+    s = owner.post("/api/series", json={"name": "Sunday service", "weekday": 6, "time": "11:00"}).json()
+    job = owner.post("/api/jobs", json={"kind": "draft", "subject": {"media_id": m["id"]}, "payload": {"parts": ["quotes", "reminder"]}}).json()
+    nxt = job["payload"]["next_service"]
+    assert nxt["name"] == "Sunday service" and "Sunday" in nxt["words"] and "11:00 AM" in nxt["words"]
+    ai = FakeAI(EXTRAS)
+    schemas = []
+    ai.write = lambda system, prompt, schema=None: (schemas.append(schema), ai.calls.append((system, prompt)), json.dumps(EXTRAS))[2]
+    assert da.work_once(drafts_client(app), lambda _: ai)
+    assert len(ai.calls) == 1 and set(schemas[0]["required"]) == {"quotes", "reminder"}
+    system = ai.calls[0][0]
+    assert nxt["words"] in system and "word for word" in system
+    done = next(j for j in owner.get("/api/jobs").json() if j["id"] == job["id"])
+    assert done["status"] == "succeeded" and done["result"]["quotes"] == 2 and done["result"]["reminder"] is True
+    items = sorted(owner.get("/api/content").json(), key=lambda c: c["id"])
+    parts = [c["revisions"][0]["data"]["ai"]["part"] for c in items]
+    assert parts == ["quote", "quote", "reminder"]
+    q1, q2, rem = items
+    assert q1["revisions"][0]["data"]["ai"]["quote"] == "God is not finished with you." and q1["revisions"][0]["data"]["ai"]["start"] == 30.0
+    assert q2["revisions"][0]["data"]["ai"]["start"] == 75.0  # the time it is really said, not the one the AI gave
+    assert q1["title"].startswith("Quote: God is not finished") and q1["revisions"][0]["body"] == "Hold on to this one this week."
+    assert rem["title"] == "Reminder: Sunday service" and "Sunday at 11:00 AM" in rem["revisions"][0]["body"]
+    assert all(c["latest_approved_rev"] is None for c in items) and s["id"]
+
+
+def test_a_reminder_with_no_service_coming_leaves_a_gap_instead_of_a_time():
+    quotes, reminder, notes = da.check_extras({"reminder": {"text": "Join us this Sunday!", "hook": "x"}}, SEGMENTS, when="")
+    assert quotes == [] and reminder["text"] == "Join us this Sunday!"
+    assert any("names no service time" in n for n in notes)
+    _, ok, notes2 = da.check_extras({"reminder": {"text": "Join us [day and time].", "hook": "x"}}, SEGMENTS, when="")
+    assert ok and not any("service time" in n for n in notes2)
+
+
+def test_quotes_in_the_opening_are_left_out():
+    quotes, _, notes = da.check_extras({"quotes": [{"quote": "Open your Bibles to Acts chapter two.", "start": 2, "caption": "c"},
+                                                   {"quote": "let faith answer the door", "start": 80, "caption": "c"}]}, SEGMENTS, opening_s=30)
+    assert [q["quote"] for q in quotes] == ["let faith answer the door"] and len(notes) == 1

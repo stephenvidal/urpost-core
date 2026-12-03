@@ -12,12 +12,13 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from . import addons, series as series_svc
-from .models import AddonToken, Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, as_utc, now
+from .models import AddonToken, Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, Slot, as_utc, now
 from .scope import Scope
 
-PURPOSES = ("video", "clip", "notes")  # the video's title and description, a clip caption, the study notes
-PART_OF = {"video": "video", "clip": "clips", "notes": "post"}  # what the AI drafts add-on is asked to write
-AI_PART = {"video": "video", "clip": "clip", "notes": "article"}  # what it calls each draft in data.ai.part
+# The video's title and description, a clip caption, the study notes, a quote post, a midweek reminder.
+PURPOSES = ("video", "clip", "notes", "quote", "reminder")
+PART_OF = {"video": "video", "clip": "clips", "notes": "post", "quote": "quotes", "reminder": "reminder"}  # what the add-on is asked to write
+AI_PART = {"video": "video", "clip": "clip", "notes": "article", "quote": "quote", "reminder": "reminder"}  # data.ai.part of each draft
 MAX_LINES = 12
 
 
@@ -36,7 +37,7 @@ def clean(scope: Scope, raw: dict | None) -> dict | None:
     for ln in lines:
         purpose = ln.get("purpose")
         if purpose not in PURPOSES:
-            raise PlanError("Each line is for video, clip or notes")
+            raise PlanError("Each line is for video, clip, notes, quote or reminder")
         weekday = ln.get("weekday")
         if not isinstance(weekday, int) or not 0 <= weekday <= 6:
             raise PlanError("Each line needs a weekday")
@@ -74,6 +75,36 @@ def next_at(after: datetime, weekday: int, hhmm: str, tz) -> datetime:  # noqa: 
         if at > after:
             return at
     raise AssertionError("unreachable")
+
+
+def next_service(scope: Scope, series_id: int | None = None) -> dict | None:
+    """The next service a reminder invites people to, as facts the AI may use: the next date of this schedule (or of any
+    active schedule), else the next live entry on the calendar. None when nothing is coming up, so the AI leaves a gap."""
+    tz = series_svc.org_tz(scope.db, scope.org_id)
+    t = now()
+    best: tuple[datetime, str] | None = None
+    for s in scope.all(Series, Series.removed_at.is_(None)):
+        if not s.active or (series_id and s.id != series_id):
+            continue
+        for x in scope.all(Slot, Slot.series_id == s.id, Slot.status.in_(("open", "filled")), order_by=Slot.scheduled_at):
+            at = as_utc(x.scheduled_at)
+            if at > t:
+                if best is None or at < best[0]:
+                    best = (at, s.default_title or s.name)
+                break
+    if best is None and series_id:
+        return next_service(scope, None)
+    if best is None:
+        for e in scope.all(CalendarEntry, CalendarEntry.status == "scheduled", order_by=CalendarEntry.scheduled_at):
+            c = scope.get(ContentItem, e.content_id)
+            if as_utc(e.scheduled_at) > t and c is not None and c.kind == "broadcast" and c.media_id:
+                best = (as_utc(e.scheduled_at), c.title or "Service")
+                break
+    if best is None:
+        return None
+    at = best[0].astimezone(tz)
+    clock = at.strftime("%I:%M %p").lstrip("0")
+    return {"name": best[1], "at": best[0].isoformat(), "words": f"{best[1]}, {at:%A}, {at:%B} {at.day} at {clock}"}
 
 
 def _plan_for(scope: Scope, bc: Broadcast) -> tuple[Series, dict] | None:
@@ -136,11 +167,11 @@ def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None, ai_read
     if parts:
         chosen = [p for p in addons.DRAFT_PARTS if p in parts]
         if not chosen:
-            raise PlanError("Choose what to write: video, clips or post")
+            raise PlanError("Choose what to write: video, clips, post, quotes or reminder")
     elif plan:
         chosen = parts_of(plan)
     else:
-        raise PlanError("Choose what to write: video, clips or post")
+        raise PlanError("Choose what to write: video, clips, post, quotes or reminder")
     # Say what is missing now, not after an hour of transcribing: the drafts step needs an add-on and an AI key.
     kinds = addons.registered_kinds(scope)
     needs_transcript = _transcript_of(scope, source_media(scope, bc.media_id)) is None
@@ -185,6 +216,8 @@ def _queue_drafts(scope: Scope, s: Series | None, bc: Broadcast, transcript_id: 
     day = as_utc(bc.started_at or now()).astimezone(tz)
     payload = {"parts": parts, "transcript_media_id": transcript_id, "plan_broadcast_id": bc.id,
                "plan_series_id": s.id if s else None, "service_date": f"{day:%B} {day.day}, {day.year}"}
+    if "reminder" in parts:
+        payload["next_service"] = next_service(scope, s.id if s else None)
     media_id = source_media(scope, bc.media_id)
     job = addons.queue_if_taken(scope, "draft", {"media_id": media_id}, payload)
     if job is None and _open_job(scope, "draft", media_id) is not None:
@@ -246,7 +279,7 @@ def suggest(scope: Scope, s: Series, plan: dict, bc: Broadcast, content_ids: lis
 # ---- Where a service's posts are, in words a person can act on ---------------------------------------------
 SEEN_RECENTLY_S = 180  # an add-on that is running asks for work every few seconds
 STEP = {"transcribe": "transcript", "draft": "drafts"}
-KIND_WORDS = {"video": "video title", "clip": "clip", "article": "study notes"}
+KIND_WORDS = {"video": "video title", "clip": "clip", "article": "study notes", "quote": "quote post", "reminder": "reminder"}
 
 
 def plan_jobs(scope: Scope, bc_id: int) -> list[Job]:
@@ -313,6 +346,8 @@ def status(scope: Scope, bc_id: int, ai_ready: bool = True) -> dict:
     notes = []
     if "clips" in (r.get("parts") or []) and not r.get("clips"):
         notes.append("No clip passed the checks (10 to 90 seconds, words really said in the recording)")
+    if "quotes" in (r.get("parts") or []) and not r.get("quotes"):
+        notes.append("No quote passed the checks (5 to 40 words, said word for word in the message)")
     art = str(r.get("article") or "")
     if art.startswith(("held:", "not written:")):
         notes.append("Study notes " + art.replace("held:", "held back:", 1))

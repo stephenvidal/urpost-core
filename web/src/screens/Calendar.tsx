@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry } from '../api'
 import { useStore } from '../store'
 import { OpenSlots, SchedulesPanel } from './Services'
+import { ScheduleWizard } from './ScheduleWizard'
 import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'month' | 'schedules'
@@ -16,7 +17,7 @@ export function ServicesScreen() {
   const { me, content, entries, channels, ready, open, clearOpen } = useStore()
   const [view, setView] = useState<View>('upcoming')
   const [entryId, setEntryId] = useState<number | null>(null)
-  const [scheduling, setScheduling] = useState<boolean | number>(false)
+  const [scheduling, setScheduling] = useState<boolean | number | 'classic'>(false)
   const tz = me.org.timezone
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
@@ -84,7 +85,8 @@ export function ServicesScreen() {
       }))}
 
       {current && <EntrySheet e={current} onClose={() => setEntryId(null)} />}
-      {scheduling !== false && <ScheduleSheet start={typeof scheduling === 'number' ? scheduling : undefined} onClose={() => setScheduling(false)} onOpenEntry={(id) => { setScheduling(false); setEntryId(id) }} />}
+      {scheduling === true && <ScheduleWizard onClose={() => setScheduling(false)} onClassic={() => setScheduling('classic')} />}
+      {(typeof scheduling === 'number' || scheduling === 'classic') && <ScheduleSheet start={typeof scheduling === 'number' ? scheduling : undefined} onClose={() => setScheduling(false)} onOpenEntry={(id) => { setScheduling(false); setEntryId(id) }} />}
     </>
   )
 }
