@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { lazy, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, type Blocker, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
-import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
+import { nextService, STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { useUnsaved } from '../nav'
 import { bytes, dateShort, Empty, Field, Glyph, Icon, Notice, BackLayer, Pill, Section, Sheet, Skeleton, useDo, useLoad, useToast, type IconName } from '../ui'
 import { eta, gb, sendFile, type Progress, type UploadLimits } from '../upload'
@@ -236,28 +236,106 @@ export function LibraryScreen() {
   )
 }
 
-/** A saved thumbnail: look at it, edit it, download or delete it. */
-export function DesignSheet({ d, template, onClose, onEdit, onDeleted }: { d: DesignRow; template?: string; onClose: () => void; onEdit: () => void; onDeleted: () => void }) {
-  const { me } = useStore()
+/** A saved thumbnail: look at it, put it with a schedule and a few tags, see where it was used, use it on the next
+ *  service in one tap, copy it with new words, edit, download or delete it. */
+export function DesignSheet({ d, template, series = [], onClose, onEdit, onDeleted, onChanged, onDuplicate }: {
+  d: DesignRow; template?: string; series?: { id: number; name: string }[]; onClose: () => void; onEdit: () => void; onDeleted: () => void
+  onChanged?: (d: DesignRow) => void; onDuplicate?: () => void
+}) {
+  const { me, content, entries, refresh, go } = useStore()
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
-  const mine = can(me, 'library.delete') || can(me, 'library.write')
+  const [tag, setTag] = useState('')
+  const [row, setRow] = useState(d)
+  const tz = me.org.timezone
+  const write = can(me, 'library.write')
+  const mine = can(me, 'library.delete') || write
+  const wide = row.width === 1280 && row.height === 720
+  const next = wide ? nextService(content, entries, row.series_id) : null
+  const nextRev = next?.c.revisions[next.c.revisions.length - 1]
+  const already = !!nextRev && nextRev.thumbnail_id === row.media_id
+  const save = async (b: { series_id?: number | null; tags?: string[] }, msg: string) => {
+    const r = await run(() => api.tagDesign(row.id, b), msg)
+    if (r) { setRow(r); onChanged?.(r) }
+  }
+  const tags = row.tags ?? []
+  const used = row.used_on ?? []
   return (
-    <Sheet title={d.name} eyebrow="Thumbnail" onClose={onClose}>
-      {d.media_id && <img src={`/api/library/${d.media_id}/file?v=${d.version}`} alt={d.name} style={{ width: '100%', borderRadius: 12, boxShadow: 'var(--shadow-1)' }} />}
-      <p className="muted" style={{ margin: 0 }}>{d.width} × {d.height} · saved {dateShort(d.updated_at, me.org.timezone)}{template ? <> · made from the template “{template}”</> : ''}. Choose it as a thumbnail from a post or a service.</p>
+    <Sheet title={row.name} eyebrow="Thumbnail" onClose={onClose}>
+      {row.media_id && <img src={`/api/library/${row.media_id}/file?v=${row.version}`} alt={row.name} style={{ width: '100%', borderRadius: 12, boxShadow: 'var(--shadow-1)' }} />}
+      <p className="muted" style={{ margin: 0 }}>{row.width} × {row.height} · saved {dateShort(row.updated_at, tz)}{template ? <> · made from the template “{template}”</> : ''}.</p>
+
+      <div className="stack-s">
+        <span className="eyebrow">Used on</span>
+        {used.length === 0 ? <span className="faint">Not used yet.</span> : (
+          <div className="list">
+            {used.map((u) => (
+              <button key={u.content_id} className="row" style={{ minHeight: 0 }} onClick={() => { onClose(); go('content', { content: u.content_id }) }}>
+                <Glyph name={u.kind === 'broadcast' ? 'video' : 'content'} tone={u.aired ? 'ok' : ''} />
+                <span className="row-main"><span className="row-title clip">{u.title || 'Untitled'}</span>
+                  <span className="faint">{u.at ? `${u.aired ? 'Aired' : 'Airs'} ${dateShort(u.at, tz)}` : `Chosen ${dateShort(u.chosen_at, tz)}, not on the calendar`}</span></span>
+                <span className="chev"><Icon name="chevron" size={18} /></span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {wide && write && (
+        <div className="stack-s">
+          <span className="eyebrow">Reuse it</span>
+          {next ? (
+            <button className="opt-row" disabled={busy || already} onClick={() => void run(async () => {
+              await api.setCovers(next.c.id, { expected_rev: nextRev!.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: row.media_id! })
+              await refresh()
+              const fresh = await api.design(row.id)
+              setRow(fresh); onChanged?.(fresh)
+            }, 'Thumbnail chosen. It needs approving with the rest of the service.')}>
+              <Icon name="check" size={20} />
+              <span className="row-main"><strong>{already ? `It's on ${next.c.title || 'the next service'}` : 'Use as it is on the next service'}</strong>
+                <span className="faint">{next.c.title || 'Untitled'} · {dateShort(next.at, tz)}. {already ? 'Already chosen.' : 'It still needs an Admin to approve it.'}</span></span>
+            </button>
+          ) : <span className="faint">No live service is coming up to put it on.</span>}
+          {onDuplicate && (
+            <button className="opt-row" onClick={onDuplicate}>
+              <Icon name="copy" size={20} />
+              <span className="row-main"><strong>Copy it and change the words</strong><span className="faint">Same look, a new title and date. This one stays as it is.</span></span>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="stack-s">
+        <span className="eyebrow">Schedule and tags</span>
+        {write ? (
+          <>
+            <select className="select" aria-label="Schedule" value={row.series_id ?? ''} disabled={busy}
+              onChange={(e) => void save({ series_id: e.target.value ? Number(e.target.value) : null }, 'Saved')}>
+              <option value="">Not with a schedule</option>
+              {series.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            <div className="chip-row" aria-label="Tags">
+              {tags.map((t) => <button key={t} className="chip" aria-label={`Remove ${t}`} disabled={busy} onClick={() => void save({ tags: tags.filter((x) => x !== t) }, 'Tag removed')}>{t} <Icon name="x" size={12} /></button>)}
+              <form className="cluster" onSubmit={(e) => { e.preventDefault(); if (tag.trim()) { void save({ tags: [...tags, tag.trim()] }, 'Tag added'); setTag('') } }}>
+                <input className="input sm" style={{ width: 150 }} value={tag} maxLength={40} placeholder="Add a tag" aria-label="Add a tag" onChange={(e) => setTag(e.target.value)} />
+              </form>
+            </div>
+          </>
+        ) : <span className="faint">{[series.find((x) => x.id === row.series_id)?.name, ...tags].filter(Boolean).join(' · ') || 'None'}</span>}
+      </div>
+
       <div className="cluster">
-        {can(me, 'library.write') && <button className="btn primary" onClick={onEdit}><Icon name="edit" size={18} />Edit thumbnail</button>}
-        {d.media_id && <a className="btn" href={`/api/library/${d.media_id}/file`} download><Icon name="upload" size={18} />Download</a>}
-        {d.media_id && <ShareButton target={{ kind: 'media', media_id: d.media_id }} title={d.name} />}
+        {write && <button className="btn primary" onClick={onEdit}><Icon name="edit" size={18} />Edit thumbnail</button>}
+        {row.media_id && <a className="btn" href={`/api/library/${row.media_id}/file`} download><Icon name="upload" size={18} />Download</a>}
+        {row.media_id && <ShareButton target={{ kind: 'media', media_id: row.media_id }} title={row.name} />}
         {mine && (confirm
           ? <><button className="btn danger" disabled={busy} onClick={async () => {
-              const r = await run(() => api.deleteDesign(d.id), 'Thumbnail deleted')
+              const r = await run(() => api.deleteDesign(row.id), 'Thumbnail deleted')
               if (r) onDeleted()
             }}>Yes, delete</button><button className="btn" onClick={() => setConfirm(false)}>Keep</button></>
           : <button className="btn danger" onClick={() => setConfirm(true)}><Icon name="trash" size={18} />Delete</button>)}
       </div>
-      {confirm && <p className="faint" style={{ margin: 0 }}>If a post or broadcast uses this picture as its thumbnail, the picture stays in the Library so nothing scheduled changes.</p>}
+      {confirm && <p className="faint" style={{ margin: 0 }}>{used.length ? `It is the thumbnail of ${used.length === 1 ? 'one service or post' : `${used.length} services or posts`}; that picture stays in the Library so nothing scheduled changes.` : 'If a post or broadcast uses this picture as its thumbnail, the picture stays in the Library so nothing scheduled changes.'}</p>}
     </Sheet>
   )
 }

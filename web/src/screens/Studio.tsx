@@ -44,7 +44,7 @@ function useActs() {
 
 const sizeName = (w: number, h: number) => SIZES.find((s) => s.w === w && s.h === h)?.label ?? `${w} × ${h}`
 
-type Opened = { designId?: number; template?: TemplateRow; open?: 'use' | 'edit'; newTemplate?: boolean } | null
+type Opened = { designId?: number; template?: TemplateRow; open?: 'use' | 'edit'; newTemplate?: boolean; copyOf?: number; seriesId?: number | null } | null
 
 function DesignerLayer({ opened, onClose, onChanged }: { opened: Opened; onClose: () => void; onChanged: () => void }) {
   if (!opened) return null
@@ -63,12 +63,18 @@ function ThumbnailsPanel({ onTemplates }: { onTemplates: () => void }) {
   const [opened, setOpened] = useState<Opened>(null)
   const [sheet, setSheet] = useState<DesignRow | null>(null)
   const [size, setSize] = useState('all')
+  const [group, setGroup] = useState<number | 'all' | 'none'>('all')
+  const seriesList = useLoad(() => api.series().catch(() => []))
   const acts = useActs()
   const write = can(me, 'library.write')
   const names = useMemo(() => new Map((templates.data ?? []).map((t) => [t.id, t.name])), [templates.data])
+  const schedules = useMemo(() => (seriesList.data ?? []).map((s) => ({ id: s.id, name: s.name })), [seriesList.data])
+  const schedName = useMemo(() => new Map(schedules.map((s) => [s.id, s.name])), [schedules])
   const list = designs.data ?? []
   const sizes = [...new Set(list.map((d) => `${d.width}x${d.height}`))]
-  const shown = list.filter((d) => size === 'all' || `${d.width}x${d.height}` === size)
+  const tagged = schedules.filter((s) => list.some((d) => d.series_id === s.id))
+  const shown = list.filter((d) => (size === 'all' || `${d.width}x${d.height}` === size)
+    && (group === 'all' || (group === 'none' ? !d.series_id : d.series_id === group)))
   const reload = () => { void designs.reload(); void templates.reload() }
   return (
     <>
@@ -80,6 +86,13 @@ function ThumbnailsPanel({ onTemplates }: { onTemplates: () => void }) {
         <div className="chip-row" role="group" aria-label="Size">
           <button className="chip" aria-pressed={size === 'all'} onClick={() => setSize('all')}>All {list.length}</button>
           {sizes.map((k) => { const [w, h] = k.split('x').map(Number); return <button key={k} className="chip" aria-pressed={size === k} onClick={() => setSize(k)}>{sizeName(w, h)} {list.filter((d) => d.width === w && d.height === h).length}</button> })}
+        </div>
+      )}
+      {tagged.length > 0 && (
+        <div className="chip-row" role="group" aria-label="Schedule">
+          <button className="chip" aria-pressed={group === 'all'} onClick={() => setGroup('all')}>Every schedule</button>
+          {tagged.map((s) => <button key={s.id} className="chip" aria-pressed={group === s.id} onClick={() => setGroup(s.id)}>{s.name} {list.filter((d) => d.series_id === s.id).length}</button>)}
+          <button className="chip" aria-pressed={group === 'none'} onClick={() => setGroup('none')}>No schedule</button>
         </div>
       )}
       {designs.data === null ? <Skeleton rows={2} height={140} /> : list.length === 0 ? (
@@ -94,13 +107,22 @@ function ThumbnailsPanel({ onTemplates }: { onTemplates: () => void }) {
               <span className="meta">
                 <span className="row-title clip">{d.name}</span>
                 <span className="faint clip">{d.template_id && names.get(d.template_id) ? <>From “{names.get(d.template_id)}”</> : sizeName(d.width, d.height)} · {dateShort(d.updated_at, me.org.timezone)}</span>
+                {(d.series_id || (d.tags ?? []).length > 0 || (d.used_on ?? []).length > 0) && (
+                  <span className="tagline">
+                    {d.series_id && schedName.get(d.series_id) ? <span className="s">{schedName.get(d.series_id)}</span> : null}
+                    {(d.tags ?? []).slice(0, 3).map((t) => <span key={t}>{t}</span>)}
+                    {(d.used_on ?? []).length > 0 && <span>Used {d.used_on!.length === 1 ? 'once' : `${d.used_on!.length} times`}</span>}
+                  </span>
+                )}
               </span>
             </button>
           ))}
         </div>
       )}
-      {sheet && <DesignSheet d={sheet} template={sheet.template_id ? names.get(sheet.template_id) : undefined} onClose={() => setSheet(null)}
-        onEdit={() => { setOpened({ designId: sheet.id }); setSheet(null) }} onDeleted={() => { setSheet(null); reload() }} />}
+      {sheet && <DesignSheet d={sheet} template={sheet.template_id ? names.get(sheet.template_id) : undefined} series={schedules} onClose={() => setSheet(null)}
+        onEdit={() => { setOpened({ designId: sheet.id }); setSheet(null) }} onDeleted={() => { setSheet(null); reload() }}
+        onChanged={(d) => { setSheet(d); reload() }}
+        onDuplicate={() => { setOpened({ copyOf: sheet.id, seriesId: sheet.series_id ?? null }); setSheet(null) }} />}
       <DesignerLayer opened={opened} onClose={() => setOpened(null)} onChanged={reload} />
     </>
   )

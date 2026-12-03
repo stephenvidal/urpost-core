@@ -141,7 +141,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
         if (!key.current || key.current.signature !== signature) key.current = { signature, value: crypto.randomUUID() }
         const picture = await exportJpeg(layout.doc, images)
         const doc = source?.kind === 'frame' ? { ...layout.doc, bg: { ...layout.doc.bg, media_id: layout.doc.bg.media_id === -1 ? null : layout.doc.bg.media_id }, builder: { frame_seconds: source.frame.at } } : layout.doc
-        const d = await api.saveDesign({ name: copy.title.trim(), doc, picture, frame: source?.kind === 'frame' ? source.frame.blob : undefined, createKey: key.current.value })
+        const d = await api.saveDesign({ name: copy.title.trim(), doc, picture, frame: source?.kind === 'frame' ? source.frame.blob : undefined, createKey: key.current.value, seriesId: seriesId ?? null })
         if (!d.media_id) throw new Error('The design was saved without an image. Open the Library to check it.')
         result = { signature, id: d.media_id, designId: d.id }; setSaved(result)
       }
@@ -150,7 +150,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Could not save. Try again.') }
     finally { setBusy(false) }
   }
-  if (designer) return <Suspense fallback={<div className="tb-loading">Opening Designer…</div>}><Designer designId={designer} onClose={() => setDesigner(null)} onSaved={d => { if (d.media_id) { setSaved({ signature, id: d.media_id, designId: d.id }); setDesignerPreview({ signature, id: d.media_id }); setMessage('Showing your saved Designer edit. Changing a quick setting starts a new variation.') } }} /></Suspense>
+  if (designer) return <Suspense fallback={<div className="tb-loading">Opening Designer…</div>}><Designer designId={designer} onClose={() => setDesigner(null)} seriesId={seriesId ?? null} useOn={{ label: 'Use it on the service', run: async (id) => { await onAttach(id); setDesigner(null); onClose() } }} onSaved={d => { if (d.media_id) { setSaved({ signature, id: d.media_id, designId: d.id }); setDesignerPreview({ signature, id: d.media_id }); setMessage('Showing your saved Designer edit. Changing a quick setting starts a new variation.') } }} /></Suspense>
   const videos = (media ?? []).filter(m => (m.content_type.startsWith('video/') || m.kind === 'recording') && !m.offloaded)
   const selectedMedia = media?.find(m => m.id === recording)
   const pictures = (media ?? []).filter(m => ['image/jpeg', 'image/png'].includes(m.content_type) && !m.offloaded)

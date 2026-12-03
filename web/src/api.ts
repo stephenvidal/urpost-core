@@ -181,7 +181,8 @@ export type Media = {
   restoring: boolean // being brought back
   moving: boolean // a move to the NAS is queued or running
 }
-export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string; template_id?: number | null }
+export type UsedOn = { content_id: number; title: string; kind: 'post' | 'broadcast'; at: string | null; aired: boolean; chosen_at: string }
+export type DesignRow = { id: number; name: string; width: number; height: number; media_id: number | null; version: number; created_by: number | null; created_at: string; updated_at: string; template_id?: number | null; series_id?: number | null; tags?: string[]; used_on?: UsedOn[] }
 export type BrandKit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null; saved: boolean; updated_at: string | null }
 export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string; updated_at?: string; version?: number; used_by?: number; can_change?: boolean }
 export type DesignFull = DesignRow & { doc: Doc }
@@ -219,7 +220,18 @@ export type Broadcast = {
 export type LiveDest = {
   channel_id: number; channel: string; provider: string; status: string; phase: string; drops: number; off_air_s: number
   behind_s: number | null; watch_url: string | null; error: string | null; outcome: string | null; summary: string | null
-  stale: boolean; can_stop: boolean; can_rejoin: boolean
+  stale: boolean; can_stop: boolean; can_rejoin: boolean; viewers?: number | null; peak_viewers?: number | null
+}
+export type LearnOffer = { suggestions: { id: string; label: string; detail: string }[]; done: boolean; can: boolean }
+export type ReachChannel = {
+  channel_id: number; channel: string; provider: string; counted: boolean; live_now: number | null; peak_live: number | null
+  views: number | null; likes: number | null; comments: number | null; checked_at: string | null; error: string | null
+  watch_url: string | null; next_read_at: string | null
+}
+export type Reach = {
+  broadcast_id: number; entry_id: number; status: string; title: string; started_at: string | null; ended_at: string | null; any: boolean
+  channels: ReachChannel[]
+  totals: { live_now: number | null; peak_live: number | null; views: number | null; likes: number | null; comments: number | null; live_comments: number; prayer: number }
 }
 export type LiveLog = { id: number; at: string; t: number | null; tone: 'ok' | 'problem' | 'info'; text: string }
 export type LiveRoomData = {
@@ -325,6 +337,7 @@ export type BrandData = {
   examples: { platform: string; text: string }[]; service: { opening_min: number; closing: string }
   misheard: { heard: string; correct: string }[]
   tone: { casual: number; detail: number; energy: number }
+  learned: string[]; not_like_us: { platform: string; text: string; why: string }[]
 }
 export type BrandVersion = {
   rev: number; status: 'draft' | 'approved' | 'superseded'; edits: number; based_on_rev: number | null; data: BrandData
@@ -478,7 +491,7 @@ export const api = {
   mergeTemplates: (keep: number, remove: number[]) => call<{ kept: TemplateRow; removed: number[] }>('POST', '/api/studio/templates/merge', { keep, remove }),
   designs: () => call<DesignRow[]>('GET', '/api/designs'),
   design: (id: number) => call<DesignFull>('GET', `/api/designs/${id}`),
-  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string; templateId?: number | null }) => {
+  saveDesign: (b: { id?: number; name: string; doc: unknown; version?: number; picture: Blob; frame?: Blob; createKey?: string; templateId?: number | null; seriesId?: number | null }) => {
     const f = new FormData()
     f.append('name', b.name)
     f.append('doc', JSON.stringify(b.doc))
@@ -487,8 +500,16 @@ export const api = {
     if (!b.id && b.frame) f.append('frame', b.frame, 'frame.jpg')
     if (!b.id && b.createKey) f.append('create_key', b.createKey)
     if (!b.id && b.templateId) f.append('template_id', String(b.templateId))
+    if (!b.id && b.seriesId) f.append('series_id', String(b.seriesId))
     return b.id ? call<DesignFull & { kept_previous: boolean }>('PUT', `/api/designs/${b.id}`, f) : call<DesignFull>('POST', '/api/designs', f)
   },
+  tagDesign: (id: number, b: { name?: string; series_id?: number | null; tags?: string[] }) => call<DesignRow>('PATCH', `/api/designs/${id}`, b),
+  learnOffer: (contentId: number) => call<LearnOffer>('GET', `/api/brand/learn/${contentId}`),
+  learnApply: (contentId: number, ids: string[], platform = '') => call<BrandState & { changed: string[] }>('POST', `/api/brand/learn/${contentId}`, { ids, platform }),
+  learnDismiss: (contentId: number) => call<{ ok: boolean }>('POST', `/api/brand/learn/${contentId}/dismiss`),
+  notLikeUs: (b: { content_id: number; reasons: string[]; note?: string; platform?: string }) => call<BrandState & { rev: number }>('POST', '/api/brand/not-like-us', b),
+  reachEntry: (entryId: number) => call<Reach>('GET', `/api/reach/entry/${entryId}`),
+  reachLast: () => call<{ last: Reach | null; change?: { peak_live: number | null; views: number | null; title: string } | null }>('GET', '/api/reach/last'),
   deleteDesign: (id: number) => call<{ ok: boolean; kept_image: boolean }>('DELETE', `/api/designs/${id}`),
   setKeep: (id: number, keep: boolean) => call<Media>('PUT', `/api/library/${id}/keep`, { keep }),
   moveMedia: (id: number) => call<Media>('POST', `/api/library/${id}/offload`),
