@@ -89,6 +89,25 @@ def chat_messages(token: str, live_chat_id: str, page_token: str | None) -> dict
     return {"messages": msgs, "next": r.get("nextPageToken"), "wait_s": (r.get("pollingIntervalMillis") or 0) / 1000}
 
 
+def _int(v: Any) -> int | None:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def video_stats(token: str, video_id: str) -> dict[str, Any]:
+    """Reach of one video or live event (1 quota unit): viewers right now while it is live, and its views, likes and
+    comments. A number YouTube hides (a channel can hide likes or viewer counts) comes back as None."""
+    r = call("GET", "videos", token, params={"part": "statistics,liveStreamingDetails", "id": video_id})
+    items = r.get("items") or []
+    if not items:
+        raise ProviderError("YouTube doesn't have that video any more", retryable=False)
+    st, live = items[0].get("statistics") or {}, items[0].get("liveStreamingDetails") or {}
+    return {"live_now": _int(live.get("concurrentViewers")), "views": _int(st.get("viewCount")),
+            "likes": _int(st.get("likeCount")), "comments": _int(st.get("commentCount"))}
+
+
 def my_channel(token: str) -> dict[str, Any]:
     ch = call("GET", "channels", token, params={"part": "snippet,statistics", "mine": "true"})
     items = ch.get("items") or []

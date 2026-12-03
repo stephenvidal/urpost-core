@@ -5,6 +5,9 @@
     PATCH  /api/brand/draft            save the draft
     DELETE /api/brand/draft            discard the draft
     POST   /api/brand/draft/approve    a person approves the exact draft they saw
+    GET    /api/brand/learn/{content}  what a person's edit of an AI draft suggests (batch 3)
+    POST   /api/brand/learn/{content}  put the chosen suggestions in the draft; /dismiss says "not now"
+    POST   /api/brand/not-like-us      a thumbs-down: keep the draft's words as "doesn't sound like us", in the draft
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import brand, security, versions
+from .. import brand, learn, security, versions
 from ..deps import Auth, current, require
 from ..models import Organization, ProfileVersion, User
 
@@ -108,3 +111,51 @@ def approve_draft(body: ApproveIn, auth: Auth = Depends(require("brand.approve")
     _guard(lambda: versions.approve(auth.scope, v, auth.user.id, body.rev, body.edits))
     auth.scope.audit("brand.approve", str(v.rev))
     return _state(auth)
+
+
+class LearnIn(BaseModel):
+    ids: list[str] = Field(default_factory=list)
+    platform: str = ""
+
+
+class MissIn(BaseModel):
+    content_id: int
+    reasons: list[str] = Field(default_factory=list)
+    note: str = ""
+    platform: str = ""
+
+
+@router.get("/learn/{content_id}")
+def learn_offer(content_id: int, auth: Auth = Depends(current)):
+    """What a person's edit of an AI draft suggests. Plain rules, no AI call; nothing changes until a person picks."""
+    done = learn.is_done(auth.scope, content_id)
+    return {"suggestions": [] if done else learn.suggestions(auth.scope, content_id), "done": done,
+            "can": security.can(auth.role, "brand.write")}
+
+
+@router.post("/learn/{content_id}")
+def learn_apply(content_id: int, body: LearnIn, auth: Auth = Depends(require("brand.write"))):
+    changed = _guard(lambda: learn.apply(auth.scope, content_id, body.ids, auth.user.id, body.platform))
+    if not changed:
+        raise HTTPException(422, "Pick at least one thing to keep")
+    auth.scope.audit("brand.learn", str(content_id), kept=len(changed))
+    return {"changed": changed, **_state(auth)}
+
+
+@router.post("/learn/{content_id}/dismiss")
+def learn_dismiss(content_id: int, auth: Auth = Depends(require("content.write"))):
+    if learn.pair(auth.scope, content_id) is None:
+        raise HTTPException(404, "There's nothing to learn from on this post")
+    learn.mark_done(auth.scope, content_id, "dismissed")
+    return {"ok": True}
+
+
+@router.post("/not-like-us")
+def not_like_us(body: MissIn, auth: Auth = Depends(require("brand.write"))):
+    """A thumbs-down on an AI draft. It goes in the brand voice draft, which an Admin approves."""
+    try:
+        rev = _guard(lambda: learn.not_like_us(auth.scope, body.content_id, body.reasons, body.note, auth.user.id, body.platform))
+    except LookupError as e:
+        raise HTTPException(422, str(e)) from None
+    auth.scope.audit("brand.not_like_us", str(body.content_id), reasons=len(body.reasons))
+    return {"rev": rev, **_state(auth)}

@@ -406,6 +406,31 @@ class LiveComment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ReachStat(Base):
+    """How many people one channel of one broadcast reached: viewers while it was live (read about once a minute) and
+    views of the replay afterwards (read a few times over the next week). Read-only numbers from the platform; a read
+    that fails keeps the last numbers and says why."""
+
+    __tablename__ = "reach_stats"
+    __table_args__ = (UniqueConstraint("broadcast_id", "channel_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    broadcast_id: Mapped[int] = mapped_column(ForeignKey("broadcasts.id"), index=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id"))
+    provider: Mapped[str] = mapped_column(String(20))
+    live_now: Mapped[int | None] = mapped_column(Integer, nullable=True)   # viewers at the last live read
+    peak_live: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the most seen at one read
+    peak_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    views: Mapped[int | None] = mapped_column(Integer, nullable=True)      # total views of the video (live and replay)
+    likes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    comments: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    video_id: Mapped[str | None] = mapped_column(String(200), nullable=True)  # Facebook: the replay's own video id
+    live_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reads: Mapped[int] = mapped_column(Integer, default=0)  # replay reads done (a few in the week after)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class AuditEvent(Base):
     """Append-only record of who did what."""
 
@@ -570,6 +595,11 @@ class Design(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     template_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the template it was started from (additive)
+    # Batch 3 (additive): the schedule it belongs to, a few words to find it by, and the pictures earlier saves left in
+    # use (content kept them), so "used on" still finds a thumbnail after it was changed.
+    series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    past_media: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
 
 class BrandKit(Base):
@@ -729,5 +759,5 @@ ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
     AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed, LiveComment, Invite,
-    TranscriptReview, ContentPlan, ShareLink,
+    TranscriptReview, ContentPlan, ShareLink, ReachStat,
 )
