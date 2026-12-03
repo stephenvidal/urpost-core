@@ -135,6 +135,15 @@ def airs(auth: Auth, c: ContentItem) -> dict | None:
         r = auth.scope.get(Revision, e.revision_id)
         return {"state": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id, "rev": r.rev if r else None,
                 "series": _series_name(auth, c.series_id), "destinations": e.destinations}
+    # Already went out (or tried to): a service airs once, and `series.candidates` never gives it another weekly date,
+    # so say where it went instead of naming an open date it will never take.
+    done = [e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at)
+            if e.status != "cancelled"]
+    if done:
+        e = done[-1]
+        r = auth.scope.get(Revision, e.revision_id)
+        return {"state": "aired", "status": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id,
+                "rev": r.rev if r else None, "series": _series_name(auth, c.series_id), "destinations": e.destinations}
     if c.series_id is not None:
         s = auth.scope.get(Series, c.series_id)
         if s is not None and not s.removed_at:

@@ -54,7 +54,7 @@ function ServiceUse({ m, existing, onOpen, sound = false }: { m: Media; existing
       {item ? (
         <div className="stack-s">
           <div className="cluster"><Pill tone={approved ? 'ok' : 'gold'}>{approved ? 'Approved' : 'Waiting for approval'}</Pill><span className="muted">{item.title}</span></div>
-          {item.airs && 'at' in item.airs && <span className="muted">{item.airs.state === 'waiting' ? (approved ? 'Taking' : 'Goes on air once approved:') : 'On the calendar:'} {dateLong(item.airs.at, tz)}, {timeOf(item.airs.at, tz)}{item.airs.series ? ` · ${item.airs.series}` : ''}</span>}
+          {item.airs && 'at' in item.airs && <span className="muted">{item.airs.state === 'waiting' ? (approved ? 'Taking' : 'Goes on air once approved:') : item.airs.state === 'aired' ? 'Went out:' : 'On the calendar:'} {dateLong(item.airs.at, tz)}, {timeOf(item.airs.at, tz)}{item.airs.series ? ` · ${item.airs.series}` : ''}</span>}
           {made?.format_problem && <Notice tone="warn">{made.format_problem}</Notice>}
           <div className="cluster">
             <button className="btn primary" onClick={() => { onOpen(); go('content', { content: item.id }) }}>{approved ? 'Open it' : 'Open it: title, thumbnail, approve'}</button>

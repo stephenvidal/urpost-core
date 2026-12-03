@@ -218,3 +218,21 @@ def test_an_approved_service_given_a_date_goes_on_at_once_and_a_new_choice_repla
     approve(live, b, 1)
     [e] = entries(live, b)
     assert e["scheduled_at"] == slot["scheduled_at"] and e["destinations"] == s["destinations"]
+
+
+@needs_ffmpeg
+def test_a_service_that_aired_says_so_and_never_names_a_later_date(live, short_video):
+    """Dec 3 review: Part 6 aired, yet its sheet said it was waiting for the next open Bible Study date."""
+    make_series(live)
+    slot = slots(live)[0]
+    cid = upload_for_slot(live, short_video, slot["id"])["id"]
+    approve(live, cid, 1)
+    [e] = entries(live, cid)
+    from urpostcore.models import CalendarEntry
+    with live.app.state.session_factory() as db:  # it went out
+        db.get(CalendarEntry, e["id"]).status = "published"
+        db.commit()
+    run(live)
+    airs = live.get(f"/api/content/{cid}").json()["airs"]
+    assert airs["state"] == "aired" and airs["status"] == "published" and airs["entry_id"] == e["id"] and airs["rev"] == 1
+    assert len(entries(live, cid)) == 1  # and the schedule never gave it another week

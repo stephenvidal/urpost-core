@@ -275,6 +275,19 @@ function ServiceWhen({ c, airs, onSchedule }: { c: Content; airs: Airs | null; o
       </div>
     )
   }
+  if (airs.state === 'aired') {
+    const ok = airs.status === 'published' || airs.status === 'partial'
+    return (
+      <div className={`notice ${ok ? 'ok' : 'warn'}`} role="status">
+        <Icon name="calendar" size={18} />
+        <div className="stack-s">
+          <strong>{airs.status === 'published' ? 'Aired' : airs.status === 'partial' ? 'Aired on some channels' : "Didn't go out"}</strong>
+          <span>{at}{series}{airs.rev !== null ? ` · revision ${airs.rev}` : ''}</span>
+          <span><button className="btn sm" onClick={() => go('calendar', { entry: airs.entry_id })}>See what happened</button></span>
+        </div>
+      </div>
+    )
+  }
   if (airs.state === 'waiting') return (
     <div className="notice" role="status">
       <Icon name="calendar" size={18} />

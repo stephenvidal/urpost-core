@@ -10,11 +10,14 @@ from urpostcore.models import Broadcast, BroadcastDestination
 
 def test_it_is_off_until_switched_on_and_the_snippet_names_the_embed(owner):
     assert owner.get("/api/player").json()["enabled"] is False
-    assert owner.get("/embed/rore").status_code == 404 and owner.get("/api/public/live/rore").status_code == 404
+    off = owner.get("/embed/rore")
+    assert off.status_code == 404 and off.headers["content-type"].startswith("text/html") and "Nothing is on air" in off.text
+    assert owner.get("/api/public/live/rore").status_code == 404
     got = owner.put("/api/player", json={"enabled": True}).json()
     assert got["slug"] == "rore" and "/embed/rore" in got["snippet"] and got["snippet"].startswith("<iframe ")
     page = owner.get("/embed/rore")
     assert page.status_code == 200 and "frame-ancestors *" in page.headers["content-security-policy"]
+    assert 'TZ="UTC"' in page.text and "timeZoneName" in page.text  # times are the church's, with the zone named
     assert owner.get("/watch/rore").status_code == 200
     assert owner.put("/api/player", json={"enabled": False}).json()["enabled"] is False
     assert owner.get("/embed/rore").status_code == 404
