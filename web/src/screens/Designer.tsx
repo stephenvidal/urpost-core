@@ -883,7 +883,7 @@ function UpdateTemplateDialog({ doc, template, onCancel, onSaved }: { doc: Doc; 
 // ---- Quick edit, layout switch, readable text, AI background --------------------------------------------------
 /** Every visible text on the design as a plain list, so changing the words needs no tapping on the canvas. */
 function QuickWords({ doc, onSelect, patch }: { doc: Doc; onSelect: (id: string) => void; patch: Patch }) {
-  const texts = doc.layers.filter((l): l is TextLayer => l.type === 'text')
+  const texts = doc.layers.filter((l): l is TextLayer => l.type === 'text' && !l.hidden)
   if (!texts.length) return null
   return (
     <div className="field quick-words"><span>Words</span>
@@ -921,7 +921,7 @@ function LayoutSwitch({ doc, images, onPick }: { doc: Doc; images: Images; onPic
   const docs = useMemo(() => picks.map((t) => ({ t, d: candidate(t, doc.w, doc.h, words, kit, t.photo === false ? null : photo) })), [picks, doc.w, doc.h, words, kit, photo])
   return (
     <div className="field layout-switch">
-      <button className="btn sm block" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name="studio" size={18} />{open ? 'Hide other layouts' : 'Try another layout'}</button>
+      <button className="btn sm block" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name="brush" size={18} />{open ? 'Hide other layouts' : 'Try another layout'}</button>
       {open && (!words.title ? <p className="faint" style={{ margin: 0 }}>Add a title first; the layouts take your words with them.</p> : (
         <>
           <p className="faint" style={{ margin: 0 }}>Same words and picture{kit ? ', in your brand kit' : ''}. Undo goes back.</p>

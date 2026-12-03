@@ -826,7 +826,7 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .tile .tagline { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .tile .tagline span { font-size: 0.7188rem; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--surface2); color: var(--ink2); }
 .tile .tagline span.s { background: var(--brand-soft); color: var(--brand-ink); }
-.sheet-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; margin: 0 -4px; }
+.sheet-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; margin: 0 -4px; flex: none; }
 .sheet-tabs button { min-height: 42px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink2); font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .sheet-tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--brand-raw); }
 .sheet-tabs .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
