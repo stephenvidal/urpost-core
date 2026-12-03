@@ -51,3 +51,19 @@ export function needsPerson(e: Entry, now: number): boolean {
   if (e.status === 'failed' || e.status === 'partial') return !e.acknowledged_at && now - +new Date(e.scheduled_at) < STALE_MS
   return false
 }
+
+/** The next live service a thumbnail can go on: the earliest one on the calendar (scheduled or held), else the earliest
+ *  one waiting for its weekly date. A schedule given first wins when it has one coming up. */
+export function nextService(content: Content[], entries: Entry[], seriesId?: number | null): { c: Content; at: string } | null {
+  const now = Date.now()
+  const list: { c: Content; at: string }[] = []
+  for (const c of content) {
+    if (c.archived_at || c.kind !== 'broadcast' || !c.media_id) continue
+    const e = entries.filter((x) => x.content_id === c.id && x.live && (x.status === 'scheduled' || x.status === 'held') && +new Date(x.scheduled_at) > now)
+      .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0]
+    if (e) list.push({ c, at: e.scheduled_at })
+    else if (c.airs?.state === 'waiting' && +new Date(c.airs.at) > now) list.push({ c, at: c.airs.at })
+  }
+  list.sort((a, b) => a.at.localeCompare(b.at))
+  return (seriesId ? list.find((x) => x.c.series_id === seriesId) : undefined) ?? list[0] ?? null
+}

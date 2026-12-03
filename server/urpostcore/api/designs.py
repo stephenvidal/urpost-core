@@ -14,12 +14,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from PIL import Image
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import addons
 from ..deps import Auth, current, get_db, require
-from ..models import Design, DesignTemplate, MediaItem, now
+from ..models import CalendarEntry, ContentItem, Design, DesignTemplate, MediaItem, Revision, Series, as_utc, now
 from ..security import can
 from ..storage import media_path, safe_name
 from .library import in_use, media_row
@@ -45,10 +46,12 @@ def media_refs(doc: dict) -> set[int]:
     return ids
 
 
-def _row(d: Design, with_doc: bool = False) -> dict:
+def _row(d: Design, with_doc: bool = False, used: dict[int, list[dict]] | None = None) -> dict:
     out = {"id": d.id, "name": d.name, "width": d.width, "height": d.height, "media_id": d.media_id, "version": d.version,
            "created_by": d.created_by, "created_at": d.created_at.isoformat(), "updated_at": d.updated_at.isoformat(),
-           "template_id": d.template_id}
+           "template_id": d.template_id, "series_id": d.series_id, "tags": list(d.tags or [])}
+    if used is not None:
+        out["used_on"] = used.get(d.id, [])
     if with_doc:
         out["doc"] = d.doc
     return out
@@ -141,6 +144,14 @@ def _template(auth: Auth, template_id: int | None) -> int | None:
     return t.id if t and t.removed_at is None else None
 
 
+def _series(auth: Auth, series_id: int | None) -> int | None:
+    """The schedule a new thumbnail is made for, if it is still one of the organization's schedules."""
+    if not series_id:
+        return None
+    s = auth.scope.get(Series, series_id)
+    return s.id if s and s.removed_at is None else None
+
+
 def _get(auth: Auth, design_id: int) -> Design:
     d = auth.scope.get(Design, design_id)
     if not d:
@@ -148,20 +159,98 @@ def _get(auth: Auth, design_id: int) -> Design:
     return d
 
 
+def _pictures(d: Design) -> set[int]:
+    """Every picture a design's saves made that may still be in use: the newest and the ones content kept."""
+    return {m for m in [d.media_id, *(d.past_media or [])] if isinstance(m, int)}
+
+
+def usage(auth: Auth, designs: list[Design]) -> dict[int, list[dict]]:
+    """Where each design's picture is a thumbnail: one line per service or post, with the date it airs (or aired)
+    when it is on the calendar, newest first. Archived content is left out."""
+    owner = {m: d.id for d in designs for m in _pictures(d)}
+    if not owner:
+        return {}
+    revs = auth.scope.all(Revision, Revision.thumbnail_id.in_(list(owner)))
+    by_content: dict[int, list[Revision]] = {}
+    for r in revs:
+        by_content.setdefault(r.content_id, []).append(r)
+    out: dict[int, dict[int, dict]] = {}
+    for cid, rs in by_content.items():
+        c = auth.scope.get(ContentItem, cid)
+        if c is None or c.archived_at is not None:
+            continue
+        entries = auth.scope.all(CalendarEntry, CalendarEntry.content_id == cid, CalendarEntry.status != "cancelled",
+                                 order_by=CalendarEntry.scheduled_at.desc())
+        rev_of = {r.id: r for r in auth.scope.all(Revision, Revision.content_id == cid)}
+        for r in rs:
+            did = owner[r.thumbnail_id]
+            # The calendar entry that airs (or aired) this revision's picture, else the newest one of this content.
+            entry = next((e for e in entries if (rev_of.get(e.revision_id) and rev_of[e.revision_id].thumbnail_id == r.thumbnail_id)), None)
+            line = {"content_id": cid, "title": c.title, "kind": c.kind,
+                    "at": as_utc(entry.scheduled_at).isoformat() if entry else None,
+                    "aired": bool(entry and entry.status in ("published", "partial")),
+                    "chosen_at": as_utc(r.created_at).isoformat()}
+            prev = out.setdefault(did, {}).get(cid)
+            if prev is None or (line["at"] and not prev["at"]):
+                out[did][cid] = line
+    return {did: sorted(v.values(), key=lambda x: x["at"] or x["chosen_at"], reverse=True) for did, v in out.items()}
+
+
 @router.get("")
 def list_designs(auth: Auth = Depends(current)):
-    return [_row(d) for d in auth.scope.all(Design, order_by=Design.updated_at.desc())]
+    designs = auth.scope.all(Design, order_by=Design.updated_at.desc())
+    used = usage(auth, designs)
+    return [_row(d, used=used) for d in designs]
+
+
+class DesignPatch(BaseModel):
+    name: str | None = None
+    series_id: int | None = None
+    tags: list[str] | None = None
+
+
+MAX_TAGS = 8
+
+
+def clean_tags(tags: list[str]) -> list[str]:
+    out: list[str] = []
+    for t in tags:
+        t = " ".join(str(t).split())[:40]
+        if t and t.lower() not in {o.lower() for o in out}:
+            out.append(t)
+    return out[:MAX_TAGS]
+
+
+@router.patch("/{design_id}")
+def tag(design_id: int, body: DesignPatch, auth: Auth = Depends(require("library.write"))):
+    """Names a thumbnail, puts it with a schedule (its series) and gives it a few words to find it by. The picture and
+    anything that uses it don't change."""
+    d = _get(auth, design_id)
+    fields = body.model_fields_set
+    if "name" in fields and body.name is not None:
+        d.name = _name(body.name)
+    if "series_id" in fields:
+        if body.series_id is not None:
+            s = auth.scope.get(Series, body.series_id)
+            if s is None or s.removed_at is not None:
+                raise HTTPException(422, "That schedule isn't there any more")
+        d.series_id = body.series_id
+    if "tags" in fields:
+        d.tags = clean_tags(body.tags or [])
+    auth.scope.audit("design.tag", str(d.id), series_id=d.series_id, tags=len(d.tags or []))
+    return _row(d, used=usage(auth, [d]))
 
 
 @router.get("/{design_id}")
 def get_design(design_id: int, auth: Auth = Depends(current)):
-    return _row(_get(auth, design_id), with_doc=True)
+    d = _get(auth, design_id)
+    return _row(d, with_doc=True, used=usage(auth, [d]))
 
 
 @router.post("", status_code=201)
 def create(request: Request, name: str = Form(...), doc: str = Form(...), file: UploadFile = File(...),
            frame: UploadFile | None = File(None), create_key: str | None = Form(None), template_id: int | None = Form(None),
-           auth: Auth = Depends(require("library.write")), db: Session = Depends(get_db)):
+           series_id: int | None = Form(None), auth: Auth = Depends(require("library.write")), db: Session = Depends(get_db)):
     if create_key is not None:
         try:
             create_key = str(UUID(create_key))
@@ -187,7 +276,8 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
         written = []
         try:
             d = auth.scope.add(Design(name=clean_name, width=size[0], height=size[1], doc=layout,
-                                      created_by=auth.user.id, create_key=create_key, template_id=_template(auth, template_id)))
+                                      created_by=auth.user.id, create_key=create_key, template_id=_template(auth, template_id),
+                                      series_id=_series(auth, series_id)))
             if frame is not None:
                 source = _save_image(request, auth, frame, f"{clean_name} frame", d.id, written)
                 if framed:  # a template's photo frame (-1 in the browser) takes the frame; the background stays a colour
@@ -211,7 +301,7 @@ def create(request: Request, name: str = Form(...), doc: str = Form(...), file: 
         raise HTTPException(422, "A frame needs a create key")
     layout = _doc(auth, doc)
     d = auth.scope.add(Design(name=_name(name), width=layout["w"], height=layout["h"], doc=layout, created_by=auth.user.id,
-                              template_id=_template(auth, template_id)))
+                              template_id=_template(auth, template_id), series_id=_series(auth, series_id)))
     d.media_id = _save_image(request, auth, file, d.name, d.id).id
     auth.scope.audit("design.create", str(d.id), name=d.name)
     return {**_row(d, with_doc=True), "image": media_row(auth.scope.get(MediaItem, d.media_id))}
@@ -231,6 +321,8 @@ def save(design_id: int, request: Request, name: str = Form(...), doc: str = For
     d.version, d.updated_at = d.version + 1, now()
     db.flush()
     kept = before is not None and not _drop_image(request, auth, db, before)
+    if kept:  # content still shows the old picture: remember it, so "used on" keeps finding it
+        d.past_media = [*(d.past_media or []), before][-20:]
     auth.scope.audit("design.save", str(d.id), version=d.version)
     return {**_row(d, with_doc=True), "image": media_row(auth.scope.get(MediaItem, d.media_id)), "kept_previous": kept}
 

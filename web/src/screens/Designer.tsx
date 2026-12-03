@@ -6,6 +6,8 @@ import {
   shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, ARTISTIC, type TextLayer, textLayer, withKit, SLOTS, type Slot,
 } from '../design/doc'
 import { SAMPLE_ID, sampleImages } from '../design/sample'
+import { candidate, type ServiceWords } from '../design/autodesign'
+import { hardToRead, makeReadable, type Hard } from '../design/contrast'
 import { BackLayer, Icon, Skeleton, useDo, useToast } from '../ui'
 import { looksLike, sameName } from '../design/templateMatch'
 
@@ -16,6 +18,12 @@ type Props = {
   /** The start screen makes a new template instead of a thumbnail. */
   newTemplate?: boolean
   onTemplateSaved?: (t: TemplateRow) => void
+  /** Start a new thumbnail as a copy of this saved one ("Copy it and change the words"); the original stays as it is. */
+  copyOf?: number
+  /** The schedule a new thumbnail is made for: it is saved with that schedule. */
+  seriesId?: number | null
+  /** Opened for a service: a button that saves (if needed) and makes the picture that service's thumbnail. */
+  useOn?: { label: string; run: (mediaId: number) => Promise<void> }
 }
 type Mode = 'design' | 'template'
 type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'e'
@@ -31,7 +39,7 @@ const blank = (doc: Doc, name: string, id = 0, version = 0): DesignFull =>
 /** The designer: a canvas to make thumbnails and title cards, and to change templates. Opens full screen over the app.
  *  A thumbnail is saved to Studio › Thumbnails; a template only changes with "Update template", and a new template is
  *  only made with "Save as a new template", which asks first. */
-export default function Designer({ designId, preset, onClose, onSaved, template, open, newTemplate, onTemplateSaved }: Props) {
+export default function Designer({ designId, preset, onClose, onSaved, template, open, newTemplate, onTemplateSaved, copyOf, seriesId, useOn }: Props) {
   const toast = useToast()
   const editing = !!template && open === 'edit'
   const [loaded, setLoaded] = useState<DesignFull | null>(() =>
@@ -47,6 +55,13 @@ export default function Designer({ designId, preset, onClose, onSaved, template,
       if (d.template_id) api.templates().then((ts) => setOrigin(ts.find((t) => t.id === d.template_id) ?? null)).catch(() => undefined)
     }).catch((e) => setFailed(e instanceof Error ? e.message : String(e)))
   }, [designId])
+  useEffect(() => {
+    if (!copyOf) return
+    api.design(copyOf).then((d) => {
+      setLoaded(blank(d.doc, `${d.name} (copy)`))
+      if (d.template_id) api.templates().then((ts) => setOrigin(ts.find((t) => t.id === d.template_id) ?? null)).catch(() => undefined)
+    }).catch((e) => setFailed(e instanceof Error ? e.message : String(e)))
+  }, [copyOf])
 
   useEffect(() => {  // the editor owns the screen while it's open
     const o = document.body.style.overflow
@@ -54,7 +69,7 @@ export default function Designer({ designId, preset, onClose, onSaved, template,
     return () => { document.body.style.overflow = o }
   }, [])
 
-  if (designId && !loaded) {
+  if ((designId || copyOf) && !loaded) {
     return (
       <div className="studio" role="dialog" aria-modal="true" aria-label="Designer">
         <BackLayer onBack={onClose} />
@@ -64,7 +79,8 @@ export default function Designer({ designId, preset, onClose, onSaved, template,
     )
   }
   if (!loaded) return <Start preset={preset} mode={mode} onClose={onClose} onStart={(doc, name, from) => { setOrigin(from ?? null); setLoaded(blank(doc, name)) }} />
-  return <Editor key={round} initial={loaded} mode={mode} origin={origin} onClose={onClose}
+  return <Editor key={round} initial={loaded} mode={mode} origin={origin} onClose={onClose} seriesId={seriesId ?? null} useOn={useOn}
+    copied={!!copyOf}
     onSaved={(d) => { toast('Thumbnail saved. Find it in Studio › Thumbnails'); onSaved?.(d) }}
     onTemplate={(t) => { setOrigin(t); onTemplateSaved?.(t) }}
     onUse={(doc, t) => {  // a thumbnail from the template on the canvas; the template stays as it was saved
@@ -186,9 +202,13 @@ function useImages(doc: Doc) {
 type EditorProps = {
   initial: DesignFull; mode: Mode; origin: TemplateRow | null; onClose: () => void; onSaved: (d: DesignFull) => void
   onTemplate: (t: TemplateRow) => void; onUse: (doc: Doc, t: TemplateRow) => void
+  seriesId?: number | null; useOn?: Props['useOn']; copied?: boolean
 }
 
-function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: EditorProps) {
+const READABLE_KEY = 'designer-readable'
+const readableOn = () => { try { return localStorage.getItem(READABLE_KEY) !== 'off' } catch { return true } }
+
+function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse, seriesId = null, useOn, copied = false }: EditorProps) {
   const [ask, setAsk] = useState<null | 'new' | 'update'>(null)
   const [menu, setMenu] = useState(false)
   const [hist, setHist] = useState<{ list: Doc[]; i: number }>({ list: [initial.doc], i: 0 })
@@ -198,6 +218,9 @@ function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: 
   const doc = draft ?? committed
   const [sel, setSel] = useState<string | null>(null)
   const [meta, setMeta] = useState({ id: initial.id, version: initial.version, name: initial.name })
+  const [mediaId, setMediaId] = useState<number | null>(initial.media_id)
+  const [readable, setReadable] = useState(readableOn)
+  const autoFix = useRef(false)
   const [saved, setSaved] = useState({ doc: initial.id ? JSON.stringify(initial.doc) : '', name: initial.name })
   const [leaving, setLeaving] = useState(false)
   const [picking, setPicking] = useState<null | 'bg' | 'layer' | 'replace'>(null)
@@ -229,7 +252,7 @@ function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: 
   const patch = useCallback((id: string, p: Partial<Layer>, key?: string) => {
     commit({ ...committed, layers: committed.layers.map((l) => (l.id === id ? ({ ...l, ...p } as Layer) : l)) }, key ?? `${id}:${Object.keys(p).join()}`)
   }, [committed, commit])
-  const setBg = (p: Partial<Doc['bg']>, key?: string) => commit({ ...committed, bg: { ...committed.bg, ...p } }, key ?? `bg:${Object.keys(p).join()}`)
+  const setBg = (p: Partial<Doc['bg']>, key?: string) => { autoFix.current = true; commit({ ...committed, bg: { ...committed.bg, ...p } }, key ?? `bg:${Object.keys(p).join()}`) }
   const undo = () => { setDraft(null); setHist((h) => ({ ...h, i: Math.max(0, h.i - 1) })); last.current = { key: '', at: 0 } }
   const redo = () => { setDraft(null); setHist((h) => ({ ...h, i: Math.min(h.list.length - 1, h.i + 1) })); last.current = { key: '', at: 0 } }
   const add = (l: Layer) => { commit({ ...committed, layers: [...committed.layers, l] }); setSel(l.id) }
@@ -257,6 +280,19 @@ function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: 
     if (c.height !== doc.h) c.height = doc.h
     render(c.getContext('2d')!, doc, images)
   }, [doc, images, tick, fontTick])
+
+  // Readable text: which words are hard to read on what is under them. After a background change (colour, darken or a
+  // new picture once it has loaded) they are fixed by themselves when "Keep text readable" is on; one undo takes it back.
+  const bgImg = committed.bg.media_id ? images.get(committed.bg.media_id) : undefined
+  const bgReady = !committed.bg.media_id || !!bgImg?.complete
+  const hard = useMemo<Hard[]>(() => (bgReady && mode === 'design' ? hardToRead(committed, images) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [committed, bgReady, tick, fontTick, mode])
+  useEffect(() => {
+    if (!autoFix.current || !bgReady || draft) return
+    autoFix.current = false
+    if (readable && hard.length) { commit(makeReadable(committed, hard), 'contrast'); toast(`${hard.length === 1 ? 'One text' : `${hard.length} texts`} changed colour to stay readable. Undo puts ${hard.length === 1 ? 'it' : 'them'} back.`) }
+  }, [hard, bgReady, draft, readable, committed, commit, toast])
 
   // Fit the canvas to the space it has.
   useEffect(() => {
@@ -367,10 +403,18 @@ function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: 
       return
     }
     const picture = await exportJpeg(committed, images)
-    const r = await api.saveDesign({ id: meta.id || undefined, name: meta.name, doc: committed, version: meta.id ? meta.version : undefined, picture, templateId: origin?.id })
+    const r = await api.saveDesign({ id: meta.id || undefined, name: meta.name, doc: committed, version: meta.id ? meta.version : undefined, picture, templateId: origin?.id, seriesId })
     setMeta({ id: r.id, version: r.version, name: r.name })
     setSaved({ doc: JSON.stringify(committed), name: r.name })
+    setMediaId(r.media_id)
     onSaved(r)
+    return r.media_id
+  }
+  // "Use it on the service": save first when there is anything unsaved, then the saved picture becomes its thumbnail.
+  const useIt = async () => {
+    const id = dirty || !meta.id ? await save() : mediaId
+    if (!id) throw new ApiError(0, 'Save the thumbnail first')
+    await useOn!.run(id)
   }
   // Saved as a new template (after the person said yes). In template mode the canvas becomes that template.
   const savedNew = (t: TemplateRow) => {
@@ -419,13 +463,18 @@ function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: 
         <button className="btn primary sm" disabled={busy || !meta.name.trim() || (!dirty && !!meta.id)} onClick={() => void run(save)}>
           <Icon name="check" size={18} />{busy ? 'Saving…' : primary}
         </button>
+        {useOn && mode === 'design' && (
+          <button className="btn sm" disabled={busy || !meta.name.trim()} onClick={() => void run(useIt)}><Icon name="send" size={18} /><span className="hide-narrow">{useOn.label}</span><span className="show-narrow">Use it</span></button>
+        )}
       </div>
       <div className={`studio-context ${mode}`} role="note">
         {mode === 'template'
           ? <><span className="pill brand">Template</span><span>{meta.id ? <>You're changing the template itself. <span className="hide-narrow">Thumbnails already made from it don't change.</span></> : 'A new template. Save template asks you to confirm.'}</span></>
           : origin
             ? <><span className="pill">Thumbnail</span><span>Made from the template <strong>“{origin.name}”</strong>. Saving keeps the template as it is.</span></>
-            : <><span className="pill">Thumbnail</span><span>Saved to Studio › Thumbnails.</span></>}
+            : copied
+              ? <><span className="pill">Copy</span><span>A copy: change the words, keep the look. The thumbnail you copied stays as it is.</span></>
+              : <><span className="pill">Thumbnail</span><span>Saved to Studio › Thumbnails.</span></>}
       </div>
       <div className="studio-body">
         <div className="stage-wrap" ref={wrapRef} style={{ '--ar': doc.w / doc.h } as React.CSSProperties}>
@@ -485,6 +534,10 @@ function Editor({ initial, mode, origin, onClose, onSaved, onTemplate, onUse }: 
             </div>
           ) : (
             <div className="panel-body">
+              <QuickWords doc={doc} onSelect={setSel} patch={patch} />
+              {mode === 'design' && <LayoutSwitch doc={committed} images={images} onPick={(d) => { commit(d); setSel(null); toast('New layout, same words. Undo goes back.') }} />}
+              <ReadableNote hard={hard} on={readable} onFix={() => commit(makeReadable(committed, hard), 'contrast')}
+                onToggle={(v) => { setReadable(v); try { localStorage.setItem(READABLE_KEY, v ? 'on' : 'off') } catch { /* a remembered choice is a convenience */ } }} show={mode === 'design'} />
               <BackgroundPanel doc={doc} setBg={setBg} images={images} onPick={() => setPicking('bg')} />
               <div className="field"><span>Layers</span>
                 {doc.layers.length === 0 ? <p className="faint" style={{ margin: 0 }}>Add text, a box or a picture with the buttons above.</p> : (
@@ -654,6 +707,7 @@ function BackgroundPanel({ doc, setBg, images, onPick }: { doc: Doc; setBg: (p: 
           {bg.media_id ? <button className="btn sm quiet" onClick={() => setBg({ media_id: null })}>Remove</button> : null}
         </div>
       </div>
+      <AiBackground doc={doc} onUse={(id) => setBg({ media_id: id })} />
       {bg.media_id ? (
         <>
           <Slider label="Zoom" value={bg.zoom ?? 1} min={1} max={3} step={0.01} onChange={(v) => setBg({ zoom: v })} />
@@ -822,6 +876,117 @@ function UpdateTemplateDialog({ doc, template, onCancel, onSaved }: { doc: Doc; 
           <button className="btn quiet" onClick={onCancel}>Cancel</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+// ---- Quick edit, layout switch, readable text, AI background --------------------------------------------------
+/** Every visible text on the design as a plain list, so changing the words needs no tapping on the canvas. */
+function QuickWords({ doc, onSelect, patch }: { doc: Doc; onSelect: (id: string) => void; patch: Patch }) {
+  const texts = doc.layers.filter((l): l is TextLayer => l.type === 'text' && !l.hidden)
+  if (!texts.length) return null
+  return (
+    <div className="field quick-words"><span>Words</span>
+      {[...texts].sort((a, b) => a.y - b.y).map((l) => (
+        <div key={l.id} className="quick-word">
+          <textarea className="input" rows={Math.min(3, Math.max(1, l.text.split('\n').length))} value={l.text} aria-label={`Words: ${describe(l)}`}
+            onChange={(e) => patch(l.id, { text: e.target.value }, `${l.id}:text`)} />
+          <button className="icon-btn" aria-label="Style these words" onClick={() => onSelect(l.id)}><Icon name="text" size={18} /></button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The words on a design, read back from its slots, else its biggest texts (biggest = title). */
+function wordsOf(d: Doc): { words: ServiceWords; photo: number | null } {
+  const texts = d.layers.filter((l): l is TextLayer => l.type === 'text' && !l.hidden && !!l.text.trim() && l.name !== 'Echo')
+  const slot = (s: Slot) => texts.find((l) => l.slot === s)?.text.trim() ?? ''
+  const rest = texts.filter((l) => !l.slot).sort((a, b) => b.size - a.size)
+  const title = slot('title') || rest.shift()?.text.trim() || ''
+  const subtitle = slot('subtitle') || rest.shift()?.text.trim() || ''
+  const photoLayer = d.layers.find((l) => l.type === 'image' && l.slot === 'photo' && l.media_id > 0) as ImageLayer | undefined
+  return { words: { title: title.replace(/\s*\n\s*/g, ' '), subtitle, speaker: slot('speaker'), date: slot('date') }, photo: photoLayer?.media_id ?? d.bg.media_id ?? null }
+}
+
+/** Other layouts with the same words, picture and brand kit. Picking one replaces the canvas (Undo goes back). */
+function LayoutSwitch({ doc, images, onPick }: { doc: Doc; images: Images; onPick: (d: Doc) => void }) {
+  const [open, setOpen] = useState(false)
+  const [kit, setKit] = useState<BrandKit | null>(null)
+  const [page, setPage] = useState(0)
+  useEffect(() => { if (open && !kit) void api.brandKit().then((k) => setKit(k.saved ? k : null)).catch(() => undefined) }, [open, kit])
+  const { words, photo } = useMemo(() => wordsOf(doc), [doc])
+  const list = useMemo(() => [...TEMPLATES, ...ARTISTIC].filter((t) => t.key !== 'blank'), [])
+  const picks = useMemo(() => (open && words.title ? [0, 1, 2, 3].map((i) => list[(page * 4 + i) % list.length]) : []), [open, words.title, list, page])
+  const docs = useMemo(() => picks.map((t) => ({ t, d: candidate(t, doc.w, doc.h, words, kit, t.photo === false ? null : photo) })), [picks, doc.w, doc.h, words, kit, photo])
+  return (
+    <div className="field layout-switch">
+      <button className="btn sm block" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name="brush" size={18} />{open ? 'Hide other layouts' : 'Try another layout'}</button>
+      {open && (!words.title ? <p className="faint" style={{ margin: 0 }}>Add a title first; the layouts take your words with them.</p> : (
+        <>
+          <p className="faint" style={{ margin: 0 }}>Same words and picture{kit ? ', in your brand kit' : ''}. Undo goes back.</p>
+          <div className="layout-strip">
+            {docs.map(({ t, d }) => (
+              <button key={t.key} className="layout-pick" onClick={() => onPick(d)} aria-label={`Use the ${t.label} layout`}>
+                <Preview doc={d} images={images} /><span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+          <button className="btn sm quiet" onClick={() => setPage((p) => p + 1)}>Four more</button>
+        </>
+      ))}
+    </div>
+  )
+}
+
+function ReadableNote({ hard, on, onFix, onToggle, show }: { hard: Hard[]; on: boolean; onFix: () => void; onToggle: (v: boolean) => void; show: boolean }) {
+  if (!show) return null
+  return (
+    <div className="field">
+      {hard.length > 0 && (
+        <div className="notice warn" role="status" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span>{hard.length === 1 ? 'One text is' : `${hard.length} texts are`} hard to read on what's behind {hard.length === 1 ? 'it' : 'them'}.</span>
+          <button className="btn sm" onClick={onFix}>Make readable</button>
+        </div>
+      )}
+      <Toggle label="Keep text readable when the background changes" on={on} onChange={onToggle} />
+    </div>
+  )
+}
+
+/** A background picture made by the church's AI pictures service (Settings › AI pictures). */
+function AiBackground({ doc, onUse }: { doc: Doc; onUse: (id: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const [ready, setReady] = useState<boolean | null>(null)
+  const [prompt, setPrompt] = useState('')
+  const [made, setMade] = useState<Media[]>([])
+  const [err, setErr] = useState('')
+  const { busy, run } = useDo()
+  useEffect(() => { if (open && ready === null) void api.pictures().then((p) => setReady(p.configured)).catch(() => setReady(false)) }, [open, ready])
+  const shape = doc.w > doc.h * 1.2 ? 'landscape' : doc.h > doc.w * 1.2 ? 'portrait' : 'square'
+  const make = async () => {
+    setErr('')
+    try { const r = await api.makePictures({ prompt: prompt.trim(), shape, count: 2 }); setMade(r.items) } catch (e) { setErr(e instanceof ApiError ? e.message : 'The picture service did not answer') }
+  }
+  if (!open) return <button className="btn sm quiet" onClick={() => setOpen(true)}><Icon name="spark" size={18} />Make a background with AI</button>
+  return (
+    <div className="field ai-bg"><span>Make a background with AI</span>
+      {ready === false ? <p className="faint" style={{ margin: 0 }}>AI pictures aren't set up yet. An Admin adds a key in Settings › AI pictures.</p> : (
+        <>
+          <input className="input" value={prompt} placeholder="e.g. sunrise over hills, warm gold light" onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && prompt.trim().length > 2) void run(make) }} />
+          <div className="cluster">
+            <button className="btn sm primary" disabled={busy || prompt.trim().length < 3 || !ready} onClick={() => void run(make)}>{busy ? 'Making…' : 'Make two'}</button>
+            <button className="btn sm quiet" onClick={() => setOpen(false)}>Close</button>
+          </div>
+          <p className="faint" style={{ margin: 0 }}>No words go in the picture; your text stays on top. Each one counts toward the monthly limit.</p>
+          {err && <p className="notice bad" style={{ margin: 0 }}>{err}</p>}
+          {made.length > 0 && (
+            <div className="ai-bg-grid">
+              {made.map((m) => <button key={m.id} onClick={() => onUse(m.id)} aria-label="Use this background"><img src={`/api/library/${m.id}/file`} alt={m.title} /></button>)}
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

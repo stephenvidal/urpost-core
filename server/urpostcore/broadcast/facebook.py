@@ -105,6 +105,37 @@ def live_comments(video_id: str, ptok: str) -> list[dict[str, Any]]:
             for c in r.get("data", []) if c.get("message")]
 
 
+def _total(v: Any) -> int | None:
+    try:
+        return int(((v or {}).get("summary") or {}).get("total_count"))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def live_stats(live_id: str, ptok: str) -> dict[str, Any]:
+    """Reach of a Page live video: viewers right now ("live_views", only while it is live), its comments and reactions,
+    and the id of the video it becomes, whose views are read with ``video_views`` afterwards."""
+    r = _get(live_id, {"fields": "live_views,status,video,comments.limit(0).summary(true),reactions.limit(0).summary(true)",
+                       "access_token": ptok})
+    video = r.get("video")
+    return {"live_now": r.get("live_views") if (r.get("status") or "").upper() == "LIVE" else None,
+            "video_id": str(video.get("id")) if isinstance(video, dict) and video.get("id") else None,
+            "comments": _total(r.get("comments")), "likes": _total(r.get("reactions"))}
+
+
+def video_views(video_id: str, ptok: str) -> int | None:
+    """Total views of a Page video (live and replay): the "total_video_views" lifetime insight."""
+    r = _get(f"{video_id}/video_insights", {"metric": "total_video_views", "access_token": ptok})
+    for row in r.get("data") or []:
+        if row.get("name") == "total_video_views":
+            for v in row.get("values") or []:
+                try:
+                    return int(v.get("value"))
+                except (TypeError, ValueError):
+                    continue
+    return None
+
+
 class FacebookProvider(Provider):
     key, label = "facebook", "Facebook Page"
     primes_early = False  # created minutes before go-live; see module notes

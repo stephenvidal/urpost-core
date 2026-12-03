@@ -109,6 +109,8 @@ export function TodayScreen() {
         </Section>
       )}
 
+      {ready && <LastReach />}
+
       <Section title="Needs you" count={needs.length || undefined}>
         {!ready ? <Skeleton rows={2} /> : needs.length === 0 ? (
           <Empty icon="check" title="You're all caught up">Nothing is waiting on you. New approvals and problems show up here.</Empty>
@@ -278,5 +280,32 @@ function GetStarted() {
         <button className="link-btn quiet" onClick={hide}>Hide this list</button>
       </div>
     </section>
+  )
+}
+
+const num = (v: number | null | undefined) => (typeof v === 'number' ? v.toLocaleString('en-US') : '–')
+const change = (p: number | null | undefined) => (typeof p === 'number' ? <em className={`chg ${p >= 0 ? 'up' : 'down'}`}>{p >= 0 ? '▲' : '▼'} {Math.abs(p)}%</em> : null)
+
+/** How many people the last service reached, from YouTube and Facebook, compared with the one before. Read-only. */
+function LastReach() {
+  const { me, go } = useStore()
+  const r = useLoad(() => api.reachLast().catch(() => ({ last: null })))
+  const last = r.data?.last
+  if (!last || !last.any) return null
+  const ch = r.data && 'change' in r.data ? r.data.change : null
+  const t = last.totals
+  return (
+    <Section title="Reach of the last service">
+      <button className="card reach-card" onClick={() => go('services', { entry: last.entry_id })}>
+        <span className="spread"><span className="row-title clip">{last.title}</span><span className="faint">{last.ended_at ? dateShort(last.ended_at, me.org.timezone) : ''}</span></span>
+        <span className="stats">
+          <span><b>{num(t.peak_live)}</b><span>Most at once {change(ch?.peak_live)}</span></span>
+          <span><b>{num(t.views)}</b><span>Views so far {change(ch?.views)}</span></span>
+          <span><b>{num(t.likes)}</b><span>Likes</span></span>
+          <span><b>{num(t.comments)}</b><span>Comments{t.prayer ? ` · ${t.prayer} prayer` : ''}</span></span>
+        </span>
+        <span className="faint">{ch ? `Compared with “${ch.title}”. ` : ''}From YouTube and Facebook; replay views keep coming for a week.</span>
+      </button>
+    </Section>
   )
 }

@@ -9,7 +9,7 @@ from sqlalchemy import Engine
 
 from .alerts import Alerter
 from .backup import Backups
-from .api import cinematic as cinematic_api, program as program_api, proofread as proofread_api, appearance as appearance_api, church as church_api, activity, addons, getstarted, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, limits as limits_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, postai as postai_api, public, series, share as share_api, streambox as streambox_api, thumbnail_settings
+from .api import cinematic as cinematic_api, program as program_api, proofread as proofread_api, appearance as appearance_api, church as church_api, activity, addons, getstarted, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, limits as limits_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, postai as postai_api, public, reach as reach_api, series, share as share_api, streambox as streambox_api, thumbnail_settings
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
@@ -21,6 +21,7 @@ from . import offsite, r2
 from .comments import CommentReader
 from .limits import LimitsWatcher
 from .logins import LoginWatcher
+from .reach import ReachReader
 from .series import SeriesRunner
 from .streambox import StreamboxWatcher
 from .videolink import VideoLinker
@@ -42,6 +43,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     video_linker = VideoLinker(factory)
     comment_reader = CommentReader(settings, factory, box)
     login_watcher = LoginWatcher(factory, box)
+    reach_reader = ReachReader(factory, box)
     limits_watcher = LimitsWatcher(settings, factory, box, transport_for=lambda: getattr(app.state, "r2_transport", None))
     streambox_watcher = StreamboxWatcher(settings, factory, r2_for=lambda db, org_id: r2.client(settings, db, box, org_id))
 
@@ -60,6 +62,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             threading.Thread(target=comment_reader.run_forever, name="urpost-comments", daemon=True).start()
             threading.Thread(target=limits_watcher.run_forever, name="urpost-limits", daemon=True).start()
             threading.Thread(target=login_watcher.run_forever, name="urpost-logins", daemon=True).start()
+            threading.Thread(target=reach_reader.run_forever, name="urpost-reach", daemon=True).start()
         yield
         publisher.stop()
         broadcaster.stop_clock()
@@ -73,6 +76,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         comment_reader.stop()
         limits_watcher.stop()
         login_watcher.stop()
+        reach_reader.stop()
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
@@ -81,7 +85,8 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.state.comments = comment_reader
     app.state.cinematic = cinematic_runner
     app.state.limits = limits_watcher
-    for module in (cinematic_api, program_api, proofread_api, appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, limits_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, postai_api, series, share_api, streambox_api, thumbnail_settings):
+    app.state.reach = reach_reader
+    for module in (cinematic_api, program_api, proofread_api, appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, limits_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, postai_api, reach_api, series, share_api, streambox_api, thumbnail_settings):
         app.include_router(module.router)
 
     @app.get("/api/health")

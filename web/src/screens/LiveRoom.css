@@ -37,3 +37,5 @@
 .lr-cmts { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; }
 .lr-cmt { padding: 10px 12px; border-radius: var(--r-m, 10px); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .lr-cmt.pr { border-color: var(--gold, #c9a24a); background: var(--gold-soft, transparent); }
+.lr-stats.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 420px) { .lr-stats.four { grid-template-columns: repeat(2, 1fr); } }

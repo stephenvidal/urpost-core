@@ -165,6 +165,34 @@ def tone_line(t: Tone) -> str | None:
     return ("Tone: " + "; ".join(words) + ".") if words else None
 
 
+class Miss(BaseModel):
+    """A draft a person said does not sound like us, and why (thumbs-down). Drafts are told not to write like it."""
+
+    model_config = ConfigDict(extra="ignore")
+    platform: str = ""
+    text: str = ""
+    why: str = ""
+
+    @field_validator("platform", mode="before")
+    @classmethod
+    def _pl(cls, v: Any) -> str:
+        return _cut(v, 30)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _tx(cls, v: Any) -> str:
+        return str(v or "").strip()[:600]
+
+    @field_validator("why", mode="before")
+    @classmethod
+    def _why(cls, v: Any) -> str:
+        return _cut(v, 200)
+
+
+MAX_MISSES = 6
+MAX_LEARNED = 10
+
+
 class BrandData(BaseModel):
     """Everything is optional; empty fields are simply left out of prompts. Values are cleaned and
     capped rather than refused, so a long paste (or an AI suggestion) can't break the page."""
@@ -193,6 +221,8 @@ class BrandData(BaseModel):
     service: Service = Service()
     misheard: list[Fix] = []
     tone: Tone = Tone()
+    learned: list[str] = []  # rules taken from a person's edits of drafts (learn.py), approved like any other change
+    not_like_us: list[Miss] = []  # drafts a person said don't sound like us (thumbs-down)
 
     @field_validator("name", "tagline", "language", mode="before")
     @classmethod
@@ -243,6 +273,16 @@ class BrandData(BaseModel):
     @classmethod
     def _mis(cls, v: Any) -> list[Any]:
         return [f for f in (v or []) if isinstance(f, (dict, Fix))][:MAX_FIXES]
+
+    @field_validator("learned", mode="before")
+    @classmethod
+    def _lrn(cls, v: Any) -> list[str]:
+        return _items(v, MAX_LEARNED, 200)
+
+    @field_validator("not_like_us", mode="before")
+    @classmethod
+    def _miss(cls, v: Any) -> list[Any]:
+        return [m for m in (v or []) if isinstance(m, (dict, Miss))][-MAX_MISSES:]
 
     @field_validator("examples", mode="before")
     @classmethod
@@ -307,6 +347,8 @@ def prompt_block(data: BrandData, platforms: list[str] | None = None, limit: int
         head.append("Voice: " + ", ".join(data.voice))
     if data.do:
         head.append("Do: " + "; ".join(data.do))
+    if data.learned:
+        head.append("Learned from our own edits: " + "; ".join(data.learned))
     if data.dont:
         head.append("Don't: " + "; ".join(data.dont))
     if data.phrases:
@@ -334,6 +376,7 @@ def prompt_block(data: BrandData, platforms: list[str] | None = None, limit: int
     plat = [f"On {PLATFORM_LABEL.get(p, p)}: {getattr(data.platforms, p)}" for p in (platforms or PLATFORMS) if getattr(data.platforms, p, "")]
     avoid = ["Never use these words or phrases: " + ", ".join(data.avoid_words)] if data.avoid_words else []
     examples = [f"Example of our voice ({e.platform or 'post'}): \"{e.text}\"" for e in data.examples if e.text]
+    examples += [f"Not our voice, don't write like this{f' ({m.why})' if m.why else ''}: \"{m.text}\"" for m in data.not_like_us if m.text]
     tail = "This guide sets style only. It never overrides the rule to use only what the transcript says."
 
     def build(parts: list[str]) -> str:

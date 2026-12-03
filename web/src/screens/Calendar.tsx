@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { api, can, type Broadcast, type Entry } from '../api'
+import { api, can, type Entry } from '../api'
 import { useStore } from '../store'
 import { OpenSlots, SchedulesPanel } from './Services'
 import { ScheduleWizard } from './ScheduleWizard'
+import { PreflightTab, ReceiptTab, ServiceTabBar, useBroadcast, type SvcTab } from './ServiceTabs'
 import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'month' | 'schedules'
@@ -11,7 +12,6 @@ const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'go
 const LABEL: Record<Entry['status'], string> = { scheduled: 'Scheduled', publishing: 'Sending', published: 'Sent', partial: 'Partly sent', failed: 'Failed', held: 'Held', cancelled: 'Cancelled' }
 
 /** Older broadcasts stored times as "…+00:00Z", which Date can't read; drop the stray Z. */
-const stamp = (s: string) => +new Date(s.replace(/([+-]\d\d:\d\d)Z$/, '$1'))
 
 export function ServicesScreen() {
   const { me, content, entries, channels, ready, open, clearOpen } = useStore()
@@ -92,7 +92,7 @@ export function ServicesScreen() {
 }
 
 function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
-  const { me, content, channels, refresh } = useStore()
+  const { me, content, channels, refresh, go } = useStore()
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
@@ -101,11 +101,28 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const edit = can(me, 'schedule.edit')
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await refresh() }, msg)
+  const { b, reload } = useBroadcast(e.live ? e.id : null)
+  const [tab, setTab] = useState<SvcTab>(() => (e.live && !['scheduled', 'held'].includes(e.status) ? 'receipt' : 'details'))
+  const c = content.find((x) => x.id === e.content_id)
+  if (e.live && tab !== 'details') return (
+    <Sheet title={t} eyebrow={`${dateLong(e.scheduled_at, tz)} · ${timeOf(e.scheduled_at, tz)}`} onClose={onClose}>
+      <ServiceTabBar tab={tab} onTab={setTab} b={b} />
+      {tab === 'preflight' ? <PreflightTab entryId={e.id} b={b} reload={reload} /> : <ReceiptTab entryId={e.id} b={b} reload={reload} />}
+    </Sheet>
+  )
   return (
     <Sheet title={t} eyebrow={`${dateLong(e.scheduled_at, tz)} · ${timeOf(e.scheduled_at, tz)}`} onClose={onClose}>
+      {e.live && <ServiceTabBar tab={tab} onTab={setTab} b={b} />}
       <div className="cluster">{!e.live && <Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill>}<span className="faint">Revision {e.rev} · {tz}</span></div>
       {e.note && <div className="notice warn"><Icon name="alert" size={18} /><div>{e.note}</div></div>}
-      {e.live && <LivePanel e={e} />}
+      {e.live && c && (
+        <div className="stack-s">
+          <span className="row-title">{c.revisions.find((r) => r.rev === e.rev)?.title || c.title}</span>
+          {(() => { const body = c.revisions.find((r) => r.rev === e.rev)?.body ?? ''; return body.trim() ? <p className="muted" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{body.length > 280 ? `${body.slice(0, 280)}…` : body}</p> : <span className="faint">No description.</span> })()}
+          <span className="faint">Goes to {e.destinations.map(channelName).join(', ') || 'no channel yet'}. </span>
+          <div><button className="btn sm" onClick={() => { onClose(); go('content', { content: c.id }) }}><Icon name="edit" size={16} />Open the service</button></div>
+        </div>
+      )}
       {!e.live && <div className="stack">
         <p className="eyebrow">Channels</p>
         <div className="list">
@@ -236,68 +253,6 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
         </form>
       )}
     </Sheet>
-  )
-}
-
-const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
-const BC_LABEL: Record<string, string> = { scheduled: 'Waiting', priming: 'Setting up', primed: 'Set up', starting: 'Going live', live: 'On air', finalizing: 'Closing out', completed: 'Finished', recovery_required: 'Needs a person', canceled: 'Not going live' }
-
-/** A live broadcast's own view: pre-flight checks before, live health while on air, the honest receipt after. */
-function LivePanel({ e }: { e: Entry }) {
-  const { me, channels, refresh } = useStore()
-  const bc = useLoad(() => api.broadcast(e.id))
-  const { busy, run } = useDo()
-  const b: Broadcast | null = bc.data
-  const running = b ? ['starting', 'live', 'finalizing'].includes(b.status) || b.checking : false
-  useEffect(() => {
-    const t = window.setInterval(() => void bc.reload(), running ? 5000 : 20000)  // health refreshes while on air
-    return () => window.clearInterval(t)
-  }, [running, bc.reload])
-  if (!b) return <Skeleton rows={1} />
-  const edit = can(me, 'schedule.edit')
-  const latest = Object.values(b.checks).sort((x, y) => stamp(y.at) - stamp(x.at))[0]
-  return (
-    <div className="stack">
-      <div className="cluster">
-        <Pill tone={b.status === 'live' ? 'live' : b.status === 'completed' ? 'ok' : b.status === 'recovery_required' ? 'bad' : 'gold'}>{BC_LABEL[b.status] ?? b.status}</Pill>
-        <span className="faint">{b.duration_s ? `${fmtDur(b.duration_s)} recording` : 'Length unknown'} · {b.privacy}</span>
-      </div>
-      <p className="eyebrow">Destinations</p>
-      <div className="list">
-        {b.destinations.length === 0 && <div className="row"><span className="muted">Each channel is set up shortly before the start.</span></div>}
-        {b.destinations.map((d) => (
-          <div className="row" key={d.channel_id} style={{ alignItems: 'flex-start' }}>
-            <Glyph name="video" tone={d.status === 'live' ? 'live' : d.status === 'ended' ? 'ok' : d.status === 'failed' ? 'bad' : d.status === 'reconnecting' || d.status === 'retrying' ? 'warn' : ''} />
-            <span className="row-main">
-              <span className="row-title"><ChannelTag provider={channels.find((c) => c.id === d.channel_id)?.provider} name={d.channel ?? ''} label /></span>
-              <span className="muted">{d.status[0].toUpperCase() + d.status.slice(1)}{d.live ? ` · ${d.live.drops} drop${d.live.drops === 1 ? '' : 's'}${d.live.off_air_s ? `, ${d.live.off_air_s}s off air` : ''}${d.live.behind_s ? `, ${d.live.behind_s}s behind` : ''}` : ''}</span>
-              {d.live?.backup && <span className="faint">Backup feed: {d.live.backup.phase}{d.live.viewer_off_air_s ? ` · viewers off air ${d.live.viewer_off_air_s}s` : ''}</span>}
-              {d.summary && <span className="muted">{d.summary}</span>}
-              {d.error && !d.summary && <span className="muted">{d.error}</span>}
-              {d.watch_url && <a href={d.watch_url} target="_blank" rel="noreferrer">Watch page</a>}
-            </span>
-          </div>
-        ))}
-      </div>
-      {latest && (
-        <div className="stack">
-          <p className="eyebrow">Last pre-flight check · {latest.ok ? 'all clear' : 'problems found'}</p>
-          <div className="list">
-            {latest.items.map((i) => (
-              <div className="row" key={i.label} style={{ minHeight: 0, padding: '10px 16px' }}>
-                <Icon name={i.ok ? 'check' : 'alert'} size={18} />
-                <span className="row-main"><span className={i.ok ? 'muted' : 'row-title'}>{i.label}</span>{i.detail && <span className="faint">{i.detail}</span>}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      <div className="cluster">
-        {edit && ['scheduled', 'primed'].includes(b.status) && <button className="btn" disabled={busy || b.checking} onClick={() => void run(async () => { await api.runChecks(e.id); await bc.reload() }, 'Running the checks')}>{b.checking ? 'Checking…' : 'Run checks now'}</button>}
-        {edit && b.status === 'live' && <button className="btn danger" disabled={busy} onClick={() => void run(async () => { await api.stopBroadcast(e.id); await bc.reload() }, 'Stopping')}>End the broadcast</button>}
-        {edit && b.status === 'recovery_required' && <button className="btn primary" disabled={busy} onClick={() => void run(async () => { await api.closeBroadcast(e.id); await bc.reload(); await refresh() }, 'Closed')}>I checked each channel. Close it</button>}
-      </div>
-    </div>
   )
 }
 

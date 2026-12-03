@@ -10,7 +10,7 @@ from sqlalchemy import update
 
 from .. import alerts, comments
 from ..deps import Auth, current, require
-from ..models import AuditEvent, LiveComment, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Revision, User, as_utc, title_of, now as utcnow
+from ..models import ReachStat, AuditEvent, LiveComment, Broadcast, BroadcastDestination, CalendarEntry, Channel, ContentItem, Revision, User, as_utc, title_of, now as utcnow
 
 router = APIRouter(prefix="/api/live", tags=["live"])
 SHOW_ENDED_FOR = timedelta(hours=3)  # a finished service stays in the control room this long
@@ -77,6 +77,7 @@ def room(request: Request, auth: Auth = Depends(current)):
         if dur:
             pos = min(pos, dur)
     dests = []
+    reach_rows = {r.channel_id: r for r in auth.scope.all(ReachStat, ReachStat.broadcast_id == b.id)}
     for d in auth.scope.all(BroadcastDestination, BroadcastDestination.broadcast_id == b.id, order_by=BroadcastDestination.id):
         ch = auth.scope.get(Channel, d.channel_id)
         detail = d.detail or {}
@@ -91,6 +92,10 @@ def room(request: Request, auth: Auth = Depends(current)):
             "stale": stale and b.status == "live",
             "can_stop": running and phase in {"up", "down", "pending"},
             "can_rejoin": running and phase == "stopped",
+            # viewers as the reach reader last saw them (about once a minute); none once it is stale or over
+            "viewers": (lambda r: r.live_now if r and b.status == "live" and r.live_checked_at
+                        and (now - as_utc(r.live_checked_at)).total_seconds() < 180 else None)(reach_rows.get(d.channel_id)),
+            "peak_viewers": reach_rows[d.channel_id].peak_live if d.channel_id in reach_rows else None,
         })
     rows = auth.scope.all(AuditEvent, AuditEvent.subject == str(b.id),
                           AuditEvent.action.in_(["broadcast.destination", "broadcast.status", "broadcast.stop",
