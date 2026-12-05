@@ -39,6 +39,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from . import blackout
 from .broadcast.tools import find_tool, probe_duration
 from .config import Settings
 from .models import ContentItem, MediaItem, ServerState
@@ -390,7 +391,7 @@ def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | No
     ch = choice(s, content)
     main_path = media_path(settings.media_dir, main)
     main_s = probe_duration(find_tool("ffprobe", settings.ffprobe), main_path) or 0.0
-    sig = probe(settings, main_path) if (ch["intro"] == "slot" or ch["closing"]) else {}
+    sig = probe(settings, main_path) if (ch["intro"] == "slot" or ch["closing"] or blackout.items(content)) else {}
     notes: list[str] = []
     parts: list[dict] = []
 
@@ -432,13 +433,14 @@ def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | No
                     start = kf
     main_part = {"role": "main", "media_id": main.id, "title": main.title, "image": False, "file": str(main_path),
                  "inpoint": round(start, 3), "seconds": round(max(0.0, main_s - start), 3), "ready": main_path.is_file()}
-    parts.append(main_part)
+    # Blackouts (blackout.py) split the service around each hidden stretch.
+    parts.extend(blackout.split(db, settings, org_id, content, main, main_part, main_s, sig, build, air, notes))
     if ch["closing"] and s["closing"]["media_id"]:
         closing = piece("closing")
         if closing is not None:
             parts.append(closing)
     return {"parts": parts, "total": round(sum(p["seconds"] for p in parts), 3), "start": round(start, 3),
-            "choice": ch, "notes": notes, "plain": len(parts) == 1 and start == 0}
+            "choice": ch, "notes": notes, "plain": len(parts) == 1 and start == 0, "duration": round(main_s, 3)}
 
 
 def concat_file(folder: Path, parts: list[dict]) -> Path:
@@ -449,12 +451,19 @@ def concat_file(folder: Path, parts: list[dict]) -> Path:
         path = str(Path(p["file"]).resolve()).replace("'", "'\\''")
         lines.append(f"file '{path}'")
         if p.get("inpoint"):
-            lines.append(f"inpoint {float(p['inpoint']):.3f}")
+            lines.append(f"inpoint {float(p['inpoint']):.6f}")
+        if p.get("outpoint"):
+            lines.append(f"outpoint {float(p['outpoint']):.6f}")
+        if p.get("seconds"):
+            # Without each piece's length the demuxer can't seek (a reconnect or late join mid-service then started
+            # from the top: "could not seek to position", found on a real 46-minute recording Dec 5, 2026).
+            lines.append(f"duration {float(p['seconds']):.6f}")
     out = folder / "program.ffconcat"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out
 
 
 def for_receipt(pl: dict) -> dict:
-    return {"parts": [{k: p[k] for k in ("role", "media_id", "title", "image", "file", "inpoint", "seconds")} for p in pl["parts"]],
+    keep = ("role", "media_id", "title", "image", "file", "inpoint", "outpoint", "seconds", "windows")
+    return {"parts": [{k: p[k] for k in keep if k in p} for p in pl["parts"]],
             "total": pl["total"], "start": pl["start"], "notes": pl["notes"], "intro": pl["choice"]["intro"]}
