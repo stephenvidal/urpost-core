@@ -33,7 +33,8 @@ class Settings(BaseSettings):
     start_grace_s: int = 15 * 60  # a broadcast that missed its start by more than this waits for a person
     prime_lead_s: int = 24 * 3600  # platform events are set up this long ahead
     disk_reserve_mb: int = 2048
-    offload_days: int = 7  # a recording that aired is offered to the NAS add-on this many days after its broadcast ended
+    offload_days: int = 3  # a recording that aired is offered to the NAS add-on this many days after its broadcast ended
+    offload_full_pct: int = 80  # at or over this much of the disk used, aired recordings move without waiting (0: never)
     upload_limit_mb: int = 4096  # the largest library file; an owner or admin can change it for their organization
     # Add-ons that ship with this server get their keys through files here, one folder per add-on (compose.yaml
     # mounts each add-on's own key volume at <dir>/<name>). Unset: they are connected by hand like any other.
@@ -65,6 +66,7 @@ class Settings(BaseSettings):
     r2_access_key_id: str | None = None
     r2_secret_access_key: str | None = None
     r2_prefix: str = ""
+    r2_budget_gb: float = 8.0  # recording copies are removed (deleted or on the NAS first) to keep the bucket under this
     r2_free_gb: float = 10.0  # Cloudflare R2's free storage; the Limits page measures the bucket against it
     # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
     web_dir: Path | None = None

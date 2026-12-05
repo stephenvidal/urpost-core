@@ -392,6 +392,16 @@ export type LimitLevel = 'ok' | 'near' | 'over'
 export type LimitMeter = { key: string; label: string; used: number; limit: number; unit: 'bytes' | 'units' | 'usd' | 'pictures'; pct: number | null; level: LimitLevel; note: string; period: string; set?: boolean; measured?: boolean; at?: string | null; error?: string | null }
 export type PartState = 'ok' | 'quiet' | 'off' | 'broken'
 export type StatusPart = { key: string; label: string; state: PartState; last_at: string | null; detail: string; group: string }
+export type StorageRules = { offload_days: number; offload_when_full: boolean; full_pct: number; r2_budget_gb: number; r2_free_gb: number; saved: boolean }
+export type StorageHere = { id: number; title: string; size: number; made_from: number | null; keep: boolean; aired_at: string | null; moves_at: string | null; why: string; ready: boolean; moving: boolean }
+export type StorageTidy = { at?: string; removed?: { key: string; size: number; media_id: number; title: string; why: 'deleted' | 'on_nas' }[]; freed?: number; error?: string | null; over?: boolean; need?: number; budget?: number; kept_here_only?: number }
+export type StorageReport = {
+  rules: StorageRules; can_change: boolean; disk_full: boolean; wait_days: number
+  server: { used?: number; total?: number; free?: number; pct?: number; error?: string; outside?: number; folders: Record<string, number> }
+  nas: { connected: boolean; count: number; bytes: number }
+  here: StorageHere[]
+  r2: { set: boolean; budget: number; free: number; usage: { bytes?: number; objects?: number; parts?: { recordings: number; backups: number; other: number }; at?: string; error?: string | null }; last_tidy: StorageTidy }
+}
 export type LimitsReport = { meters: LimitMeter[]; parts: StatusPart[]; near: string[]; broken: string[]; thresholds: { near: number; over: number } }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -592,6 +602,9 @@ export const api = {
   planB: (entryId: number) => call<PlanBKit>('GET', `/api/planb/${entryId}`),
   sentByHand: (entryId: number, channel_ids: number[], url?: string) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null }),
   limits: () => call<LimitsReport>('GET', '/api/limits'),
+  storage: () => call<StorageReport>('GET', '/api/storage'),
+  saveStorage: (b: { offload_days: number; offload_when_full: boolean; r2_budget_gb: number }) => call<StorageReport>('PUT', '/api/storage', b),
+  tidyR2: () => call<StorageTidy & { ok: boolean }>('POST', '/api/storage/r2/tidy'),
   measureR2: () => call<{ ok: boolean; error: string | null; bytes: number | null }>('POST', '/api/limits/r2/measure'),
   offsite: () => call<OffsiteState>('GET', '/api/offsite'),
   offsiteEnable: () => call<OffsiteState & { recovery_key: string }>('POST', '/api/offsite/enable'),

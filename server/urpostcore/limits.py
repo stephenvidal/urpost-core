@@ -30,7 +30,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import addons, alerts as alerts_mod, askai, backup, comments, heartbeat, images, logins, offsite, r2
+from . import addons, alerts as alerts_mod, askai, backup, comments, heartbeat, images, logins, offsite, r2, storagekeep
 from .models import AddonToken, Alert, Channel, Organization, ServerState, as_utc
 from .scope import Scope
 
@@ -114,12 +114,21 @@ def refresh_r2(settings, db: Session, box, org_id: int, transport=None, force: b
             value = {**got, "at": at.isoformat(), "checked_at": at.isoformat(), "error": None}
         except r2.R2Error as e:
             value = {**cur, "checked_at": at.isoformat(), "error": str(e)[:300]}
+    _put_usage(db, org_id, value)
+    return value
+
+
+def _put_usage(db: Session, org_id: int, value: dict) -> None:
     row = db.get(ServerState, f"r2_usage:{org_id}")
     if row is None:
         db.add(ServerState(key=f"r2_usage:{org_id}", value=value))
     else:
         row.value = value
-    return value
+
+
+def store_r2_usage(db: Session, org_id: int, usage: dict, at: datetime) -> None:
+    """A listing made elsewhere (the R2 tidy) counts as the hourly measurement too."""
+    _put_usage(db, org_id, {**usage, "at": at.isoformat(), "checked_at": at.isoformat(), "error": None})
 
 
 # ---- The report -----------------------------------------------------------------------------------------------
@@ -333,7 +342,10 @@ class LimitsWatcher:
         with self.factory() as db:
             for org_id in db.scalars(select(Organization.id)).all():
                 try:
-                    refresh_r2(self.settings, db, self.box, org_id, transport=self.transport_for())
+                    use = refresh_r2(self.settings, db, self.box, org_id, transport=self.transport_for())
+                    budget = storagekeep.load(db, self.settings, org_id)["r2_budget_gb"] * GB
+                    if use.get("bytes", 0) > budget and not use.get("error"):
+                        storagekeep.tidy(self.settings, db, self.box, org_id, transport=self.transport_for())
                     check_alerts(self.settings, db, self.box, org_id)
                     db.commit()
                 except Exception:  # one organization's problem must not stop the others

@@ -3,7 +3,7 @@
 Moves recordings that have aired off the server and onto a NAS folder, and brings them back when they are wanted
 again. Core decides; this program only copies and checks.
 
-**What leaves, and when.** A recording leaves 7 days after its broadcast ended (`URPOST_OFFLOAD_DAYS` on core), and
+**What leaves, and when.** A recording leaves 3 days after its broadcast ended (Settings › Storage, or `URPOST_OFFLOAD_DAYS` on core; at once when the server disk is over 80%), and
 only if it actually aired. It never leaves while it is tagged **Keep** (Library › the recording › Storage), is scheduled,
 is tagged for a weekly service, or has a broadcast that hasn't finished. Transcripts, clips, pictures and everything
 else stay on the server. One recording moves at a time, and nothing moves while a broadcast is on air or about to start.
