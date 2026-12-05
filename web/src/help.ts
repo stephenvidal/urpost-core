@@ -258,6 +258,13 @@ export const HELP: Record<string, Topic> = {
     admin: 'You raise a limit on the page that sets it: Ask urPost, AI pictures, or your Cloudflare plan for R2.',
     limited: 'You can read every meter and status here. Nothing on this page changes anything.',
   },
+  storage: {
+    title: 'Storage',
+    what: 'Where your recordings live: on this server, on the church NAS, and as a second copy in Cloudflare R2. It also shows what uses the server disk.',
+    how: ['A service that aired moves to the NAS after the wait you set (3 days unless changed). The live replay stays on YouTube and Facebook.', 'When the server disk is over 80%, aired services move right away.', 'Keep on a recording (Studio › Files) keeps it on the server. Anything scheduled, or waiting for a weekly service, stays too.', 'R2 keeps a copy of each streambox recording. Above the R2 limit, copies of deleted recordings go first, then the oldest copies the NAS already has. A copy of a recording that is only on this server is never removed.', 'Scheduling a recording that is on the NAS brings it back by itself.'],
+    admin: 'You set the wait, the full-disk rule and the R2 limit.',
+    limited: 'You can see where everything is. An Admin changes the rules.',
+  },
   backups: {
     title: 'Backups',
     what: 'A copy of everything is made each night, and an encrypted copy can go to R2.',
@@ -270,5 +277,5 @@ export const HELP: Record<string, Topic> = {
 export const TOPIC_BY_TITLE: Record<string, string> = {
   Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic', 'Intro and closing': 'program', Blackouts: 'blackouts',
   'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Shared links': 'shares', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
-  Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups', 'Limits and status': 'limits',
+  Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups', 'Limits and status': 'limits', Storage: 'storage',
 }

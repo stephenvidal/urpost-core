@@ -10,6 +10,14 @@ from urpostcore.db import make_memory_engine
 PASSWORD = "correct horse battery"
 
 
+@pytest.fixture(autouse=True)
+def calm_disk(monkeypatch):
+    """The machine running the tests may have a full disk; the app is told it is a third full unless a test says so."""
+    from urpostcore import storagekeep
+
+    monkeypatch.setattr(storagekeep, "disk", lambda settings: {"used": 30, "total": 100, "free": 70, "pct": 30.0})
+
+
 @pytest.fixture
 def app(tmp_path):
     return create_app(Settings(_env_file=None, data_dir=tmp_path, publisher=False), engine=make_memory_engine())

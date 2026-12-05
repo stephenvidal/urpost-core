@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import addons
+from . import addons, storagekeep
 from .config import Settings
 from .models import Broadcast, CalendarEntry, ContentItem, Job, MediaItem, Revision, as_utc, now
 from .scope import Scope
@@ -44,8 +44,13 @@ def file_sha256(path: Path) -> str:
 
 def in_use_soon(scope: Scope, media_id: int) -> str | None:
     """Why this file may not leave now: something that is going to play it. None when nothing is waiting on it."""
-    items = scope.all(ContentItem, ContentItem.media_id == media_id, ContentItem.archived_at.is_(None))
-    if any(c.series_id for c in items):
+    via_rev = {r.content_id for r in scope.all(Revision, Revision.media_id == media_id)}
+    items = [c for c in scope.all(ContentItem, ContentItem.archived_at.is_(None))
+             if c.media_id == media_id or c.id in via_rev]
+    # Tagged for a weekly service and not yet put on the calendar: the next open week will take it. Once it has been
+    # (and not cancelled), the calendar entry decides below; a service that already aired keeps its tag but is done.
+    if any(c.series_id and not any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id))
+           for c in items):
         return "It is meant for a weekly service"
     content_ids = {c.id for c in items}
     revs = [r.id for r in scope.all(Revision, Revision.media_id == media_id)]
@@ -57,16 +62,24 @@ def in_use_soon(scope: Scope, media_id: int) -> str | None:
     return None
 
 
+def family(scope: Scope, media_id: int) -> set[int]:
+    """This recording and the recordings made from it or it was made from (a cinematic version, a copy with a part
+    blacked out): a service that aired any of them has aired."""
+    m = scope.get(MediaItem, media_id)
+    root = m.parent_id if m is not None and m.parent_id and m.kind == "recording" else media_id
+    return {root} | {c.id for c in scope.all(MediaItem, MediaItem.parent_id == root, MediaItem.kind == "recording")}
+
+
 def aired_at(scope: Scope, media_id: int):
-    """When the most recent broadcast of this recording finished, or None if it never completed one."""
-    ends = [as_utc(b.ended_at) for b in scope.all(Broadcast, Broadcast.media_id == media_id, Broadcast.status == "completed")
-            if b.ended_at]
+    """When the most recent broadcast of this recording (or another version of it) finished, or None if none completed."""
+    ends = [as_utc(b.ended_at) for b in scope.all(Broadcast, Broadcast.media_id.in_(family(scope, media_id)),
+                                                  Broadcast.status == "completed") if b.ended_at]
     return max(ends) if ends else None
 
 
 def blocker(scope: Scope, settings: Settings, m: MediaItem, *, check_age: bool = True) -> str | None:
     """Why this item may not be offloaded right now, or None."""
-    if m.kind != "recording" or m.parent_id is not None:
+    if m.kind != "recording":
         return "Only recordings are moved"
     if m.keep:
         return "It is tagged Keep"
@@ -80,15 +93,18 @@ def blocker(scope: Scope, settings: Settings, m: MediaItem, *, check_age: bool =
         ended = aired_at(scope, m.id)
         if ended is None:
             return "It hasn't aired"
-        if now() - ended < timedelta(days=settings.offload_days):
-            return f"It aired less than {settings.offload_days} days ago"
+        days = storagekeep.wait_days(scope.db, settings, scope.org_id)
+        if now() - ended < timedelta(days=days):
+            return f"It aired less than {days} day{'s' if days != 1 else ''} ago"
     return None
 
 
 def due(scope: Scope, settings: Settings) -> list[MediaItem]:
-    return [m for m in scope.all(MediaItem, MediaItem.kind == "recording", MediaItem.parent_id.is_(None), MediaItem.removed_at.is_(None),
-                                 MediaItem.offloaded_at.is_(None), MediaItem.keep.is_(False), order_by=MediaItem.id)
-            if blocker(scope, settings, m) is None]
+    """Recordings that may move now, the ones that aired longest ago first."""
+    ready = [m for m in scope.all(MediaItem, MediaItem.kind == "recording", MediaItem.removed_at.is_(None),
+                                  MediaItem.offloaded_at.is_(None), MediaItem.keep.is_(False), order_by=MediaItem.id)
+             if blocker(scope, settings, m) is None]
+    return sorted(ready, key=lambda m: (aired_at(scope, m.id), m.id))
 
 
 def queue_due(scope: Scope, settings: Settings) -> int:

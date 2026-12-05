@@ -245,6 +245,9 @@ def copy_to_r2(settings, db: Session, feed: StreamboxFeed, m: MediaItem, r2_for)
     r2 = r2_for(db, feed.org_id) if r2_for else None
     if r2 is None:
         return
+    from . import storagekeep
+
+    storagekeep.tidy_with(r2, settings, db, feed.org_id, need=m.size)  # make room first; a failure is only noted
     try:
         feed.detail = {**feed.detail, "r2": copy_media(r2, settings, m), "r2_error": None}
     except (R2Error, OSError) as e:

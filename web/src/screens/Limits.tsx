@@ -28,7 +28,7 @@ const PART: Record<PartState, { tone: Tone; word: string; icon: IconName }> = {
   broken: { tone: 'bad', word: 'Needs a look', icon: 'alert' },
 }
 
-function Meter({ m, onMeasure, busy }: { m: LimitMeter; onMeasure?: () => void; busy: boolean }) {
+function Meter({ m, onMeasure, onOpen, busy }: { m: LimitMeter; onMeasure?: () => void; onOpen?: () => void; busy: boolean }) {
   const pct = m.pct ?? 0
   const unset = m.set === false
   return (
@@ -42,7 +42,10 @@ function Meter({ m, onMeasure, busy }: { m: LimitMeter; onMeasure?: () => void; 
       {m.note && <p className="faint">{m.note}</p>}
       {m.level !== 'ok' && <p className="warn-ink limit-why">{m.level === 'over' ? 'At 95% or more. An alert was sent.' : 'Past 80%. Worth a look before it fills.'}</p>}
       {m.error && m.measured && <p className="faint">Last try: {m.error}</p>}
-      {onMeasure && <div><button className="btn sm" disabled={busy} onClick={onMeasure}><Icon name="history" size={16} />Measure now</button></div>}
+      {(onMeasure || onOpen) && <div className="row-actions">
+        {onOpen && <button className="btn sm" onClick={onOpen}>See what uses it</button>}
+        {onMeasure && <button className="btn sm" disabled={busy} onClick={onMeasure}><Icon name="history" size={16} />Measure now</button>}
+      </div>}
     </div>
   )
 }
@@ -65,7 +68,7 @@ function PartRow({ p, now, tz }: { p: StatusPart; now: number; tz: string }) {
 }
 
 export function LimitsScreen() {
-  const { me } = useStore()
+  const { me, go } = useStore()
   const now = useNow()
   const { data, error, reload } = useLoad(() => api.limits())
   const { busy, run } = useDo()
@@ -85,7 +88,7 @@ export function LimitsScreen() {
           )}
           <Section title="Limits" help="limits">
             <div className="limits-grid">
-              {data.meters.map((m) => <Meter key={m.key} m={m} busy={busy}
+              {data.meters.map((m) => <Meter key={m.key} m={m} busy={busy} onOpen={m.key === 'disk' || m.key === 'r2' ? () => go('storage') : undefined}
                 onMeasure={m.key === 'r2' && m.set !== false && can(me, 'library.settings') ? () => void run(async () => { const r = await api.measureR2(); await reload(); if (!r.ok) throw new Error(r.error || 'R2 did not answer') }, 'Measured') : undefined} />)}
             </div>
             <p className="faint">Amber at {data.thresholds.near}%. At {data.thresholds.over}% an alert goes to your phone, once a day for YouTube, once a month for the AI limits, and again for storage only after it has dropped back. Red is kept for something broken.</p>

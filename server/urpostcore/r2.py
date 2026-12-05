@@ -115,10 +115,10 @@ class R2:
             raise R2Error(f"Could not reach R2: {type(e).__name__}") from e
         return n
 
-    def usage(self, max_pages: int = 200) -> dict:
-        """How much the whole bucket holds: {"bytes", "objects"} from ListObjectsV2, a page of 1,000 at a time.
-        Listing is a class A operation on R2 (1 million a month are free), so callers do this at most hourly."""
-        total = count = 0
+    def objects(self, max_pages: int = 200):
+        """Every object in the bucket as {"key", "size", "modified"} (keys include the folder prefix), from ListObjectsV2
+        a page of 1,000 at a time. Listing is a class A operation on R2 (1 million a month are free), so callers do this
+        at most hourly. Ends with {"partial": True} if it stopped after `max_pages`."""
         token = ""
         for _ in range(max_pages):
             params = {"list-type": "2", "max-keys": "1000"} | ({"continuation-token": token} if token else {})
@@ -142,12 +142,48 @@ class R2:
                 raise R2Error("R2 sent a listing that could not be read") from e
             ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
             for item in root.iter(f"{ns}Contents"):
-                total += int(item.findtext(f"{ns}Size") or 0)
-                count += 1
+                yield {"key": item.findtext(f"{ns}Key") or "", "size": int(item.findtext(f"{ns}Size") or 0),
+                       "modified": item.findtext(f"{ns}LastModified") or ""}
             token = root.findtext(f"{ns}NextContinuationToken") or ""
             if (root.findtext(f"{ns}IsTruncated") or "").lower() != "true" or not token:
-                return {"bytes": total, "objects": count}
-        return {"bytes": total, "objects": count, "partial": True}
+                return
+        yield {"partial": True}
+
+    def usage(self, max_pages: int = 200) -> dict:
+        """How much the whole bucket holds: {"bytes", "objects"}, plus "parts": bytes per kind of copy (recordings,
+        backups, other) as this app names them."""
+        total = count = 0
+        parts = {"recordings": 0, "backups": 0, "other": 0}
+        partial = False
+        for o in self.objects(max_pages):
+            if o.get("partial"):
+                partial = True
+                continue
+            total += o["size"]
+            count += 1
+            parts[self.part_of(o["key"])] += o["size"]
+        return {"bytes": total, "objects": count, "parts": parts} | ({"partial": True} if partial else {})
+
+    def part_of(self, key: str) -> str:
+        rest = key[len(self.prefix) + 1:] if self.prefix and key.startswith(self.prefix + "/") else key
+        top = rest.split("/", 1)[0]
+        return top if top in ("recordings", "backups") else "other"
+
+    def delete(self, key: str) -> None:
+        """Removes one object by its full key (as `objects()` gives it). A key that is already gone counts as done."""
+        path = "/" + self.bucket + "/" + quote(key, safe="/-_.~")
+        now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        headers = {"host": self.host, "x-amz-content-sha256": UNSIGNED, "x-amz-date": now}
+        auth = sign("DELETE", path, "", headers, UNSIGNED, now, self.key_id, self.secret)
+        send = {k: v for k, v in headers.items() if k != "host"} | {"Authorization": auth}
+        try:
+            r = self.client.delete(self.base + path, headers=send)
+        except httpx.HTTPError as e:
+            raise R2Error(f"Could not reach R2: {type(e).__name__}") from e
+        if r.status_code in (401, 403):
+            raise R2Error("R2 refused to remove a copy (the access key needs write access to the bucket)")
+        if r.status_code >= 300 and r.status_code != 404:
+            raise R2Error(f"R2 answered {r.status_code}")
 
     def size_of(self, name: str) -> int | None:
         r = self._request("HEAD", name)
