@@ -51,6 +51,11 @@ def in_use(scope: Scope, media_id: int) -> str | None:
     slot = program.uses(scope.db, scope.org_id, media_id)
     if slot:
         return slot
+    from .. import blackout
+
+    slot = blackout.uses(scope.db, scope.org_id, media_id)
+    if slot:
+        return slot
     from .designs import media_refs  # designs import this module
 
     if any(media_id in media_refs(d.doc or {}) for d in scope.all(Design)):
@@ -351,6 +356,11 @@ def locks(scope: Scope, media_id: int) -> list[dict]:
     slot = program.uses(scope.db, scope.org_id, media_id)
     if slot:
         out.append({"text": f"{slot}. Choose another file in Settings › Intro and closing first", "go": {"tab": "program", "open": None}})
+    from .. import blackout
+
+    slot = blackout.uses(scope.db, scope.org_id, media_id)
+    if slot:
+        out.append({"text": f"{slot}. Choose another picture in Settings › Blackouts first", "go": {"tab": "blackouts", "open": None}})
     from .designs import media_refs  # designs import this module
 
     for d in scope.all(Design):

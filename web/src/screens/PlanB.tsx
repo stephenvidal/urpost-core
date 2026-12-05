@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, can } from '../api'
 import { useStore } from '../store'
 import { ChannelTag, Icon, Notice, Sheet, Skeleton, useDo, useLoad, useToast } from '../ui'
+import { clockAt } from './Blackouts'
 
 const STEPS: [string, string][] = [
   ['urPost warns you first', 'Pre-flight runs the day before, an hour before and 15 minutes before. A separate free check outside the server alerts the team if it goes quiet for 3 minutes.'],
@@ -38,6 +39,7 @@ export function PlanBSheet({ entryId, onClose }: { entryId: number | null; onClo
                 {k.thumbnail && <a className="btn" href={k.thumbnail.download}>Thumbnail</a>}
                 {k.recording && (k.recording.offloaded ? <span className="faint">Recording is on the NAS. Bring it back from the Library first.</span> : <a className="btn" href={k.recording.download}>Recording</a>)}
               </div>
+              {(k.blackouts?.length ?? 0) > 0 && <Notice tone="warn">This recording has {k.blackouts!.length} {k.blackouts!.length === 1 ? 'blackout' : 'blackouts'} ({k.blackouts!.map((b) => `${clockAt(b.start_s)}–${clockAt(b.end_s)}`).join(', ')}). urPost hides them only when it streams the service itself: the downloaded file plays them. Cut away or mute at those times if you go live by hand.</Notice>}
               {!k.thumbnail && <p className="faint">No thumbnail was chosen for this service.</p>}
             </section>
             {!k.can_mark ? <Notice tone="warn">{k.why_not}</Notice> : can(me, 'schedule.edit') && (

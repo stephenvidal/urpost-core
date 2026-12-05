@@ -117,19 +117,32 @@ def _view(auth: Auth, request: Request, c: ContentItem) -> dict:
         return {"possible": False}
     pl = program.plan(auth.scope.db, st, auth.scope.org_id, c, rev.data if rev else None, main)
     sug = program.suggest(auth.scope.db, st, c, rev.data if rev else None)
-    main_s = next(p for p in pl["parts"] if p["role"] == "main")
-    duration = round(main_s["inpoint"] + main_s["seconds"], 2)
+    duration = round(pl["duration"], 2)
     edge = max([pl["choice"]["start_s"] or 0, sug["at"] or 0, pl["start"]]) + LINES_AFTER_S
     s = program.get_settings(auth.scope.db, auth.scope.org_id)
     return {
         "possible": True, "choice": pl["choice"], "suggest": {"at": sug["at"], "how": sug["how"]},
         "lines": [ln for ln in sug["lines"] if ln["start"] <= edge][:60],
-        "parts": [{k: p[k] for k in ("role", "media_id", "title", "image", "inpoint", "seconds", "ready")} for p in pl["parts"]],
+        "parts": _parts(pl),
         "total": pl["total"], "start": pl["start"], "notes": pl["notes"], "duration": duration,
         "video_id": main.id, "cinematic": bool(rev and rev.media_id and rev.media_id != c.media_id), "rev": rev.rev if rev else None,
         "slots": {r: bool(s[r]["media_id"]) for r in program.ROLES}, "default": s["intro_default"],
         "on_air": _on_air(auth, c), "can_edit": security.can(auth.role, "schedule.edit"),
     }
+
+
+def _parts(pl: dict) -> list[dict]:
+    """The running order as the panel shows it: the service is one part, however many blackouts split it."""
+    out: list[dict] = []
+    for p in pl["parts"]:
+        if p["role"] in {"main", "blackout"}:
+            if out and out[-1]["role"] == "main":
+                out[-1]["seconds"] = round(out[-1]["seconds"] + p["seconds"], 3)
+                out[-1]["ready"] = out[-1]["ready"] and p["ready"]
+                continue
+            p = {**p, "role": "main", "inpoint": pl["start"]}
+        out.append({k: p[k] for k in ("role", "media_id", "title", "image", "inpoint", "seconds", "ready")})
+    return out
 
 
 @router.get("/api/content/{content_id}/program")

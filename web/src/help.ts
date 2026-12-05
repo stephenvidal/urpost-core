@@ -156,6 +156,14 @@ export const HELP: Record<string, Topic> = {
     limited: 'Only an owner or admin changes the files. A producer can choose per service.',
     tip: 'A closing slide that says where to find you (website, address, service times) is a good start.',
   },
+  blackouts: {
+    title: 'Blackouts',
+    what: 'Hide part of a live service while it airs: the picture fades to black (or to a card you choose) and the sound goes quiet, then the service carries on. The service video itself is never changed.',
+    how: ['Here, set up how a blackout looks: how long the fade takes, black or a picture, whether the sound is muted, and an optional message such as "We\'ll be right back".', 'On a service (Posts › the service › Blackouts), add the time ranges to hide. You can add several, and change them any time until the service goes live.', 'Use the player on the service to find the exact moment, then "Use the player\'s time".'],
+    admin: 'Each hidden stretch is prepared ahead of time (when you save it, and again at each pre-flight). If one is not ready when the service goes live, that stretch is cut out instead, so it is never shown. A service on air keeps the blackouts it started with.',
+    limited: 'Only an owner or admin changes the presets. A producer adds blackouts to a service.',
+    tip: 'Start the range a second early and end it a second late: the fade happens outside the range, so the range itself is fully hidden.',
+  },
   account: {
     title: 'Your account',
     what: 'Your name and password, and signing out.',
@@ -260,7 +268,7 @@ export const HELP: Record<string, Topic> = {
 
 /** A page's help follows its title. */
 export const TOPIC_BY_TITLE: Record<string, string> = {
-  Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic', 'Intro and closing': 'program',
+  Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic', 'Intro and closing': 'program', Blackouts: 'blackouts',
   'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Shared links': 'shares', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
   Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups', 'Limits and status': 'limits',
 }

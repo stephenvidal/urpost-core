@@ -25,6 +25,7 @@ import { AskSheet } from './screens/Ask'
 import { ChurchScreen } from './screens/Church'
 import { CinematicScreen } from './screens/Cinematic'
 import { IntroClosingScreen } from './screens/IntroClosing'
+import { BlackoutsScreen } from './screens/Blackouts'
 import { setStandIns } from './design/standins'
 import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
 import { StoreCtx, needsPerson, type Store, type Tab } from './store'
@@ -37,7 +38,7 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin', 'church', 'cinematic', 'program', 'shares', 'limits'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin', 'church', 'cinematic', 'program', 'blackouts', 'shares', 'limits'] },
 ]
 const TITLES: Partial<Record<Tab, string>> = {
   today: 'Home', services: 'Services', calendar: 'Services', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
@@ -273,6 +274,7 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           {active === 'church' && <ChurchScreen />}
           {active === 'cinematic' && <CinematicScreen />}
           {active === 'program' && <IntroClosingScreen />}
+          {active === 'blackouts' && <BlackoutsScreen />}
           {active === 'shares' && <SharesScreen />}
           {active === 'limits' && <LimitsScreen />}
         </div></main>

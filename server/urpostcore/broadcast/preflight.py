@@ -147,7 +147,10 @@ def run(pub: "Broadcaster", bid: int, stage: str) -> dict[str, Any] | None:
                 pl = None
                 add("The intro and closing are ready", False, str(e)[:200])
             for part in (pl or {}).get("parts", []):
-                if part["role"] != "main":
+                if part["role"] == "blackout":
+                    add(f"{part['title']} is ready", part["ready"],
+                        "" if part["ready"] else "It couldn't be made, so that stretch would be cut out rather than shown")
+                elif part["role"] != "main":
                     add(f"The {part['role']} is ready", part["ready"],
                         "" if part["ready"] else "It couldn't be made to match the recording, so it would be left out")
             if pl and pl["start"] > 0:
