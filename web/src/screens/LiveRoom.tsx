@@ -97,7 +97,9 @@ export function LiveRoomScreen() {
         </div>
       </Section>
 
-      <section className="card stack-s" aria-label="Reach"><ReachStats key={`${room.entry_id}:${room.ended}`} entryId={room.entry_id} live={!room.ended} /></section>
+      <Section title="Reach">
+        <div className="card lr-reach"><ReachStats key={`${room.entry_id}:${room.ended}`} entryId={room.entry_id} live={!room.ended} room /></div>
+      </Section>
 
       <LiveCommentsCard onAir={!room.ended} />
 

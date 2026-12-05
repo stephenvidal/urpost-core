@@ -17,6 +17,7 @@ pytestmark = needs_ffmpeg
 class Fake:
     def __init__(self):
         self.chat_calls, self.sent, self.pages = 0, [], 0
+        self.posted, self.post_status = [], 200
         self.items = [
             {"id": "m1", "snippet": {"type": "textMessageEvent", "publishedAt": "2026-11-29T15:01:00Z", "textMessageDetails": {"messageText": "Good morning church"}}, "authorDetails": {"displayName": "Grace Moore"}},
             {"id": "m2", "snippet": {"type": "textMessageEvent", "publishedAt": "2026-11-29T15:02:00Z", "textMessageDetails": {"messageText": "Please pray for my mother, she has surgery Tuesday"}}, "authorDetails": {"displayName": "Tanya Rivers"}},
@@ -32,6 +33,12 @@ class Fake:
             return httpx.Response(200, json={"ok": True})
         if path.endswith("/liveBroadcasts"):
             return httpx.Response(200, json={"items": [{"snippet": {"liveChatId": "chat-1"}}]})
+        if path.endswith("/liveChat/messages") and req.method == "POST":
+            self.posted.append(json.loads(req.content))
+            if self.post_status != 200:
+                return httpx.Response(self.post_status, json={"error": {"message": "Request had insufficient authentication scopes."
+                                                                       if self.post_status == 403 else "backend error"}})
+            return httpx.Response(200, json={"id": f"reply-{len(self.posted)}"})
         if path.endswith("/liveChat/messages"):
             self.chat_calls += 1
             return httpx.Response(200, json={"items": self.items, "nextPageToken": "p2", "pollingIntervalMillis": 6000})
@@ -132,3 +139,91 @@ def test_facebook_live_comments_are_read_oldest_first_and_empty_ones_skipped():
     finally:
         http.set_transport(None)
     assert [(c["id"], c["author"]) for c in got] == [("c1", "Ken Lee")]
+
+
+def _read(live, short_video):
+    e = go_live(live, short_video)
+    live.put("/api/live/comments/settings", json={"on": True})
+    live.app.state.comments.tick()
+    return e, live.get("/api/live/comments").json()
+
+
+def test_a_reply_goes_to_the_youtube_chat_once_naming_the_person(live, short_video, fake):
+    _, got = _read(live, short_video)
+    assert got["can_reply"] and got["reply_units"] == 50
+    first = got["comments"][1]  # "Good morning church", Grace Moore
+    r = live.post(f"/api/live/comments/{first['id']}/reply", json={"text": "  Good morning,   welcome! "})
+    assert r.status_code == 200 and r.json()["reply"]["state"] == "sent"
+    sn = fake.posted[0]["snippet"]
+    assert sn["liveChatId"] == "chat-1" and sn["textMessageDetails"]["messageText"] == "@Grace Moore Good morning, welcome!"
+    assert live.post(f"/api/live/comments/{first['id']}/reply", json={"text": "again"}).status_code == 409  # never twice
+    assert len(fake.posted) == 1
+    assert live.get("/api/live/comments").json()["units_used"] == 6 + 50  # the chat id was already known
+
+
+def test_a_reply_respects_the_daily_allowance_and_the_youtube_length(live, short_video, fake):
+    _, got = _read(live, short_video)
+    c = got["comments"][0]
+    assert live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "x" * 200}).status_code == 422  # the @name counts
+    live.app.state.comments.daily_units = 50
+    r = live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Praying with you"})
+    assert r.status_code == 409 and "allowance" in r.json()["detail"] and fake.posted == []
+
+
+def test_an_unclear_answer_waits_for_a_person_to_check_the_chat(live, short_video, fake):
+    _, got = _read(live, short_video)
+    c = got["comments"][0]
+    fake.post_status = 503
+    r = live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Praying with you"})
+    assert r.status_code == 502 and "Check the chat" in r.json()["detail"]
+    row = live.get("/api/live/comments").json()["comments"][0]
+    assert row["reply"]["state"] == "unknown"
+    fake.post_status = 200
+    assert live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Praying with you"}).status_code == 409  # not blind
+    assert live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Praying with you", "checked": True}).status_code == 200
+    assert len(fake.posted) == 2
+
+
+def test_a_refused_reply_can_be_tried_again_and_viewers_cannot_reply(live, short_video, fake):
+    _, got = _read(live, short_video)
+    c = got["comments"][0]
+    fake.post_status = 403
+    r = live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Amen"})
+    assert r.status_code == 502 and "Sign in to YouTube again" in r.json()["detail"]
+    fake.post_status = 200
+    assert live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Amen"}).status_code == 200
+    add_person(live, "viewer@example.org", "viewer")
+    live.post("/api/auth/logout")
+    live.post("/api/auth/login", json={"email": "viewer@example.org", "password": PASSWORD})
+    assert live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Hi"}).status_code == 403
+
+
+def test_no_reply_after_the_service_ends(live, short_video, fake):
+    e, got = _read(live, short_video)
+    with live.app.state.session_factory() as db:
+        db.get(Broadcast, e["bid"]).status = "completed"
+        db.commit()
+    c = got["comments"][0]
+    assert live.post(f"/api/live/comments/{c['id']}/reply", json={"text": "Amen"}).status_code == 409
+
+
+def test_facebook_reply_goes_under_the_comment_and_says_how_to_fix_a_missing_permission():
+    from urpostcore.broadcast import facebook
+    from urpostcore.platforms import ProviderError
+
+    seen = []
+
+    def handle(req):
+        seen.append((req.method, req.url.path, req.content))
+        return httpx.Response(200, json={"id": "555_c1_r1"})
+    http.set_transport(httpx.MockTransport(handle))
+    try:
+        assert facebook.reply_comment("555_c1", "ptok", "Amen!") == "555_c1_r1"
+        assert seen[0][0] == "POST" and seen[0][1].endswith("/555_c1/comments") and b"message=Amen%21" in seen[0][2]
+        http.set_transport(httpx.MockTransport(lambda req: httpx.Response(403, json={"error": {"message": "(#200) Permissions error"}})))
+        with pytest.raises(ProviderError) as e:
+            facebook.reply_comment("555_c1", "ptok", "Amen!")
+        assert "Sign in to Facebook again" in comments._words(e.value, "facebook")
+    finally:
+        http.set_transport(None)
+    assert "pages_manage_engagement" in facebook.SCOPES

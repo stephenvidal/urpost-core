@@ -389,8 +389,8 @@ class BroadcastDestination(Base):
 
 
 class LiveComment(Base):
-    """A comment read from a live chat or a live video while a service is on air (control room). Read-only copies:
-    nothing here is ever posted back to a platform."""
+    """A comment read from a live chat or a live video while a service is on air (control room). Nothing is posted
+    back on its own: a person may write one reply (``reply_*``), sent once to the chat or video it came from."""
 
     __tablename__ = "live_comments"
     __table_args__ = (UniqueConstraint("broadcast_id", "channel_id", "external_id"),)
@@ -405,6 +405,14 @@ class LiveComment(Base):
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     prayer: Mapped[bool] = mapped_column(Boolean, default=False)  # marked by the words, or by a person
     prayer_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # One reply from the control room. reply_state: "" (none), "sending" (claimed), "sent", "failed" (the platform
+    # refused: safe to try again) or "unknown" (no clear answer: a person checks the chat before sending again).
+    reply_state: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    reply_text: Mapped[str] = mapped_column(Text, default="", server_default="")
+    reply_error: Mapped[str] = mapped_column(Text, default="", server_default="")
+    reply_external_id: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    replied_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
