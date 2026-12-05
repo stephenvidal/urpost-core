@@ -39,7 +39,7 @@ from typing import Any, Callable
 from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from .. import addons, program
+from .. import addons, blackout, program
 from ..config import Settings
 from ..crypto import SecretBox
 from ..models import (title_of, 
@@ -678,7 +678,11 @@ class Broadcaster:
             pl = self._program(db, bc, recording, air=True)
         except Exception:
             log.exception("running order for broadcast %s couldn't be worked out; playing the recording as it is", bc.id)
-            return None
+            # Never show what a person blacked out: without a running order those stretches are cut out instead.
+            rev = db.get(Revision, bc.revision_id)
+            content = db.get(ContentItem, rev.content_id) if rev else None
+            return blackout.cut_only(content, media_path(self.settings.media_dir, recording),
+                                     probe_duration(find_tool("ffprobe", self.settings.ffprobe), media_path(self.settings.media_dir, recording)))
         return None if pl["plain"] and not pl["notes"] else program.for_receipt(pl)
 
     def _input(self, order: dict | None, recording: MediaItem | None, logs: Path) -> Path:
@@ -686,8 +690,12 @@ class Broadcaster:
         parts = (order or {}).get("parts") or []
         if len(parts) <= 1 and not any(p.get("inpoint") for p in parts):
             return plain
+        # A blackout piece that went missing is cut out (never replaced by the picture it hid).
+        parts = [p for p in parts if p.get("role") != "blackout" or (p.get("file") and Path(p["file"]).is_file())]
         if not all(Path(p["file"]).is_file() for p in parts):
             log.warning("a piece of the running order is missing; playing the recording as it is")
+            if any(p.get("outpoint") for p in parts):
+                return program.concat_file(logs, [p for p in parts if p.get("role") in {"main", "blackout"}])
             return plain
         return program.concat_file(logs, parts)
 

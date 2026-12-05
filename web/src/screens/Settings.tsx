@@ -23,6 +23,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { tab: 'limits', icon: 'shield', title: 'Limits and status', blurb: 'Storage, YouTube and AI limits, and when each part last showed it was working', perm: 'limits.read' },
     { tab: 'askai', icon: 'search', title: 'Ask urPost', blurb: 'The AI key, a monthly spending limit, and what it has used', perm: 'library.settings' },
     { tab: 'pictures', icon: 'image', title: 'AI pictures', blurb: 'The picture service key, a limit, and no faces', perm: 'library.settings' },
+    { tab: 'blackouts', icon: 'eye', title: 'Blackouts', blurb: 'How a hidden part of a live service looks: fade to black or a card, sound off, a message', perm: 'library.settings' },
     { tab: 'program', icon: 'video', title: 'Intro and closing', blurb: 'The intro video and closing slide played around every live service', perm: 'library.settings' },
     { tab: 'cinematic', icon: 'video', title: 'Cinematic Bible study', blurb: 'Which services are re-made as a calm scripture video, and whether it happens by itself', perm: 'library.settings' },
     { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips and the NAS', perm: 'addons.manage' },

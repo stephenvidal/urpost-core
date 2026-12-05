@@ -243,6 +243,7 @@ export type LiveRoomData = {
 export type PlanBKit = {
   entry_id: number; title: string; description: string; privacy: string; status: string; scheduled_at: string
   recording: { id: number; name: string; download: string; offloaded: boolean } | null
+  blackouts?: { start_s: number; end_s: number }[]
   thumbnail: { id: number; download: string } | null
   channels: { id: number; name: string; provider: string; sent_by_hand: boolean }[]
   copy: string; can_mark: boolean; why_not: string | null
@@ -289,6 +290,14 @@ export type Person = { user_id: number; email: string; name: string; role: strin
 
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
 export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; max_attempts?: number; progress: number; stage?: string | null; worker?: string | null; updated_at?: string; not_before?: string | null; error: string | null; created_at: string; result?: Record<string, unknown> }
+/** Blackouts (blackout.py): stretches of a live service hidden on air, faded to black or a card, sound muted. */
+export type BlackoutPreset = { id: string; name: string; fade_s: number; look: 'black' | 'picture'; media_id: number | null; mute: boolean; message: string; media?: Media | null }
+export type BlackoutSettings = { presets: BlackoutPreset[]; default: string; can_edit: boolean }
+export type Blackout = { id: string; start_s: number; end_s: number; preset: string | null; note: string; preset_name?: string; ready?: boolean; skipped?: boolean }
+export type ServiceBlackouts = { possible: false } | {
+  possible: true; items: Blackout[]; presets: BlackoutPreset[]; default: string; duration: number; start: number; video_id: number
+  cinematic: boolean; on_air: boolean; can_edit: boolean; notes: string[]
+}
 /** Settings › Intro and closing (program.py): the church's pieces played around every live service. */
 export type ProgramSlot = { media_id: number | null; seconds: number; media: Media | null; image: boolean; missing: boolean; length_s: number | null }
 export type ProgramSettings = { intro: ProgramSlot; closing: ProgramSlot; intro_default: 'own' | 'slot'; can_edit: boolean }
@@ -485,6 +494,10 @@ export const api = {
   review: (recordingId: number) => call<ReviewState>('GET', `/api/library/${recordingId}/review`),
   askReview: (recordingId: number) => call<ReviewState>('POST', `/api/library/${recordingId}/review`),
   saveReview: (id: number, decisions: ReviewDecision[]) => call<ReviewState>('PUT', `/api/reviews/${id}`, { decisions }),
+  blackoutSettings: () => call<BlackoutSettings>('GET', '/api/blackouts/settings'),
+  saveBlackoutSettings: (b: { presets: Partial<BlackoutPreset>[]; default?: string }) => call<BlackoutSettings>('PUT', '/api/blackouts/settings', b),
+  serviceBlackouts: (contentId: number) => call<ServiceBlackouts>('GET', `/api/content/${contentId}/blackouts`),
+  saveServiceBlackouts: (contentId: number, items: Partial<Blackout>[]) => call<ServiceBlackouts>('PUT', `/api/content/${contentId}/blackouts`, { items }),
   programSettings: () => call<ProgramSettings>('GET', '/api/program/settings'),
   saveProgram: (b: { intro_media_id?: number | null; intro_seconds?: number; closing_media_id?: number | null; closing_seconds?: number; intro_default?: 'own' | 'slot' }) => call<ProgramSettings>('PUT', '/api/program/settings', b),
   serviceProgram: (contentId: number) => call<ServiceProgram>('GET', `/api/content/${contentId}/program`),
