@@ -128,7 +128,7 @@ export function ReceiptTab({ entryId, b, reload }: { entryId: number; b: Broadca
 const n = (v: number | null | undefined) => (typeof v === 'number' ? v.toLocaleString('en-US') : '–')
 
 /** Viewers and replay numbers from YouTube and Facebook (read-only). */
-export function ReachStats({ entryId, live }: { entryId: number; live?: boolean }) {
+export function ReachStats({ entryId, live, room }: { entryId: number; live?: boolean; room?: boolean }) {
   const { me } = useStore()
   const tz = me.org.timezone
   const [r, setR] = useState<Reach | null | undefined>(undefined)
@@ -144,6 +144,33 @@ export function ReachStats({ entryId, live }: { entryId: number; live?: boolean 
   const t = r.totals
   const next = r.channels.map((c) => c.next_read_at).filter(Boolean).sort()[0]
   const errs = r.channels.filter((c) => c.error)
+  const counted = r.channels.filter((c) => c.counted)
+  const note = `${live ? 'Read about once a minute while on air.' : next ? `Replay numbers are read again ${dateShort(next, tz)}, ${timeOf(next, tz)}.` : 'Final numbers: read a week after the service.'} Average watch time isn't read (it needs extra platform permissions).`
+  if (room) {
+    // The control room: laid out like the destination cards above it (same padding, plain numbers, no tiles).
+    return (
+      <>
+        <div className="lr-stats four">
+          {live ? <div><b className="num">{n(t.live_now)}</b><span>watching now</span></div> : <div><b className="num">{n(t.views)}</b><span>views so far</span></div>}
+          <div><b className="num">{n(t.peak_live)}</b><span>most at once</span></div>
+          <div><b className="num">{n(t.likes)}</b><span>likes</span></div>
+          <div><b className="num">{n(t.comments)}</b><span>comments{t.prayer ? ` · ${t.prayer} prayer` : ''}</span></div>
+        </div>
+        {counted.length > 1 && (
+          <div className="lr-reach-rows">
+            {counted.map((c) => (
+              <div key={c.channel_id}>
+                <ChannelTag provider={c.provider} name={c.channel} />
+                <span className="faint num">{live ? `${n(c.live_now)} watching · ` : `${n(c.views)} views · `}{n(c.peak_live)} at most{c.error ? ` · ${c.error}` : ''}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {counted.length === 1 && errs[0] && <span className="faint">{errs[0].error}</span>}
+        <p className="faint">{note}</p>
+      </>
+    )
+  }
   return (
     <div className="stack-s">
       <p className="eyebrow" style={{ margin: 0 }}>Reach</p>
@@ -166,7 +193,7 @@ export function ReachStats({ entryId, live }: { entryId: number; live?: boolean 
         </div>
       )}
       {r.channels.filter((c) => c.counted).length === 1 && errs[0] && <span className="faint">{errs[0].error}</span>}
-      <span className="faint">{live ? 'Read about once a minute while on air.' : next ? `Replay numbers are read again ${dateShort(next, tz)}, ${timeOf(next, tz)}.` : 'Final numbers: read a week after the service.'} Average watch time isn't read (it needs extra platform permissions).</span>
+      <span className="faint">{note}</span>
     </div>
   )
 }

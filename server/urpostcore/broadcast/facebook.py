@@ -24,7 +24,7 @@ GRAPH = f"https://graph.facebook.com/{VERSION}"
 DIALOG = f"https://www.facebook.com/{VERSION}/dialog/oauth"
 END_RETRY_S = (4, 10)  # waits between tries at ending a live video (three tries in all)
 ENDED = {"LIVE_STOPPED", "VOD", "PROCESSING"}  # Facebook's statuses once a live video has stopped
-SCOPES = "pages_show_list,pages_read_engagement,pages_manage_posts,publish_video,instagram_basic,instagram_content_publish"
+SCOPES = "pages_show_list,pages_read_engagement,pages_manage_engagement,pages_manage_posts,publish_video,instagram_basic,instagram_content_publish"
 
 
 def auth_url(app_id: str, redirect_uri: str, state: str) -> str:
@@ -103,6 +103,16 @@ def live_comments(video_id: str, ptok: str) -> list[dict[str, Any]]:
                                       "fields": "id,message,from{name},created_time", "access_token": ptok})
     return [{"id": c["id"], "author": (c.get("from") or {}).get("name", ""), "text": c.get("message", ""), "at": c.get("created_time")}
             for c in r.get("data", []) if c.get("message")]
+
+
+def reply_comment(comment_id: str, ptok: str, text: str) -> str:
+    """Reply to one comment as the Page (needs ``pages_manage_engagement``). Sent once, never retried here: a stall
+    could still have posted it, so the caller treats it as unclear."""
+    with http.client(30) as c:
+        r = c.post(f"{GRAPH}/{comment_id}/comments", data={"message": text, "access_token": ptok})
+    if r.status_code >= 400:
+        raise ProviderError(f"Facebook: {http.describe_error(r)}", retryable=r.status_code >= 500)
+    return str((r.json() if r.content else {}).get("id") or "")
 
 
 def _total(v: Any) -> int | None:

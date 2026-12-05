@@ -89,6 +89,14 @@ def chat_messages(token: str, live_chat_id: str, page_token: str | None) -> dict
     return {"messages": msgs, "next": r.get("nextPageToken"), "wait_s": (r.get("pollingIntervalMillis") or 0) / 1000}
 
 
+def send_chat(token: str, live_chat_id: str, text: str) -> str:
+    """Post one message to a live chat as the channel (50 quota units; the channel's "youtube" sign-in covers it).
+    Returns the new message id. Not retried here: the caller decides what an unclear answer means."""
+    r = call("POST", "liveChat/messages", token, params={"part": "snippet"},
+             body={"snippet": {"liveChatId": live_chat_id, "type": "textMessageEvent", "textMessageDetails": {"messageText": text}}})
+    return str(r.get("id") or "")
+
+
 def _int(v: Any) -> int | None:
     try:
         return int(v)

@@ -247,8 +247,10 @@ export type PlanBKit = {
   channels: { id: number; name: string; provider: string; sent_by_hand: boolean }[]
   copy: string; can_mark: boolean; why_not: string | null
 }
-export type LiveCommentRow = { id: number; channel_id: number; channel: string; platform: string; author: string; text: string; at: string; prayer: boolean; prayer_sent: boolean }
-export type LiveComments = { on: boolean; prayer_chat_set: boolean; units_used: number; units_cap: number; comments: LiveCommentRow[] }
+/** The one reply sent from the control room: "unknown" means the platform gave no clear answer (check the chat first). */
+export type LiveReply = { state: 'sending' | 'sent' | 'failed' | 'unknown'; text: string; error: string | null; at: string | null }
+export type LiveCommentRow = { id: number; channel_id: number; channel: string; platform: string; author: string; text: string; at: string; prayer: boolean; prayer_sent: boolean; reply?: LiveReply | null }
+export type LiveComments = { on: boolean; prayer_chat_set: boolean; units_used: number; units_cap: number; reply_units?: number; can_reply?: boolean; comments: LiveCommentRow[] }
 export type Channel = {
   id: number
   provider: string
@@ -606,6 +608,7 @@ export const api = {
   liveCommentSettings: (b: { on?: boolean; prayer_chat_id?: string }) => call<{ on: boolean; prayer_chat_set: boolean }>('PUT', '/api/live/comments/settings', b),
   markPrayer: (id: number, on: boolean) => call('PUT', `/api/live/comments/${id}/prayer`, { on }),
   sendPrayer: (id: number) => call('POST', `/api/live/comments/${id}/send-prayer`),
+  replyComment: (id: number, text: string, checked = false) => call<LiveCommentRow>('POST', `/api/live/comments/${id}/reply`, { text, checked }),
   stopBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/stop`),
   closeBroadcast: (entryId: number) => call('POST', `/api/broadcasts/${entryId}/close`),
   changeEntry: (id: number, b: Record<string, unknown>) => call<Entry>('PATCH', `/api/calendar/${id}`, b),

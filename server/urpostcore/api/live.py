@@ -152,7 +152,8 @@ def rejoin_one(entry_id: int, channel_id: int, request: Request, auth: Auth = De
 def _comment_row(c: LiveComment, channel: str) -> dict:
     return {"id": c.id, "channel_id": c.channel_id, "channel": channel, "platform": c.platform, "author": c.author, "text": c.text,
             "at": c.posted_at.isoformat() if c.posted_at else c.created_at.isoformat(), "prayer": c.prayer,
-            "prayer_sent": bool(c.prayer_sent_at)}
+            "prayer_sent": bool(c.prayer_sent_at), "reply": ({"state": c.reply_state, "text": c.reply_text, "error": c.reply_error or None,
+            "at": c.replied_at.isoformat() if c.replied_at else None} if c.reply_state else None)}
 
 
 @router.get("/comments")
@@ -161,9 +162,10 @@ def read_comments(after: int = 0, auth: Auth = Depends(current)):
     b = pick(auth)
     st = comments.get_settings(auth.scope.db, auth.scope.org_id)
     out = {"on": st["on"], "prayer_chat_set": bool(st["prayer_chat_id"]), "units_used": comments.units_used(auth.scope.db, auth.scope.org_id),
-           "units_cap": comments.DAILY_UNITS, "comments": []}
+           "units_cap": comments.DAILY_UNITS, "reply_units": comments.REPLY_UNITS, "can_reply": False, "comments": []}
     if b is None:
         return out
+    out["can_reply"] = b.status == "live"
     names = {ch.id: ch.name for ch in auth.scope.all(Channel)}
     rows = auth.scope.all(LiveComment, LiveComment.broadcast_id == b.id, LiveComment.id > after, order_by=LiveComment.id.desc())
     out["comments"] = [_comment_row(c, names.get(c.channel_id, "")) for c in rows[:150]]
@@ -231,3 +233,24 @@ def send_prayer(comment_id: int, request: Request, auth: Auth = Depends(require(
         raise HTTPException(502, f"Telegram didn't take it: {result.removeprefix('failed: ')}")
     auth.scope.audit("live.prayer_sent", str(c.broadcast_id), comment_id=c.id)  # who sent it; never the words
     return {"ok": True}
+
+
+class ReplyIn(BaseModel):
+    text: str
+    checked: bool = False  # the person looked at the chat after an unclear answer and it isn't there
+
+
+@router.post("/comments/{comment_id}/reply")
+def reply(comment_id: int, body: ReplyIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
+    """Answer one comment where it was written (YouTube live chat as the channel, or under the Facebook comment as the
+    Page). Sent once; see ``comments.send_reply``."""
+    c = _comment(auth, comment_id)
+    try:
+        comments.send_reply(auth.scope.db, request.app.state.comments, request.app.state.box, c, body.text, auth.user.id,
+                            checked=body.checked)
+    except comments.ReplyError as e:
+        auth.scope.audit("live.reply", str(c.broadcast_id), comment_id=c.id, platform=c.platform, outcome=c.reply_state or "refused")
+        auth.scope.db.commit()
+        raise HTTPException(e.status, str(e)) from e
+    auth.scope.audit("live.reply", str(c.broadcast_id), comment_id=c.id, platform=c.platform, outcome="sent")  # never the words
+    return _comment_row(c, "")

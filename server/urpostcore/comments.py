@@ -3,7 +3,13 @@
 YouTube live chat costs API quota against the channel's daily allowance (10,000 units for the church project): each read
 is 5 units, and we read no faster than every 20 s, so a 90-minute service costs about 1,350 units. A daily cap
 (DAILY_UNITS, default 3,000) stops it before it could crowd out the broadcast itself. Facebook comments cost no quota.
-Prayer requests are marked by plain words (no AI) and a person can mark or unmark any comment."""
+Prayer requests are marked by plain words (no AI) and a person can mark or unmark any comment.
+
+Replies: a person may answer one comment from the control room. It goes to the place the comment came from (the
+YouTube live chat as the channel, or a reply under the Facebook comment as the Page), once: the comment is claimed with
+a conditional UPDATE, a refusal frees it to try again, and an unclear answer (no response, a timeout, a server error)
+is "unknown" until a person has looked at the chat. A YouTube reply costs 50 units on the same daily ledger as reading,
+so replies never take the reads (or the channel's broadcasts) past the cap."""
 from __future__ import annotations
 
 import logging
@@ -24,6 +30,9 @@ TICK_S = 5
 POLL_MIN_S = 20          # never read a chat faster than this, whatever YouTube allows
 YT_UNITS = 5             # liveChat/messages list
 DAILY_UNITS = 3000       # our own ceiling for chat reads per day, out of 10,000
+REPLY_UNITS = 50         # liveChat/messages insert
+YT_REPLY_MAX = 200       # YouTube refuses longer chat messages
+FB_REPLY_MAX = 8000
 PRAYER = re.compile(r"\b(pray|prays|prayed|praying|prayers|prayer|intercede|intercession|lift (?:him|her|them|us|me) up|"
                     r"keep (?:him|her|them|us|me|my \w+) in (?:your )?prayers?)\b", re.I)
 
@@ -166,3 +175,112 @@ class CommentReader:
             db.add(LiveComment(org_id=bc.org_id, broadcast_id=bc.id, channel_id=ch.id, platform=ch.provider, external_id=m["id"],
                                author=(m.get("author") or "")[:200], text=m["text"][:1500], posted_at=at,
                                prayer=is_prayer(m["text"])))
+
+
+def reply_text(platform: str, author: str, text: str) -> str:
+    """What is posted. YouTube chat has no threads, so the reply names the person (YouTube links an @handle);
+    Facebook threads the reply under their comment and needs no name."""
+    text = " ".join(text.split()) if platform == "youtube" else text.strip()
+    if platform != "youtube":
+        return text
+    who = (author or "").strip()
+    if who and not text.lower().startswith(("@" + who.lstrip("@")).lower()):
+        text = f"@{who.lstrip('@')} {text}"
+    return text
+
+
+_NAME = {"youtube": "YouTube", "facebook": "Facebook"}
+
+
+class ReplyError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        self.status = status
+        super().__init__(message)
+
+
+def _words(e: Exception, platform: str) -> str:
+    msg = str(e)
+    low = msg.lower()
+    if platform == "facebook" and ("permission" in low or "(#200)" in low or "(#10)" in low):
+        return ("Facebook didn't allow the Page to reply. Sign in to Facebook again in Settings › Channels so urPost may "
+                "reply to comments (it asks for the \"manage engagement\" permission). " + msg)
+    if platform == "youtube" and ("insufficient" in low or "forbidden" in low):
+        return "YouTube didn't allow the reply. Sign in to YouTube again in Settings › Channels. " + msg
+    return msg
+
+
+def send_reply(db: Session, reader: "CommentReader", box, c: LiveComment, text: str, user_id: int | None,  # noqa: ANN001
+               *, checked: bool = False) -> LiveComment:
+    """Send one reply to where the comment came from. Raises ReplyError with words for a person."""
+    from sqlalchemy import update
+
+    from .platforms import ProviderError
+
+    if c.platform not in {"youtube", "facebook"}:
+        raise ReplyError(409, "Replies go to YouTube or Facebook only")
+    body = reply_text(c.platform, c.author, text)
+    if not text.strip():
+        raise ReplyError(422, "Write a reply first")
+    limit = YT_REPLY_MAX if c.platform == "youtube" else FB_REPLY_MAX
+    if len(body) > limit:
+        raise ReplyError(422, f"Too long for {'YouTube chat' if c.platform == 'youtube' else 'Facebook'}: {len(body)} of {limit} characters"
+                         + (" (the @name counts)" if c.platform == "youtube" else ""))
+    bc = db.get(Broadcast, c.broadcast_id)
+    if bc is None or bc.status != "live":
+        raise ReplyError(409, "The service isn't on air any more, so the chat is closed")
+    d = db.scalar(select(BroadcastDestination).where(BroadcastDestination.broadcast_id == bc.id,
+                                                     BroadcastDestination.channel_id == c.channel_id))
+    ch = db.get(Channel, c.channel_id)
+    if d is None or not d.external_id or ch is None or not ch.sealed or ch.status == "removed":
+        raise ReplyError(409, "That channel isn't connected to this service any more")
+    if c.platform == "youtube" and units_used(db, bc.org_id) + REPLY_UNITS + (0 if reader._chat.get(d.id) else 1) > reader.daily_units:
+        raise ReplyError(409, f"Today's YouTube chat allowance is used up ({units_used(db, bc.org_id)} of {reader.daily_units} units). "
+                         "Reply in YouTube Studio instead.")
+    ok_from = ("", "failed", "unknown") if checked else ("", "failed")
+    claimed = db.execute(update(LiveComment).where(LiveComment.id == c.id, LiveComment.reply_state.in_(ok_from))
+                         .values(reply_state="sending", reply_text=body, reply_error="", replied_by=user_id)).rowcount == 1
+    db.commit()
+    if not claimed:
+        db.refresh(c)
+        raise ReplyError(409, "Already replied" if c.reply_state in ("sent", "sending") else
+                         "The last reply may have gone out. Check the chat, then choose “It didn't post, send it”.")
+
+    def finish(state: str, error: str = "", ext: str = "") -> None:
+        db.execute(update(LiveComment).where(LiveComment.id == c.id).values(
+            reply_state=state, reply_error=error[:500], reply_external_id=ext[:200], replied_at=utcnow() if state == "sent" else None))
+        db.commit()
+        db.refresh(c)
+
+    try:
+        token = reader._token(ch, box.open(ch.sealed))
+        if c.platform == "youtube":
+            if not reader._chat.get(d.id):
+                reader._chat[d.id] = youtube.chat_id(token, d.external_id)
+                add_units(db, bc.org_id, 1)
+                db.commit()
+            if not reader._chat[d.id]:
+                finish("failed", "YouTube says this broadcast has no live chat (it may be turned off)")
+                raise ReplyError(409, c.reply_error)
+    except ReplyError:
+        raise
+    except Exception as e:  # noqa: BLE001 - nothing was posted yet: a clear failure, free to try again
+        finish("failed", _words(e, c.platform))
+        raise ReplyError(502, c.reply_error) from e
+    try:
+        if c.platform == "youtube":
+            add_units(db, bc.org_id, REPLY_UNITS)  # YouTube counts it even when it refuses
+            db.commit()
+            ext = youtube.send_chat(token, reader._chat[d.id], body)
+        else:
+            ext = facebook.reply_comment(c.external_id, token, body)
+    except ProviderError as e:
+        if e.retryable:  # a server error: it may have posted
+            finish("unknown", f"{_NAME[c.platform]} didn't say whether it posted ({e}). Check the chat before sending again.")
+            raise ReplyError(502, c.reply_error) from e
+        finish("failed", _words(e, c.platform))
+        raise ReplyError(502, c.reply_error) from e
+    except Exception as e:  # noqa: BLE001 - no answer at all
+        finish("unknown", f"No answer from {_NAME[c.platform]} ({str(e)[:120] or type(e).__name__}). Check the chat before sending again.")
+        raise ReplyError(502, c.reply_error) from e
+    finish("sent", ext=ext)
+    return c

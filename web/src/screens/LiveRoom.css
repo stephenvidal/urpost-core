@@ -39,3 +39,13 @@
 .lr-cmt.pr { border-color: var(--gold, #c9a24a); background: var(--gold-soft, transparent); }
 .lr-stats.four { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 420px) { .lr-stats.four { grid-template-columns: repeat(2, 1fr); } }
+.lr-reach { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.lr-reach p.faint { margin: 0; }
+.lr-reach-rows { display: flex; flex-direction: column; }
+.lr-reach-rows > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.lr-reply { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-m, 10px); background: var(--surface2); }
+.lr-reply.sent { border-left: 3px solid var(--brand); }
+.lr-reply.warn { border-left: 3px solid var(--gold, #c9a24a); }
+.lr-reply textarea { width: 100%; resize: vertical; font: inherit; }
+.lr-reply .row-flex { flex-wrap: wrap; }
+.lr-err { color: var(--bad-ink); }
