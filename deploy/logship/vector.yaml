@@ -45,11 +45,11 @@ transforms:
     inputs: [docker]
     source: |
       .message = string(.message) ?? ""
-      .message = replace(.message, r'(rtmps?://[^\s/]+(?::\d+)?/[^\s]*?)/[^\s/"'']+', "$$1/***")
+      .message = replace(.message, r'(rtmps?://[^\s/]+(?::\d+)?/[^\s]*?)/[^\s/"\x27]+', "$$1/***")
       .message = replace(.message, r'\bk\d+-[A-Za-z0-9_\-]{8,}', "k***")
       .message = replace(.message, r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}', "$$1 ***")
       .message = replace(.message, r'\bupa_[A-Za-z0-9_\-]+', "upa_***")
-      .message = replace(.message, r'(?i)\b(access_token|refresh_token|client_secret|api[_-]?key|key|token|secret|password|passwd|sig|signature)=([^&\s"'']+)', "$$1=***")
+      .message = replace(.message, r'(?i)\b(access_token|refresh_token|client_secret|api[_-]?key|key|token|secret|password|passwd|sig|signature)=([^&\s"\x27]+)', "$$1=***")
       .message = replace(.message, r'(?i)"(access_token|refresh_token|client_secret|api_key|token|secret|password)"\s*:\s*"[^"]*"', "\"$$1\": \"***\"")
       .message = replace(.message, r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}', "***@***")
 
