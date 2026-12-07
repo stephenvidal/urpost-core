@@ -17,7 +17,7 @@ export function ChannelsScreen() {
   const manage = can(me, 'channels.manage')
   return (
     <>
-      <PageHead title="Channels" lede="The church's YouTube, Facebook and Instagram logins. Nothing is ever sent to a channel until its login has been checked.">
+      <PageHead title="Channels and website player" lede="The church's YouTube, Facebook and Instagram logins. Nothing is ever sent to a channel until its login has been checked.">
         {manage && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add</button>}
       </PageHead>
       {!ready ? <Skeleton rows={2} /> : channels.length === 0 ? (
@@ -290,7 +290,7 @@ function ChannelSheet({ c, provider, onClose }: { c: Channel; provider?: Provide
                 <span className="eyebrow">Cancelled: this was its only channel</span>
                 <div className="list">{cancelled.map((u) => <UsageRow key={u.id} u={u} tz={tz} />)}</div>
               </div>}
-              <ul className="muted" style={{ margin: 0, paddingLeft: 20 }}>
+              <ul className="muted bullets">
                 <li>Its login is erased from urPost straight away.</li>
                 <li>Receipts of what was already sent keep its name.</li>
                 <li>Posts and videos on {provider?.label ?? 'the platform'} stay where they are.</li>
@@ -314,7 +314,7 @@ function ChannelSheet({ c, provider, onClose }: { c: Channel; provider?: Provide
 
 function UsageRow({ u, tz }: { u: ChannelUsage['upcoming'][number]; tz: string }) {
   return (
-    <div className="row" style={{ minHeight: 0, padding: '10px 16px' }}>
+    <div className="row compact">
       <Glyph name={u.live ? 'video' : 'calendar'} tone={u.only_channel ? 'bad' : ''} />
       <span className="row-main"><span className="row-title">{u.title}</span><span className="faint">{dateShort(u.scheduled_at, tz)}, {timeOf(u.scheduled_at, tz)}{u.live ? ' · live' : ''}{u.status === 'held' ? ' · held' : ''}</span></span>
     </div>
@@ -341,7 +341,7 @@ function WebsitePlayer({ canManage }: { canManage: boolean }) {
       </div>
       {info.enabled && info.snippet ? (
         <>
-          <textarea className="input" readOnly rows={4} value={info.snippet} onFocus={(e) => e.currentTarget.select()} aria-label="Embed code" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }} />
+          <textarea className="textarea code" readOnly rows={4} value={info.snippet} onFocus={(e) => e.currentTarget.select()} aria-label="Embed code" />
           <div className="cluster" style={{ flexWrap: 'wrap' }}>
             <button className="btn primary" onClick={() => void copy(info.snippet!, 'Embed code')}>Copy embed code</button>
             <a className="btn" href={info.watch_url} target="_blank" rel="noreferrer">Open the player</a>

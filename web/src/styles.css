@@ -874,3 +874,112 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .reach-card .stats span span { font-size: 0.8125rem; color: var(--ink2); }
 .chg { font-style: normal; font-weight: 650; font-size: 0.75rem; white-space: nowrap; }
 .chg.up { color: var(--ok-ink); } .chg.down { color: var(--bad-ink); }
+
+/* ==========================================================================================================
+   One component set (Phase 1, Dec 2026). Stephen's rule: every control of the same role has the same height, every
+   card the same padding, every page the same tabs. These rules come last so they win; screens never set their own
+   padding, height or font size inline (web/tests/check_styles.py), and web/tests/test_ui_audit.py measures the
+   result on every page at 390 and 1280 wide, light and dark, at 100% and 140% text.
+   Sizes are in rem so the person's text size scales them together: 2.75rem is 44 px at 100%, 2.25rem is 36 px.
+   ========================================================================================================== */
+:root { --h-ctl: 2.75rem; --h-ctl-sm: 2.25rem; --pad-card: 18px; --gap-page: 22px; }
+
+/* Buttons: one height, one small height. A label that doesn't fit wraps the row, never the button. */
+.btn, a.btn { height: var(--h-ctl); min-height: 0; padding: 0 18px; white-space: nowrap; line-height: 1; font-size: 0.9375rem; flex-shrink: 0; max-width: 100%; }
+.btn.sm, a.btn.sm { height: var(--h-ctl-sm); min-height: 0; padding: 0 14px; font-size: 0.875rem; }
+.icon-btn { width: var(--h-ctl); height: var(--h-ctl); }
+.chip-btn, .chip-btn.sm { height: var(--h-ctl-sm); min-height: 0; padding: 0 14px; font-size: 0.875rem; white-space: nowrap; }
+.chip-x { height: var(--h-ctl-sm); min-height: 0; }
+.link-btn { min-height: var(--h-ctl-sm); }
+
+/* Inputs: the same height as a button. A text box grows with its text. */
+.input, .select, select.input { height: var(--h-ctl); min-height: 0; }
+.check { min-height: var(--h-ctl); }
+
+/* Tabs: every page with parts uses the same bar (ui.tsx Tabs). Small height, wraps on a phone, never scrolls sideways. */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--h-ctl-sm); padding: 0 14px; border: 0; border-radius: var(--r-m);
+  background: var(--surface2); color: var(--ink2); font: inherit; font-size: 0.875rem; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected='true'] { background: var(--ink); color: var(--bg); }
+.tabs .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
+.tabs .dot.bad { background: var(--bad); }
+.tabs .dot.ok { background: var(--ok); }
+.tabs button[aria-selected='true'] .dot { box-shadow: 0 0 0 2px var(--ink); }
+/* Segmented choices inside a page or form (List filters, Light/Dark): the same small height. */
+.seg button { height: var(--h-ctl-sm); min-height: 0; }
+
+/* Cards: one padding. A card that holds rows is flush, and its rows bring their own padding. */
+.card.pad { padding: var(--pad-card); }
+.card.flush { padding: 0; overflow: hidden; }
+.card.flush > .h-card { padding: var(--pad-card) var(--pad-card) 0; }
+.card.flush > .list { border: 0; border-radius: 0; box-shadow: none; }
+.card.flush > .card-foot { padding: 12px var(--pad-card) var(--pad-card); }
+.card.flush > .list + .card-foot { border-top: 1px solid var(--line); padding-top: 12px; }
+.card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.inset { padding: 12px 14px; border-radius: var(--r-m); background: var(--surface2); }
+
+/* Page parts */
+.embed-head { display: flex; flex-direction: column; gap: 12px; }
+.embed-head .toolbar { justify-content: flex-start; }
+.toolbar:empty { display: none; }
+.parts-body { display: flex; flex-direction: column; gap: var(--gap-page); }
+.version-line { text-align: center; margin-top: 24px; }
+.row-kicker { color: var(--ink2); font-size: 0.8125rem; font-weight: 650; }
+.split-row { padding: 0; gap: 0; }
+.split-row > .row { flex: 1; width: auto; min-width: 0; }
+.split-row > .btn { margin-right: 12px; }
+.limits-note { margin: 0; }
+.limits-note.ok { background: var(--ok-soft); }
+.hero-checks { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.hero-checks li { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 99px; background: rgba(255, 255, 255, .12); color: #f7f5ff; font-size: 0.8125rem; font-weight: 600; }
+.hero-checks li.todo { background: rgba(255, 196, 92, .22); }
+.hero .cluster { position: relative; z-index: 1; }
+
+/* Sheets: the head stays put and the body scrolls inside the sheet, which never runs past the screen. */
+.sheet { overscroll-behavior: contain; max-width: 100vw; }
+@media (max-width: 959px) { .sheet { max-height: min(92dvh, calc(100dvh - 12px)); } }
+.sheet-head { position: sticky; top: -10px; z-index: 2; margin: -10px -18px 0; padding: 10px 18px 8px; background: var(--surface); }
+@media (min-width: 960px) { .sheet-head { top: -22px; margin: -22px -26px 0; padding: 22px 26px 10px; } }
+
+/* The phone bar: always on screen at the bottom (the page scrolls above it). */
+@media (max-width: 959px) { .nav { position: sticky; bottom: 0; z-index: 30; } }
+/* Shared pieces that used to be inline styles on single screens. */
+.bullets { margin: 0; padding-left: 18px; }
+.bullets.top { margin-top: 6px; }
+.row.compact { min-height: 0; padding: 10px 16px; }
+.row.compact.top { align-items: flex-start; }
+.tick { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--brand); flex: none; }
+.textarea.short { min-height: 76px; }
+.textarea.mid { min-height: 96px; }
+.textarea.code, .key-out { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8125rem; }
+.key-out { display: block; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--surface); word-break: break-all; user-select: all; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem; max-height: 45vh; overflow: auto; }
+.pick-grid > button { padding: .3rem; text-align: left; }
+.pick-name { display: block; font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transcript.scroll { max-height: 280px; overflow: auto; }
+.listbox { position: absolute; z-index: 20; left: 0; right: 0; max-height: 240px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); box-shadow: var(--shadow-2); }
+.listbox .option { padding: 8px 10px; cursor: pointer; border-radius: var(--r-s); }
+.listbox .option.on { font-weight: 600; background: var(--brand-soft); }
+.pad-s { padding: 12px 16px; margin: 0; }
+.color-in { width: 3rem; height: var(--h-ctl-sm); padding: 0; border: 0; background: none; }
+.logo-prev { width: 5rem; height: 5rem; object-fit: contain; background: #fff; border-radius: 10px; border: 1px solid var(--line); }
+.logo-sm { width: 4rem; height: 4rem; object-fit: contain; }
+.kit-preview { display: flex; align-items: center; gap: 1rem; padding: 1.25rem; border-radius: 12px; }
+.kit-title { font-size: 1.7rem; font-weight: 800; line-height: 1.1; }
+.kit-bar { height: 4px; width: 48px; margin: .5rem 0; }
+.bo-msg { position: relative; left: 0; right: 0; padding: .35rem .75rem; text-align: center; color: #fff; font-size: clamp(0.55rem, 5cqw, 1.1rem); }
+.bo-msg.on-pic { position: absolute; bottom: 10%; background: rgba(0, 0, 0, .66); }
+.bo-empty { color: rgba(255, 255, 255, .45); font-size: clamp(0.55rem, 5cqw, 0.9rem); }
+/* Every card has the one padding, whatever else it is; a card with edge-to-edge content says so with .flush. */
+.card:not(.flush) { padding: var(--pad-card); }
+.pw .icon-btn { width: var(--h-ctl-sm); height: var(--h-ctl-sm); right: 4px; }
+/* A row whose control wraps under its title when the screen (or the text size) leaves no room beside it. */
+.row.wrap-row { flex-wrap: wrap; }
+.row.wrap-row > .row-main { flex: 1 1 9rem; }
+.row.wrap-row > .select, .row.wrap-row > .input { flex: 1 1 14rem; width: auto; min-width: 0; max-width: 100%; }
+/* Segmented choices wrap instead of running off a phone at large text. */
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
+.seg button { flex: 1 0 auto; }
+/* Long words (file paths, links, keys) break instead of pushing the page sideways. */
+.page code, .sheet code, .page a { overflow-wrap: anywhere; }

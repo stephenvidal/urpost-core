@@ -57,7 +57,7 @@ export function RecordingPanel({ c }: { c: Content }) {
       )}
       {skips && feed.gaps.length > 0 && (
         <details><summary className="faint" style={{ cursor: 'pointer' }}>Where it skips ({feed.gaps.length})</summary>
-          <ul className="muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{feed.gaps.map((g, i) => <li key={i}>At {hms(g.at)}: {Math.round(g.missing_s)} s missing</li>)}</ul>
+          <ul className="muted bullets top">{feed.gaps.map((g, i) => <li key={i}>At {hms(g.at)}: {Math.round(g.missing_s)} s missing</li>)}</ul>
         </details>
       )}
       {problem && <Notice tone="bad">{problem}</Notice>}

@@ -114,9 +114,19 @@ function groupParts(r: LimitsReport): [string, StatusPart[]][] {
 }
 
 /** Home: one quiet line when a limit is past 80% or a part is broken. Only for those who may open the page. */
-export function LimitsNote() {
+export function LimitsNote({ always = false }: { always?: boolean }) {
   const { me, go } = useStore()
   const { data } = useLoad(() => (can(me, 'limits.read') ? api.limits() : Promise.resolve(null)))
+  if (data && always && !data.near.length && !data.broken.length) return (
+    <button className="card limits-note ok" onClick={() => go('health')}>
+      <Glyph name="check" tone="ok" />
+      <span className="row-main">
+        <span className="row-title">Everything is working</span>
+        <span className="muted">{data.parts.length} parts answered · nothing near a limit</span>
+      </span>
+      <span className="chev"><Icon name="chevron" size={20} /></span>
+    </button>
+  )
   if (!data || (!data.near.length && !data.broken.length)) return null
   const near = data.meters.filter((m) => data.near.includes(m.key))
   const broken = data.parts.filter((p) => p.state === 'broken')
@@ -125,7 +135,7 @@ export function LimitsNote() {
     ...near.map((m) => `${m.label} at ${Math.round(m.pct ?? 0)}%`),
   ]
   return (
-    <button className={`card limits-note ${broken.length ? 'bad' : 'warn'}`} onClick={() => go('limits')}>
+    <button className={`card limits-note ${broken.length ? 'bad' : 'warn'}`} onClick={() => go('health')}>
       <Glyph name={broken.length ? 'alert' : 'shield'} tone={broken.length ? 'bad' : 'warn'} />
       <span className="row-main">
         <span className="row-title">{broken.length ? 'Something needs a look' : 'Nearly at a limit'}</span>

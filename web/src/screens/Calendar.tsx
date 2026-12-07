@@ -3,8 +3,8 @@ import { api, can, type Entry } from '../api'
 import { useStore } from '../store'
 import { OpenSlots, SchedulesPanel } from './Services'
 import { ScheduleWizard } from './ScheduleWizard'
-import { PreflightTab, ReceiptTab, ServiceTabBar, useBroadcast, type SvcTab } from './ServiceTabs'
-import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, Notice, PageHead, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
+import { StreamboxCard } from './Streambox'
+import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, Notice, PageHead, Pill, Sheet, Skeleton, Tabs, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
 
 type View = 'upcoming' | 'past' | 'month' | 'schedules'
 const VIEWS: { id: View; label: string }[] = [{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }, { id: 'month', label: 'Calendar' }, { id: 'schedules', label: 'Schedules' }]
@@ -14,7 +14,7 @@ const LABEL: Record<Entry['status'], string> = { scheduled: 'Scheduled', publish
 /** Older broadcasts stored times as "…+00:00Z", which Date can't read; drop the stray Z. */
 
 export function ServicesScreen() {
-  const { me, content, entries, channels, ready, open, clearOpen } = useStore()
+  const { me, content, entries, channels, ready, open, clearOpen, go } = useStore()
   const [view, setView] = useState<View>('upcoming')
   const [entryId, setEntryId] = useState<number | null>(null)
   const [scheduling, setScheduling] = useState<boolean | number | 'classic'>(false)
@@ -47,12 +47,11 @@ export function ServicesScreen() {
       <PageHead eyebrow={me.org.name} title="Services" help={`services.${view}`}>
         {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule a service</button>}
       </PageHead>
-      <div><div className="seg" role="group" aria-label="View">
-        {VIEWS.map((v) => <button key={v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)}>{v.label}</button>)}
-      </div></div>
+      <Tabs label="Services" tabs={VIEWS} value={view} onChange={setView} />
+      {view === 'upcoming' && <StreamboxCard />}
       {view === 'upcoming' && <OpenSlots />}
       {view === 'schedules' && <SchedulesPanel />}
-      {view === 'month' && <MonthView onOpen={setEntryId} />}
+      {view === 'month' && <MonthView onOpen={(id) => { const x = entries.find((v) => v.id === id); if (x?.live) go('service', { content: x.content_id }); else setEntryId(id) }} />}
 
       {view !== 'schedules' && view !== 'month' && (!ready ? <Skeleton rows={3} /> : days.length === 0 ? (
         view === 'upcoming' ? (
@@ -70,7 +69,7 @@ export function ServicesScreen() {
             <div className="date"><b>{Number(dd)}</b><span>{mon}</span></div>
             <div className="list">
               {d.items.map((e) => (
-                <button className="row" key={e.id} onClick={() => setEntryId(e.id)}>
+                <button className="row" key={e.id} onClick={() => (e.live ? go('service', { content: e.content_id }) : setEntryId(e.id))}>
                   <span className="time">{timeOf(e.scheduled_at, tz)}</span>
                   <span className="row-main">
                     <span className="row-title">{title(e.content_id)}</span>
@@ -91,8 +90,8 @@ export function ServicesScreen() {
   )
 }
 
-function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
-  const { me, content, channels, refresh, go } = useStore()
+export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
+  const { me, content, channels, refresh } = useStore()
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
@@ -101,18 +100,9 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const edit = can(me, 'schedule.edit')
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await refresh() }, msg)
-  const { b, reload } = useBroadcast(e.live ? e.id : null)
-  const [tab, setTab] = useState<SvcTab>(() => (e.live && !['scheduled', 'held'].includes(e.status) ? 'receipt' : 'details'))
   const c = content.find((x) => x.id === e.content_id)
-  if (e.live && tab !== 'details') return (
-    <Sheet title={t} eyebrow={`${dateLong(e.scheduled_at, tz)} · ${timeOf(e.scheduled_at, tz)}`} onClose={onClose}>
-      <ServiceTabBar tab={tab} onTab={setTab} b={b} />
-      {tab === 'preflight' ? <PreflightTab entryId={e.id} b={b} reload={reload} /> : <ReceiptTab entryId={e.id} b={b} reload={reload} />}
-    </Sheet>
-  )
   return (
     <Sheet title={t} eyebrow={`${dateLong(e.scheduled_at, tz)} · ${timeOf(e.scheduled_at, tz)}`} onClose={onClose}>
-      {e.live && <ServiceTabBar tab={tab} onTab={setTab} b={b} />}
       <div className="cluster">{!e.live && <Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill>}<span className="faint">Revision {e.rev} · {tz}</span></div>
       {e.note && <div className="notice warn"><Icon name="alert" size={18} /><div>{e.note}</div></div>}
       {e.live && c && (
@@ -120,7 +110,7 @@ function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
           <span className="row-title">{c.revisions.find((r) => r.rev === e.rev)?.title || c.title}</span>
           {(() => { const body = c.revisions.find((r) => r.rev === e.rev)?.body ?? ''; return body.trim() ? <p className="muted" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{body.length > 280 ? `${body.slice(0, 280)}…` : body}</p> : <span className="faint">No description.</span> })()}
           <span className="faint">Goes to {e.destinations.map(channelName).join(', ') || 'no channel yet'}. </span>
-          <div><button className="btn sm" onClick={() => { onClose(); go('content', { content: c.id }) }}><Icon name="edit" size={16} />Open the service</button></div>
+          
         </div>
       )}
       {!e.live && <div className="stack">

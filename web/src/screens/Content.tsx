@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
-import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, timeOf, useDo, useLoad, useToast } from '../ui'
+import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, Tabs, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer, JobStatus } from './Library'
 import { Board, MakePostsSheet, WritingNow } from './Board'
@@ -36,6 +36,8 @@ export function ContentScreen() {
   const pick = (v: View) => { setView(v); try { localStorage.setItem('urpost.postsView', v) } catch { /* a remembered view is a convenience only */ } }
   const tz = me.org.timezone
 
+  // A live service has its own page; posts open in their sheet.
+  const openItem = (id: number) => { const c = content.find((x) => x.id === id); if (c && c.kind === 'broadcast' && c.media_id) go('service', { content: id }); else setSelected(id) }
   useEffect(() => {
     if (open?.content) { setSelected(open.content); clearOpen() }
     else if (open?.makePosts || open?.waiting) { setMaking(open.makePosts ?? true); clearOpen() }
@@ -55,12 +57,9 @@ export function ContentScreen() {
         {can(me, 'jobs.create') && <button className="btn" onClick={() => setMaking(true)}><Icon name="spark" size={18} />Make posts from a service</button>}
         {can(me, 'content.write') && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New post</button>}
       </PageHead>
-      <div className="cluster"><div className="seg" role="group" aria-label="View">
-        <button aria-pressed={view === 'board'} onClick={() => pick('board')}>Board</button>
-        <button aria-pressed={view === 'list'} onClick={() => pick('list')}>List</button>
-      </div></div>
-      <WritingNow onOpen={setSelected} />
-      {view === 'board' && (ready ? <Board onOpen={setSelected} onMake={() => setMaking(true)} /> : <Skeleton rows={4} />)}
+      <Tabs label="Posts" tabs={[{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }]} value={view} onChange={pick} />
+      <WritingNow onOpen={openItem} />
+      {view === 'board' && (ready ? <Board onOpen={openItem} onMake={() => setMaking(true)} /> : <Skeleton rows={4} />)}
       {view === 'list' && <div><div className="seg" role="group" aria-label="Filter">
         {(['all', 'needs', 'approved', ...(archived.length || filter === 'archived' ? ['archived'] : [])] as Filter[]).map((f) => (
           <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'needs' ? 'Needs approval' : f === 'approved' ? 'Approved' : 'Archived'}</button>
@@ -81,7 +80,7 @@ export function ContentScreen() {
             const st = stageOf(c, entries)
             const last = c.revisions[c.revisions.length - 1]
             return (
-              <button className="row" key={c.id} onClick={() => setSelected(c.id)}>
+              <button className="row" key={c.id} onClick={() => openItem(c.id)}>
                 <Glyph name={c.kind === 'post' ? 'content' : 'video'} tone={STAGE_TONE[st] === 'warn' ? 'warn' : ''} />
                 <span className="row-main">
                   <span className="row-title">{c.title || `Content ${c.id}`}</span>
@@ -95,7 +94,7 @@ export function ContentScreen() {
         </div>
       ))}
 
-      {making !== false && <MakePostsSheet focus={typeof making === 'number' ? making : undefined} onOpen={setSelected} onClose={() => setMaking(false)} />}
+      {making !== false && <MakePostsSheet focus={typeof making === 'number' ? making : undefined} onOpen={openItem} onClose={() => setMaking(false)} />}
       {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { const id = current?.id; setSelected(null); go('calendar', { schedule: id ?? true }) }} />}
       {creating && <NewSheet onClose={() => setCreating(false)} onSaved={async (c) => { await refresh(); setCreating(false); setSelected(c.id) }} />}
     </>
@@ -111,14 +110,11 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   const [name, setName] = useState(c.title)
   const savedVersions = () => ({ ...((last.data?.versions ?? {}) as Partial<Record<Platform, string>>) })
   const [versions, setVersions] = useState<Partial<Record<Platform, string>>>(savedVersions)
-  const [archiving, setArchiving] = useState(false)
   const { busy, run } = useDo()
   const st = stageOf(c, entries)
   const service = c.kind === 'broadcast' && !!c.media_id
   const airs = c.airs ?? null
   const onCalendar = !!airs && (airs.state === 'scheduled' || airs.state === 'held' || airs.state === 'publishing')
-  const upcoming = entries.filter((e) => e.content_id === c.id && (e.status === 'scheduled' || e.status === 'held'))
-  const sending = entries.some((e) => e.content_id === c.id && e.status === 'publishing')
   const svcEntry = service ? serviceEntry(entries, c.id) : null
   const { b: bc, reload: reloadBc } = useBroadcast(svcEntry?.id ?? null)
   const [tab, setTab] = useState<SvcTab>('details')
@@ -216,7 +212,24 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           </div>
         </div>
       )}
-      {!editing && can(me, 'schedule.edit') && (
+      {!editing && <ArchiveZone c={c} onDone={onClose} />}
+      <History c={c} />
+      </>}
+    </Sheet>
+  )
+}
+
+/** Archive: puts a post or service away (never deletes); cancels what is scheduled for it after saying so. */
+export function ArchiveZone({ c, onDone }: { c: Content; onDone: () => void }) {
+  const { me, entries, refresh } = useStore()
+  const tz = me.org.timezone
+  const [archiving, setArchiving] = useState(false)
+  const { busy, run } = useDo()
+  const upcoming = entries.filter((e) => e.content_id === c.id && (e.status === 'scheduled' || e.status === 'held'))
+  const sending = entries.some((e) => e.content_id === c.id && e.status === 'publishing')
+  const onClose = onDone
+  return (<>
+      {can(me, 'schedule.edit') && (
         <div className="danger-zone stack-s">
           <p className="eyebrow">Archive</p>
           {sending ? <p className="muted">It's being sent right now. You can archive it once that's done.</p>
@@ -234,6 +247,14 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
             ) : <div><button className="btn quiet danger" onClick={() => setArchiving(true)}>Archive</button></div>}
         </div>
       )}
+  </>)
+}
+
+/** Every revision, newest first, with who made it and whether it was approved. */
+export function History({ c }: { c: Content }) {
+  const { me } = useStore()
+  const tz = me.org.timezone
+  return (<>
       {c.revisions.length > 1 && (
         <div className="stack">
           <p className="eyebrow"><Icon name="history" size={14} /> History</p>
@@ -250,14 +271,12 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           </div>
         </div>
       )}
-      </>}
-    </Sheet>
-  )
+  </>)
 }
 
 /** One line on where a live service stands: on the calendar (and with which version), the weekly date it takes once
  *  approved, or not dated yet. Moving it is done on its calendar entry, so it is never scheduled a second time. */
-function ServiceWhen({ c, airs, onSchedule }: { c: Content; airs: Airs | null; onSchedule: () => void }) {
+export function ServiceWhen({ c, airs, onSchedule }: { c: Content; airs: Airs | null; onSchedule: () => void }) {
   const { me, go } = useStore()
   const tz = me.org.timezone
   const last = c.revisions[c.revisions.length - 1]
@@ -315,7 +334,7 @@ function ServiceWhen({ c, airs, onSchedule }: { c: Content; airs: Airs | null; o
 }
 
 /** Before approving a service: what is still missing, so one approval covers everything instead of approving again. */
-function ApproveHint({ c, airs }: { c: Content; airs: Airs | null }) {
+export function ApproveHint({ c, airs }: { c: Content; airs: Airs | null }) {
   const last = c.revisions[c.revisions.length - 1]
   const missing = [!last.body.trim() && 'a description', !last.thumbnail_id && 'a thumbnail'].filter(Boolean) as string[]
   return (
@@ -351,7 +370,7 @@ function TeachVoice({ c }: { c: Content }) {
   )
 }
 
-function AIDetails({ c }: { c: Content }) {
+export function AIDetails({ c }: { c: Content }) {
   const { me, channels } = useStore()
   const mayTeach = can(me, 'brand.write')
   const ai = aiOf(c.revisions[0])
@@ -428,7 +447,7 @@ function seconds(t: string): number | null {
 
 /** How the service begins and ends on air: keep the recording's own intro or play the church's intro slot and start
  *  where the message begins (never cutting the first words), and whether the closing follows. No revision, no re-render. */
-function IntroClosingPanel({ c }: { c: Content }) {
+export function IntroClosingPanel({ c }: { c: Content }) {
   const { me, go } = useStore()
   const st = useLoad(() => api.serviceProgram(c.id))
   const { busy, run } = useDo()
@@ -462,7 +481,7 @@ function IntroClosingPanel({ c }: { c: Content }) {
     <div className="stack-s" data-testid="program-panel">
       <span className="eyebrow">Intro and closing</span>
       {v.on_air && <Notice>On air now with the order it started with. Changes here apply to the next time it airs.</Notice>}
-      <div className="card stack-s" style={{ padding: '.6rem .75rem' }}>
+      <div className="inset stack-s">
         <span className="faint">On air, in order</span>
         <span className="row-title" style={{ overflowWrap: 'anywhere' }}>{order.join('  →  ')}</span>
         <span className="faint">{clock(v.total)} in all</span>
@@ -509,13 +528,13 @@ function IntroClosingPanel({ c }: { c: Content }) {
             <div className="stack-s">
               {skipped.length > 0 && (
                 <details><summary className="faint">Skipped before the start ({skipped.length} {skipped.length === 1 ? 'line' : 'lines'})</summary>
-                  <ul className="muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{skipped.slice(-6).map((l, i) => <li key={i}>{clock(l.start)} {l.text}</li>)}</ul>
+                  <ul className="muted bullets top">{skipped.slice(-6).map((l, i) => <li key={i}>{clock(l.start)} {l.text}</li>)}</ul>
                 </details>
               )}
               {after.length > 0 && (
                 <div className="stack-s">
                   <span className="faint">First words after it</span>
-                  <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{after.map((l, i) => <li key={i}><span className="num">{clock(l.start)}</span> “{l.text}”</li>)}</ul>
+                  <ul className="muted bullets">{after.map((l, i) => <li key={i}><span className="num">{clock(l.start)}</span> “{l.text}”</li>)}</ul>
                 </div>
               )}
             </div>
@@ -528,7 +547,7 @@ function IntroClosingPanel({ c }: { c: Content }) {
         <span className="row-main"><span className="row-title">Play the closing after the service</span>
           <span className="faint">{v.slots.closing ? 'Your closing slide or video, after the last second of the service.' : 'No closing is set yet in Settings › Intro and closing.'}</span></span>
       </label>
-      {v.notes.length > 0 && <ul className="faint" style={{ margin: 0, paddingLeft: 18 }}>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      {v.notes.length > 0 && <ul className="faint bullets">{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
       <span className="faint">
         {v.choice.own ? 'Set for this service.' : `Follows the church's choice for new services (${v.default === 'own' ? 'keep the recording\'s intro' : 'use the intro from Settings'}).`}
         {' '}This changes no revision and needs no approval: the service video itself is untouched.
@@ -542,7 +561,7 @@ const RADIO = { width: 20, height: 20, marginTop: 2, accentColor: 'var(--brand)'
 
 /** The clip's video: the one the latest revision carries (what gets approved and posted), and the cut to make another. */
 /** The service's cinematic version: make one, follow it, watch it, and choose which video the service airs. */
-function CinematicPanel({ c }: { c: Content }) {
+export function CinematicPanel({ c }: { c: Content }) {
   const { me, refresh } = useStore()
   const st = useLoad(() => api.cinematic(c.id))
   const { busy, run } = useDo()
@@ -582,7 +601,7 @@ function CinematicPanel({ c }: { c: Content }) {
           </span>
           {!!info?.dropped?.length && (
             <details><summary className="faint">Left out ({info.dropped.length})</summary>
-              <ul className="muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{info.dropped.map((d, i) => <li key={i}>{d[0]}: “{d[1]}” ({d[2]})</li>)}</ul>
+              <ul className="muted bullets top">{info.dropped.map((d, i) => <li key={i}>{d[0]}: “{d[1]}” ({d[2]})</li>)}</ul>
             </details>
           )}
         </>

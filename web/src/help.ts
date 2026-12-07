@@ -14,6 +14,50 @@ export type Topic = {
 }
 
 export const HELP: Record<string, Topic> = {
+  service: {
+    title: 'A service',
+    what: 'One page for everything about one service, in the order the week happens.',
+    how: ['Overview says whether it is ready to air, when it airs and whether it is approved.', 'What airs is the recording, the intro and closing, blackouts and the cinematic version.', 'Words and thumbnail are the title, description and picture people see on YouTube and Facebook.', 'Go live has the channels, the checks before it airs, Plan B, the control room and the receipt.', 'After has the transcript, the posts made from it and how many people it reached.'],
+    admin: 'Review and approve covers this exact revision: its words, video and thumbnail. Any later change needs approving again.',
+    producer: 'You can prepare everything and schedule it. An Admin approves before it airs.',
+    limited: 'You can read everything about the service. Changing it belongs to Producers and Admins.',
+  },
+  'service.overview': { title: 'Overview', what: 'Whether this service is ready to air, when it airs, and its approval.', how: ['Each missing line has its fix beside it.', 'When it airs shows its date, or the weekly date it takes once approved.', 'History lists every revision and who approved it.'], admin: 'Review and approve opens the exact revision, with its words, video and thumbnail.', producer: 'An Admin approves. You can see what is still missing and fix it.' },
+  'service.airs': { title: 'What airs', what: 'What viewers see, in the order it plays.', how: ['Recording: the video that airs, or a replacement such as the SD-card copy.', 'Intro and closing: your church intro and closing card around it.', 'Blackouts: parts hidden on air, faded to black with the sound off.', 'Cinematic version: a study re-made with each scripture on screen.'], admin: 'A new recording or cinematic version is a new revision and needs approving. Intro, closing and blackouts only change how it airs.' },
+  'service.words': { title: 'Words and thumbnail', what: 'The title, description and thumbnail people see on YouTube and Facebook.', how: ['Edit the words, or write them from the transcript.', 'Choose a thumbnail: auto-design, last week\'s, or one from Studio.'], producer: 'Saving makes a new revision. An Admin approves it.' },
+  'service.golive': { title: 'Go live', what: 'Where the service goes and everything about going live.', how: ['Where it goes lists each channel and whether its login works.', 'Checks before it airs run the day before, an hour before and 15 minutes before, or now.', 'Plan B is the kit for going live by hand if urPost can\'t.', 'While it is on air, the control room opens from here; after, the receipt shows what happened.'] },
+  'service.after': { title: 'After', what: 'What comes from the service once it aired.', how: ['Transcript: whether it is made and checked.', 'Posts from this service: clips, quotes, reminders and study notes, each approved on its own.', 'Reach: how many people watched live and on replay.'] },
+  presets: {
+    title: 'Service presets',
+    what: 'How each kind of service is usually made. A schedule uses them, and every service can still change its own.',
+    how: ['Schedules lists each schedule with its kind, streambox week, privacy, channels and the posts it makes.', 'Intro and closing are played around every live service.', 'Blackouts are the looks used when part of a service is hidden.', 'Cinematic study decides which services are re-made as a scripture video.'],
+    admin: 'You can change all of these. Nothing here changes a service that is already approved.',
+    producer: 'You can see how services are made. An owner or admin changes these.',
+  },
+  'presets.kinds': { title: 'Schedules', what: 'Each schedule and what it makes.', how: ['Open a schedule to change its day, time, channels, privacy or post plan in Services › Schedules.'] },
+  'presets.program': { title: 'Intro and closing', what: 'Your church intro and closing, played around every live service.', how: ['Pick a library video or picture for each.', 'Each service can keep its own intro instead.'] },
+  'presets.blackouts': { title: 'Blackouts', what: 'How a hidden part of a live service looks and sounds.', how: ['Fade to black, or a card with a message.', 'Add the times to hide on each service under What airs.'] },
+  'presets.cinematic': { title: 'Cinematic study', what: 'Which services are re-made as a calm video with each scripture on screen.', how: ['Choose the kinds of service, and whether transcripts and the video are made by themselves.'] },
+  ai: {
+    title: 'AI providers',
+    what: 'One key for writing and one for pictures. Every feature uses these, each with a monthly limit.',
+    how: ['Writing is used by Ask urPost, writing posts, AI drafts, the transcript check and the cinematic study.', 'Pictures makes backgrounds for thumbnails and posts. You can keep people out of every picture.'],
+    admin: 'Keys are sealed and shown only as set, with their last four characters.',
+  },
+  'ai.writing': { title: 'Writing', what: 'The text AI every feature uses.', how: ['Pick a provider and model, paste the key, Test it, and set a monthly limit.'] },
+  'ai.pictures': { title: 'Pictures', what: 'The picture service for backgrounds.', how: ['Paste the key, set a monthly limit, and choose whether faces are allowed.'] },
+  health: {
+    title: 'Storage and health',
+    what: 'Whether every part of urPost is working, how full everything is, where recordings live, and the backups.',
+    how: ['Status and limits shows each meter and when each part last answered.', 'Storage shows where recordings live and when aired ones move to the NAS.', 'Backups shows the nightly backup and its off-site copy.', 'Ready to go live lists what must be set up before a real church service.'],
+    admin: 'You can change the storage rules and run a backup now.',
+    limited: 'You can read every part. Changing the rules belongs to owners and admins.',
+  },
+  'health.status': { title: 'Status and limits', what: 'How close the church is to each limit, and each part\'s last sign of life.', how: ['Amber is near a limit; red is a part that stopped answering.'] },
+  'health.storage': { title: 'Storage', what: 'Where recordings live and when they move.', how: ['Aired recordings move to the NAS after the wait you set.'] },
+  'health.backups': { title: 'Backups', what: 'The nightly backup and its encrypted off-site copy.', how: ['Run one now, or check when the last one finished.'] },
+  'health.ready': { title: 'Ready to go live', what: 'What must be set up before a real service goes out from here.', how: ['Every line turns green on its own once it is set up.'] },
+  'studio.voice': { title: 'Brand voice', what: 'How posts should sound, written down once. Every AI draft follows the approved version.', how: ['Change the draft, then an Admin approves it.', 'Learned from your edits lists what urPost noticed you change.'] },
   home: {
     title: 'Home',
     what: 'The page to start the week from: what is on air now, the next service, and what needs a person.',
@@ -277,5 +321,5 @@ export const HELP: Record<string, Topic> = {
 export const TOPIC_BY_TITLE: Record<string, string> = {
   Home: 'home', Services: 'services', 'Control room': 'live', Posts: 'posts', Studio: 'studio', Settings: 'settings', 'Church details': 'church', 'Cinematic Bible study': 'cinematic', 'Intro and closing': 'program', Blackouts: 'blackouts',
   'Your account': 'account', Appearance: 'appearance', 'Recently removed': 'bin', 'Shared links': 'shares', 'Brand voice': 'brand', Team: 'people', Channels: 'channels',
-  Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups', 'Limits and status': 'limits', Storage: 'storage',
+  Streambox: 'streambox', Alerts: 'alerts', 'Ready for a real service?': 'cutover', 'Ask urPost': 'askai', 'AI pictures': 'pictures', 'Add-ons': 'addons', Backups: 'backups', 'Limits and status': 'limits', Storage: 'storage', 'Service presets': 'presets', 'AI providers': 'ai', 'Storage and health': 'health', Service: 'service', 'Channels and website player': 'channels',
 }

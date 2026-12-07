@@ -242,7 +242,7 @@ function DraftEditor({ state, onChanged }: { state: BrandState; onChanged: () =>
           <div className="stack-s"><span className="eyebrow">Rules</span>
             <div className="list">
               {f.learned.map((x, i) => (
-                <div className="row" key={x} style={{ minHeight: 0, padding: '8px 14px' }}>
+                <div className="row compact" key={x}>
                   <span className="row-main">{x}</span>
                   {editable && <button className="icon-btn" aria-label={`Remove “${x}”`} onClick={() => set({ learned: f.learned.filter((_, j) => j !== i) })}><Icon name="x" size={18} /></button>}
                 </div>
@@ -254,7 +254,7 @@ function DraftEditor({ state, onChanged }: { state: BrandState; onChanged: () =>
           <div className="stack-s"><span className="eyebrow">Doesn't sound like us</span>
             <div className="list">
               {f.not_like_us.map((x, i) => (
-                <div className="row" key={i} style={{ minHeight: 0, padding: '10px 14px', alignItems: 'flex-start' }}>
+                <div className="row compact top" key={i}>
                   <span className="row-main">
                     <span className="muted" style={{ overflowWrap: 'anywhere' }}>“{x.text.length > 220 ? `${x.text.slice(0, 220)}…` : x.text}”</span>
                     <span className="faint">{[PLATFORM_LABEL[x.platform as keyof typeof PLATFORM_LABEL] ?? x.platform, x.why].filter(Boolean).join(' · ')}</span>
@@ -325,7 +325,7 @@ function Text({ label, value, onChange, hint, multiline, disabled }: { label: st
   return (
     <label className="field"><span>{label}</span>
       {multiline
-        ? <textarea className="textarea" rows={2} style={{ minHeight: 76 }} disabled={disabled} value={value} placeholder={hint} onChange={(e) => onChange(e.target.value)} />
+        ? <textarea className="textarea short" rows={2} disabled={disabled} value={value} placeholder={hint} onChange={(e) => onChange(e.target.value)} />
         : <input className="input" disabled={disabled} value={value} placeholder={hint} onChange={(e) => onChange(e.target.value)} />}
     </label>
   )
@@ -339,7 +339,7 @@ function ListField({ label, value, onChange, hint, comma, disabled }: { label: s
     <label className="field"><span>{label}</span>
       {comma
         ? <input className="input" disabled={disabled} value={text} placeholder={hint} onChange={(e) => update(e.target.value)} />
-        : <textarea className="textarea" rows={3} style={{ minHeight: 96 }} disabled={disabled} value={text} placeholder={hint} onChange={(e) => update(e.target.value)} />}
+        : <textarea className="textarea mid" rows={3} disabled={disabled} value={text} placeholder={hint} onChange={(e) => update(e.target.value)} />}
     </label>
   )
 }

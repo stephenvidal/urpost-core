@@ -37,8 +37,8 @@ export function ModelPicker({ value, onChange, body, ready, listModels, test }: 
             onFocus={() => { setOpen(true); setQ('') }} onBlur={() => setTimeout(() => setOpen(false), 150)}
             onChange={(e) => { setRes(null); setQ(e.target.value); setOpen(true); onChange(e.target.value) }} />
           {open && shownModels.length > 0 && (
-            <ul role="listbox" className="card" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, maxHeight: 240, overflowY: 'auto', margin: 0, padding: 4, listStyle: 'none' }}>
-              {shownModels.map((m) => <li key={m} role="option" aria-selected={m === value} style={{ padding: '8px 10px', cursor: 'pointer', fontWeight: m === value ? 600 : 400 }}
+            <ul role="listbox" className="listbox">
+              {shownModels.map((m) => <li key={m} role="option" aria-selected={m === value} className={m === value ? 'option on' : 'option'}
                 onMouseDown={(e) => { e.preventDefault(); setRes(null); onChange(m); setQ(''); setOpen(false) }}>{m}</li>)}
             </ul>
           )}

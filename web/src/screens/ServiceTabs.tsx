@@ -21,15 +21,16 @@ export function serviceEntry(entries: Entry[], contentId: number): Entry | null 
 }
 
 export function useBroadcast(entryId: number | null) {
-  const bc = useLoad(() => (entryId ? api.broadcast(entryId).catch(() => null) : Promise.resolve(null)))
-  const b: Broadcast | null = bc.data ?? null
+  const bc = useLoad(() => (entryId ? api.broadcast(entryId).then((b) => ({ b }), () => ({ b: null })) : Promise.resolve({ b: null })))
+  const b: Broadcast | null = bc.data?.b ?? null
+  const loaded = bc.data !== null
   const running = b ? ['starting', 'live', 'finalizing'].includes(b.status) || b.checking : false
   useEffect(() => {
     if (!entryId) return
     const t = window.setInterval(() => void bc.reload(), running ? 5000 : 20000)  // health refreshes while on air
     return () => window.clearInterval(t)
   }, [running, bc.reload, entryId])
-  return { b, reload: bc.reload }
+  return { b, loaded, reload: bc.reload }
 }
 
 const latestCheck = (b: Broadcast | null) => (b ? Object.values(b.checks).sort((x, y) => stamp(y.at) - stamp(x.at))[0] : undefined)
@@ -70,7 +71,7 @@ export function PreflightTab({ entryId, b, reload }: { entryId: number; b: Broad
           <span className="spread"><span className="eyebrow">{STAGE[stage] ?? stage} · {dateShort(c.at, tz)}, {timeOf(c.at, tz)}</span><Pill tone={c.ok ? 'ok' : 'bad'}>{c.ok ? 'All clear' : 'Problems found'}</Pill></span>
           <div className="list">
             {c.items.map((i) => (
-              <div className="row" key={i.label} style={{ minHeight: 0, padding: '10px 16px' }}>
+              <div className="row compact" key={i.label}>
                 <Icon name={i.ok ? 'check' : 'alert'} size={18} />
                 <span className="row-main"><span className={i.ok ? 'muted' : 'row-title'}>{i.label}</span>{i.detail && <span className="faint">{i.detail}</span>}</span>
               </div>
@@ -183,7 +184,7 @@ export function ReachStats({ entryId, live, room }: { entryId: number; live?: bo
       {r.channels.filter((c) => c.counted).length > 1 && (
         <div className="list">
           {r.channels.filter((c) => c.counted).map((c) => (
-            <div className="row" key={c.channel_id} style={{ minHeight: 0, padding: '8px 14px' }}>
+            <div className="row compact" key={c.channel_id}>
               <span className="row-main">
                 <ChannelTag provider={c.provider} name={c.channel} label />
                 <span className="faint">{live ? `${n(c.live_now)} watching · ` : `${n(c.views)} views · `}{n(c.peak_live)} at most{c.error ? ` · ${c.error}` : ''}</span>

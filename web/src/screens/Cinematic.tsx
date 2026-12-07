@@ -121,7 +121,7 @@ export function CinematicScreen() {
             {v.since && (v.auto_transcribe || v.auto_recreate) && <p className="faint">Only recordings that arrive from now on are picked up. Older ones can be done by hand from their service.</p>}
           </Section>
           <Section title="What stays in your hands">
-            <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>
+            <ul className="muted bullets">
               <li>Nothing airs by itself. The cinematic version is a new revision of the service, and an Admin approves it like any other change.</li>
               <li>The original recording is kept. Its sheet can switch back to it at any time.</li>
               <li>A verse is shown only if it is a real verse, and a key line only if those are the teacher's exact words.</li>

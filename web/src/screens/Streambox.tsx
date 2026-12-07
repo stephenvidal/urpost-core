@@ -133,9 +133,9 @@ export function StreamboxScreen() {
       <Section title="Schedules">
         <div className="list">
           {d.schedules.map((s) => (
-            <div className="row" key={s.id}>
-              <span className="row-main" style={{ minWidth: '9rem' }}><span className="row-title">{s.name}</span></span>
-              <select className="select" style={{ width: 'auto', maxWidth: '60%', flex: '0 1 17rem' }} aria-label={`Recording for ${s.name}`} disabled={busy || !edit} value={s.recording_cadence}
+            <div className="row wrap-row" key={s.id}>
+              <span className="row-main"><span className="row-title">{s.name}</span></span>
+              <select className="select" aria-label={`Recording for ${s.name}`} disabled={busy || !edit} value={s.recording_cadence}
                 onChange={(e) => void run(async () => { await api.changeSeries(s.id, { recording_cadence: e.target.value as Cadence }); await sb.reload() }, 'Saved')}>
                 {CADENCE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>

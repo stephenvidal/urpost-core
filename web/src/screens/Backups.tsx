@@ -19,11 +19,11 @@ export function BackupsScreen() {
       {!s && !error && <Skeleton />}
       {s && (
         <>
-          <section className="card stack-s" style={{ padding: 20, marginBottom: 16 }}>
+          <section className="card pad stack-s">
             <h2>On this server</h2>
             <p className="faint">{s.local_count ? `${s.local_count} nightly backups kept. The newest is ${s.local_age_h} hours old.` : 'No backup has been made yet.'} They hold the database and the key to every stored login, so they must not be the only copy.</p>
           </section>
-          <section className="card stack-s" style={{ padding: 20, marginBottom: 16 }}>
+          <section className="card pad stack-s">
             <h2>Off-site copy in R2 <Pill tone={s.enabled ? 'ok' : ''}>{s.enabled ? 'On' : 'Off'}</Pill></h2>
             <p className="faint">Each nightly backup is encrypted here with a recovery key, then copied to your R2 bucket. The last seven days are kept. Cloudflare only ever sees scrambled data.</p>
             {!s.r2_ready && <Notice>Save your R2 login first: <button className="btn sm" onClick={() => go('streambox')}>Open Streambox</button></Notice>}

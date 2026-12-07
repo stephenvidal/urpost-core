@@ -8,30 +8,25 @@ import { Avatar, DeleteAll, Empty, Field, Glyph, Icon, PageHead, Skeleton, dateS
 type Item = { tab: Tab; icon: IconName; title: string; blurb: string; perm?: string }
 const GROUPS: { title: string; items: Item[] }[] = [
   { title: 'Church', items: [
-    { tab: 'church', icon: 'home', title: 'Church details', blurb: 'Name, time zone, service day and time, and the wording the app uses', perm: 'library.settings' },
-    { tab: 'brand', icon: 'brush', title: 'Brand voice', blurb: 'How posts should sound, and the words to avoid' },
-    { tab: 'people', icon: 'people', title: 'Team', blurb: 'Who can sign in and what they can do', perm: 'people.manage' },
-    { tab: 'channels', icon: 'channels', title: 'Channels', blurb: 'YouTube, Facebook and Instagram logins and the website player', perm: 'channels.manage' },
+    { tab: 'church', icon: 'home', title: 'Church details', blurb: 'Name, time zone, service days and times, usual speaker', perm: 'library.settings' },
+    { tab: 'people', icon: 'people', title: 'Team', blurb: 'Who can sign in, roles and invites', perm: 'people.manage' },
+    { tab: 'appearance', icon: 'sun', title: 'Appearance', blurb: 'Church colour and fonts; your light or dark and text size' },
   ] },
-  { title: 'Going live', items: [
-    { tab: 'streambox', icon: 'mic', title: 'Streambox', blurb: 'Record the church box straight into urPost, and where each recording airs' },
-    { tab: 'alerts', icon: 'bell', title: 'Alerts', blurb: 'What urPost tells you, and where' },
-    { tab: 'cutover', icon: 'check', title: 'Ready for a real service?', blurb: 'What is set up before a church service goes out from here', perm: 'channels.manage' },
+  { title: 'Connections', items: [
+    { tab: 'channels', icon: 'channels', title: 'Channels and website player', blurb: 'YouTube, Facebook, Instagram and the website embed', perm: 'channels.manage' },
+    { tab: 'streambox', icon: 'mic', title: 'Streambox', blurb: 'The church box sends its stream here' },
+    { tab: 'alerts', icon: 'bell', title: 'Alerts', blurb: 'Telegram, email, the prayer team and the outside check' },
   ] },
-  { title: 'AI and storage', items: [
-    { tab: 'storage', icon: 'library', title: 'Storage', blurb: 'Where recordings live (this server, the NAS, R2), and when aired services move off the server', perm: 'limits.read' },
-    { tab: 'limits', icon: 'shield', title: 'Limits and status', blurb: 'Storage, YouTube and AI limits, and when each part last showed it was working', perm: 'limits.read' },
-    { tab: 'askai', icon: 'search', title: 'Ask urPost', blurb: 'The AI key, a monthly spending limit, and what it has used', perm: 'library.settings' },
-    { tab: 'pictures', icon: 'image', title: 'AI pictures', blurb: 'The picture service key, a limit, and no faces', perm: 'library.settings' },
-    { tab: 'blackouts', icon: 'eye', title: 'Blackouts', blurb: 'How a hidden part of a live service looks: fade to black or a card, sound off, a message', perm: 'library.settings' },
-    { tab: 'program', icon: 'video', title: 'Intro and closing', blurb: 'The intro video and closing slide played around every live service', perm: 'library.settings' },
-    { tab: 'cinematic', icon: 'video', title: 'Cinematic Bible study', blurb: 'Which services are re-made as a calm scripture video, and whether it happens by itself', perm: 'library.settings' },
-    { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips and the NAS', perm: 'addons.manage' },
+  { title: 'Services', items: [
+    { tab: 'presets', icon: 'video', title: 'Service presets', blurb: 'Intro and closing, blackouts, the cinematic study and what each schedule makes' },
   ] },
-  { title: 'Housekeeping', items: [
-    { tab: 'backups', icon: 'bin', title: 'Backups', blurb: 'The nightly backup and its encrypted off-site copy in R2', perm: 'library.settings' },
-    { tab: 'shares', icon: 'share', title: 'Shared links', blurb: 'Private links that let someone watch or listen without signing in', perm: 'library.write' },
-    { tab: 'appearance', icon: 'sun', title: 'Appearance', blurb: 'Theme, light or dark' },
+  { title: 'AI', items: [
+    { tab: 'ai', icon: 'spark', title: 'AI providers', blurb: 'The writing and picture keys, monthly limits, no faces', perm: 'library.settings' },
+  ] },
+  { title: 'System', items: [
+    { tab: 'health', icon: 'shield', title: 'Storage and health', blurb: "Every part's status, limits, where files live, backups", perm: 'limits.read' },
+    { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips, cinematic and the NAS', perm: 'addons.manage' },
+    { tab: 'shares', icon: 'share', title: 'Shared links', blurb: 'Private links to watch or listen without signing in', perm: 'library.write' },
     { tab: 'bin', icon: 'bin', title: 'Recently removed', blurb: 'Bring back what was removed in the last 30 days' },
   ] },
 ]
@@ -67,7 +62,7 @@ export function SettingsScreen() {
           </section>
         )
       })}
-      <p className="faint" style={{ textAlign: 'center', marginTop: 24 }}>urPost version <span className="num">{BUILD}</span></p>
+      <p className="faint version-line">urPost version <span className="num">{BUILD}</span></p>
     </>
   )
 }

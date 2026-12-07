@@ -36,9 +36,9 @@ export function LogoPicker({ images, current, canUpload, onClose, onUse }: {
           : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(6.5rem, 1fr))', gap: '.6rem', maxHeight: '45vh', overflow: 'auto' }}>
             {shown.map((m) => (
               <button key={m.id} type="button" className="tile" aria-pressed={picked?.id === m.id} title={m.title} onClick={() => setPicked(m)}
-                style={{ outline: picked?.id === m.id ? '3px solid var(--brand)' : m.id === current ? '2px dashed var(--brand)' : 'none', padding: '.3rem', textAlign: 'left' }}>
+                style={{ outline: picked?.id === m.id ? '3px solid var(--brand)' : m.id === current ? '2px dashed var(--brand)' : 'none' }}>
                 <img src={`/api/library/${m.id}/file?inline=true`} alt={m.alt || m.title} loading="lazy" style={{ width: '100%', aspectRatio: '1', objectFit: 'contain', background: '#fff', borderRadius: 6 }} />
-                <span className="faint" style={{ display: 'block', fontSize: '.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.id === current ? 'Current · ' : ''}{m.title}</span>
+                <span className="faint pick-name">{m.id === current ? 'Current · ' : ''}{m.title}</span>
               </button>
             ))}
           </div>}
