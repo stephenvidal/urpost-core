@@ -1,0 +1,66 @@
+# What is proven, and what has only met fakes
+
+The development notes said "not yet run" 43 times. On Dec 7, 2026 every one of them was checked against what
+production itself recorded (read-only: receipts, reach, limits and status, alerts, storage, add-on keys, the audit log).
+This page is the result, ranked by **Sunday risk**: how badly a church service would go if the feature failed the first
+time it met the real world. Work down the open list on **staging** (deploy/staging/README.md), Test channels only.
+
+Keep this page current: when a feature first works for real, move it to "Proven" with the date and the evidence, and
+take "not yet run" out of its module page.
+
+## Open, highest Sunday risk first
+
+| # | Feature | Why it matters on a Sunday | Evidence so far | How to prove it (staging) |
+|---|---|---|---|---|
+| 1 | **Intro and closing around a live service** (Dec 2) | Plays on air before and after the sermon; a bad join is seen by everyone | Never aired: the Dec 2 and Dec 5 receipts have no running order | Hermes 014 A: intro picture + closing video around a 3-min recording to Stephen Vidal YT (Unlisted); watch the joins in the replay |
+| 2 | **Blackouts as an overlay** (Dec 5) | The reason it exists is a service that must not air a stretch | Dec 5 used a hand-made copy, not the feature | Hermes 014 B: two ranges, one black, one picture card; replay is black/card and silent exactly there |
+| 3 | **Restart in the middle of a split service** (Dec 5 ffconcat `duration` fix) | A deploy, crash or reboot mid-service must resume at the clock, not from the top | Unit tests and a real file locally; never on a live platform | Hermes 014 C: restart staging core 90 s into a service with an intro slot and a blackout; receipt shows one resume at the clock position |
+| 4 | **Replace a service's recording** (Dec 7) | The Dec 12 service airs the replaced file | Stephen replaced it Dec 7 (revision 7 approved, entry 17 follows it) | Read the Dec 12 receipt: the aired media is the SD-card file (83) and the duration matches |
+| 5 | **Streambox gaps measured and alerted** (Dec 7) | Tells Stephen a feed is choppy before it airs | Not yet a feed since deploy | Next Saturday feed: Streambox row shows Skips; one `streambox.gaps` alert if any |
+| 6 | **Facebook "couldn't close" status check** (Oct 20 fix) | An honest receipt after Facebook's own error | Dec 2 and Dec 5 closed normally, so the path wasn't needed | Can't be forced; leave open, note when it happens |
+| 7 | **Live comments read during a service** | Prayer requests in the control room | Switched on; Dec 5 recorded 0 live comments and 0 chat units though the replay has 1 comment each on YouTube and Facebook | Hermes 014 D: a chat message on the personal YouTube stream and a comment on the RORE Test Page during a staging rehearsal; both appear within a minute |
+| 8 | **Replies from the control room** (Dec 5) | A public reply as the church | Never sent; Facebook Page must sign in again for `pages_manage_engagement` | Hermes 014 D: reply once on each test destination |
+| 9 | **Plan B "sent by hand"** | The fallback when urPost can't go live | Never used | Hermes 014 E: on a primed staging service, Plan B kit downloads, "sent by hand" closes it once |
+| 10 | **Outside heartbeat's Telegram message** | The only alarm if the whole VPS stops | The Worker asks every minute (Limits and status, Dec 7); its 3-miss message never sent | Point a second Worker at staging, stop staging for 4 minutes (Hermes, later) |
+| 11 | **Instagram posts** | Weekday posts, not the service | Nothing ever sent to Instagram (the only IG channel is the church's) | Needs a test Instagram professional account linked to the RORE Test Page (Stephen) |
+| 12 | **YouTube video upload with thumbnail and privacy** | Clips and replays | Upload proven Oct 18 (no thumbnail then); live-event thumbnail proven Nov 27 | Staging: upload a clip Unlisted with a designed thumbnail |
+| 13 | **Facebook photo post** | Weekday posts | Text post proven Oct 18 | Staging: one photo post to the RORE Test Page |
+| 14 | **AI help writing a post; Ask urPost plans** | None for Sunday | Key set, 0 requests this month | Staging with the same key and a $1 cap: write, rewrite, hashtags, versions; one Ask plan, Do it, Undo |
+| 15 | **AI drafts: quotes and reminder parts** | None for Sunday | Drafts ran Dec 2 (no clip passed the checks); quotes/reminder never asked for | Staging: Make posts with all parts from a recording with real speech |
+| 16 | **R2 tidy actually removing a copy** | Keeps R2 free; a wrong delete loses a copy | Real listing works (Dec 5, nothing needed removing); delete never ran. Dec 7: tidy now only touches its own folder | Staging with R2 folder `staging` and a 0.01 GB budget: removes only its own copies |
+| 17 | **Restore from a backup** | The only way back after losing the volume | Backups and the R2 off-site copy are made nightly; no restore was ever tried | Hermes: restore the newest backup into a throwaway container with `--network none` and open it (never into staging: it holds church logins) |
+| 18 | **Login expiry alerts** | A lapsed Facebook login stops a service | Facebook expiry dates read for real (Jan 16, 2027); the 14-day alert should fire about Jan 2 | Watch for it Jan 2; Google gives no date in Production mode (expected) |
+| 19 | **Clips add-on on the VPS** | None for Sunday | Key asking for work; no clip job on record | Staging: one clip from a recording with speech |
+| 20 | **Back button on an installed Android app** | Annoyance only | Browser test only | Stephen, on his phone |
+
+## Proven in production (no longer "not yet run")
+
+| Feature | First real proof |
+|---|---|
+| Live to YouTube (church and personal) and Facebook (church Page), receipts, pre-flights | Oct 18 rehearsal; church services Dec 2 and Dec 5, 0 drops |
+| Thumbnail on a YouTube live event | Nov 27 (Hermes 006), personal channel |
+| Facebook text post, YouTube upload | Oct 18 rehearsal |
+| Streambox push from the real GoStream, R2 copy | Nov 25 test push; Nov 28 real box; Dec 5 feed |
+| Transcripts on the VPS (5-minute pieces) | Nov 28, a 78-minute recording |
+| AI drafts with the real key | Dec 2 Make posts (no clip passed the checks: a quality issue, not a failure) |
+| Cinematic Bible study and transcript check | Cinematic version of "Consecration Is Warfare" rendered on the VPS; proofread saved |
+| AI pictures | 2 pictures this month |
+| Reach numbers from YouTube and Facebook | Dec 5 service: 32 + 16 views read after 1 day |
+| Facebook login expiry dates | data-access expiry Jan 16, 2027 read for the Pages |
+| Alerts to Telegram and email | Limits and status: last sent Dec 5 |
+| Invite emails | Nov 27 (Hermes 006) |
+| Share links | Three links opened 17 times |
+| Website player | Asked by a page Dec 3 |
+| Outside heartbeat Worker | Asks every minute (Dec 7) |
+| Google Fonts downloaded and served | Lora and Roboto in use |
+| NAS offload and restore | 100+ moves each way (too many: the Dec 5-7 loop, fixed by #112) |
+| Off-site backup copy to R2 | Nightly, last Dec 6 |
+| Autodeploy from GHCR with rollback | Every deploy since Nov; Dec 7 fix for the retired hub |
+
+## Housekeeping found on the way (Stephen, in the app)
+- Add-on keys that nothing uses any more: "Blackout" (made for the Dec 5 emergency, no job kinds), "Church PC
+  transcripts", "Church PC transcripts (replacement)", "Church PC clips", the first "NAS", and two of the three
+  "Transcripts" keys. Turning off a key that isn't used changes nothing else (Settings › Add-ons › the key › Turn off).
+- R2 holds 8.4 GB (12 files), 78% of the free 10 GB and just over the 8 GB budget, so the next tidy removes copies of
+  recordings already on the NAS (never one only on the server). Check Settings › Storage after it runs.
+- 14.8 GB of the 50 GB disk is outside urPost (Docker images, the old hub and pipeline, the system): Hermes 008.

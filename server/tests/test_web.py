@@ -30,7 +30,7 @@ def test_the_page_is_revalidated_and_hashed_assets_are_cached(tmp_path):
 
 def test_api_stays_api_and_files_outside_the_app_stay_private(tmp_path):
     c = web_app(tmp_path)
-    assert c.get("/api/health").json() == {"ok": True}
+    assert c.get("/api/health").json() == {"ok": True, "build": "dev", "environment": "production"}
     assert c.get("/api/nothing").status_code == 404
     assert c.get("/..%2fsecret.txt").text == "<html>app</html>"
     assert c.get("/%2e%2e/secret.txt").text == "<html>app</html>"

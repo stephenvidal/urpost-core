@@ -1,0 +1,49 @@
+# Unit tests for vector.yaml, run by CI: `vector test vector.yaml vector.tests.yaml` (no network, nothing sent).
+tests:
+  - name: a core line is labelled with its stack and service, and secrets are masked
+    inputs:
+      - insert_at: docker
+        type: log
+        log_fields:
+          message: '{"log":"ERROR push failed rtmps://a.rtmp.youtube.com:443/live2/abcd-efgh-ijkl-mnop token=s3cr3t Authorization: Bearer abcdefghijk upa_ZZZ111 mail stephen@example.com key k12-AbCdEfGh123\n","stream":"stderr","time":"2026-12-07T15:00:00.123456789Z","attrs":{"com.docker.compose.project":"urpost-core","com.docker.compose.service":"core"}}'
+    outputs:
+      - extract_from: mask
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.env, "production")
+              assert_eq!(.service, "core")
+              assert_eq!(.stream, "stderr")
+              assert_eq!(.level, "error")
+              assert!(!contains(string!(.message), "abcd-efgh"))
+              assert!(!contains(string!(.message), "s3cr3t"))
+              assert!(!contains(string!(.message), "abcdefghijk"))
+              assert!(!contains(string!(.message), "ZZZ111"))
+              assert!(!contains(string!(.message), "stephen@"))
+              assert!(!contains(string!(.message), "AbCdEfGh123"))
+              assert!(contains(string!(.message), "rtmps://a.rtmp.youtube.com:443/live2/***"))
+              assert!(contains(string!(.message), "token=***"))
+
+  - name: staging is labelled staging
+    inputs:
+      - insert_at: docker
+        type: log
+        log_fields:
+          message: '{"log":"started\n","stream":"stdout","time":"2026-12-07T15:00:00Z","attrs":{"com.docker.compose.project":"urpost-core-staging","com.docker.compose.service":"mediamtx"}}'
+    outputs:
+      - extract_from: mask
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.env, "staging")
+              assert_eq!(.service, "mediamtx")
+              assert_eq!(.level, "info")
+              assert_eq!(.message, "started")
+
+  - name: other containers on the VPS (the hub, the old pipeline) are never shipped
+    no_outputs_from: [mask]
+    inputs:
+      - insert_at: docker
+        type: log
+        log_fields:
+          message: '{"log":"hello\n","stream":"stdout","time":"2026-12-07T15:00:00Z","attrs":{"com.docker.compose.project":"urpost-hub-staging","com.docker.compose.service":"hub"}}'

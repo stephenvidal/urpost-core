@@ -44,7 +44,7 @@ It is built for one organization (Realms of Revelation Ecclesia, "RORE") and sha
 5. **Posts never double-send.** Over 2 hours late is held; an unknown state after a restart waits for a person; when an outcome is unclear, ask the platform, never retry blind.
 6. **Organization data is reached only through `scope.Scope`.**
 
-The full list, with every built feature's details, is in [CLAUDE.md](CLAUDE.md).
+The full list, with every built feature's details, is in [docs/modules/](docs/modules/) (one page per module), [docs/CHANGELOG.md](docs/CHANGELOG.md) and, for what has really run, [docs/VERIFY.md](docs/VERIFY.md).
 
 ## Architecture
 
@@ -127,7 +127,7 @@ Add-ons can run on another computer (for example a GPU machine at church) over o
 
 | Document | What it covers |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | Working context and per-feature detail for development sessions |
+| [CLAUDE.md](CLAUDE.md) | Short working context for development sessions; per-module detail in [docs/modules/](docs/modules/) |
 | [docs/BLUEPRINT.md](docs/BLUEPRINT.md) | The base design and the add-on contract |
 | [docs/restart/PLAN.md](docs/restart/PLAN.md) | The product and UX plan, milestones M1 to M7 |
 | [docs/restart/prototype.html](docs/restart/prototype.html) | The approved clickable prototype (open in a browser) |

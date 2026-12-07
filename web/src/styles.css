@@ -548,6 +548,15 @@ button.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
   font: 600 .68rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; padding: .3rem .5rem; border-radius: 999px;
   color: var(--ink3); background: color-mix(in srgb, var(--surface, #fff) 85%, transparent); border: 1px solid var(--line, rgba(128,128,128,.3)); }
 @media (min-width: 960px) { .build-badge { bottom: .5rem; } }
+/* Staging stack only (src/staging.tsx): a thin amber bar across the top; the app and every full-screen layer start
+   below it, so it never covers anything and taps never land on it. */
+html.is-staging { --staging-h: calc(1.375rem + env(safe-area-inset-top, 0px)); }
+html.is-staging body { padding-top: var(--staging-h); }
+html.is-staging :is(.app, .layer, .studio, .studio-picker, .studio-confirm, .lightbox, .studio-menu-scrim) { top: var(--staging-h); }
+.staging-ribbon { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; pointer-events: none; display: flex; align-items: flex-end; justify-content: center;
+  height: var(--staging-h, 1.375rem); padding-bottom: .2rem; box-sizing: border-box;
+  font: 700 .72rem/1 var(--body), system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+  color: #1f1400; background: #f2b84b; }
 /* The designer is full screen and has its own panel in that corner. */
 body:has(.studio) .build-badge { display: none; }
 

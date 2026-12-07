@@ -1,5 +1,17 @@
 # urPost Core on the VPS, beside (never touching) the production hub. See docs/DEPLOY.md.
+# The same file runs the staging stack (Compose project urpost-core-staging, deploy/staging/README.md): its private.env
+# sets the port, the RTMP address, the add-on replicas and core's CPU share below; production leaves them unset.
 name: urpost-core
+
+# Every container's logs: rotated at 10 MB x 3, and tagged with its Compose project and service so the log shipper
+# (deploy/logship) can tell production from staging and core from the add-ons without the Docker socket.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+    labels: "com.docker.compose.project,com.docker.compose.service"
+
 services:
   # The only published port. It holds a request for up to a minute while core is being replaced (a deploy
   # recreates it for a few seconds), so a visitor waits briefly instead of getting a 502 or a blank page.
@@ -9,21 +21,18 @@ services:
     image: caddy:2.8.4-alpine
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8291:8080"
+      - "127.0.0.1:${URPOST_CORE_PORT:-8291}:8080"
     volumes:
       - ./deploy/front/Caddyfile:/etc/caddy/Caddyfile:ro
     mem_limit: 128m
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   core:
     image: ${URPOST_IMAGE:-urpost-core:dev}
     build: .
     restart: unless-stopped
     init: true
+    cpu_shares: ${URPOST_CORE_CPU_SHARES:-1024}  # staging: 256, so production's live push always comes first
     env_file:
       - path: ${URPOST_ENV_FILE:-private.env}
         required: false
@@ -52,11 +61,7 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 3
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   # The church streambox's RTMP receiver. It records the push as it arrives (no re-encoding, so the 1 vCPU barely
   # notices) and asks core whether each push may start. Port 1935 is the only thing published to the internet here.
@@ -64,7 +69,7 @@ services:
     image: bluenviron/mediamtx:1.9.3
     restart: unless-stopped
     ports:
-      - "1935:1935"
+      - "${URPOST_RTMP_PUBLISH:-1935}:1935"  # staging: 127.0.0.1:1936 (test pushes from the VPS itself)
     environment:
       MTX_AUTHHTTPADDRESS: http://core:8200/api/streambox/mtx/auth?t=${URPOST_STREAMBOX_TOKEN:-}
       # A push that stalls gets 30 s to catch up before it is dropped (MediaMTX's default is 10 s). Each drop costs the
@@ -75,11 +80,7 @@ services:
       - streambox-rec:/recordings
     mem_limit: 256m
     cpu_shares: 512
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   # Included add-ons. Each is its own container that talks to core over HTTP only and never sees core's data.
   # They idle until turned on in Add-ons, and run at low CPU priority so a live push is never starved.
@@ -100,11 +101,7 @@ services:
     volumes:
       - transcripts-key:/key:ro
       - whisper-models:/root/.cache
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   drafts:
     image: ${URPOST_IMAGE:-urpost-core:dev}-drafts
@@ -120,11 +117,7 @@ services:
       URPOST_ADDON_TOKEN_FILE: /key/token
     volumes:
       - drafts-key:/key:ro
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   clips:
     image: ${URPOST_IMAGE:-urpost-core:dev}-clips
@@ -142,11 +135,7 @@ services:
       - clips-key:/key:ro
     tmpfs:
       - /tmp:size=2g
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   # Cinematic Bible study: re-draws a recorded study as video (heavy: it waits while a service is near, and runs at low
   # priority). On the 1-vCPU VPS an hour of study takes about an hour (measured ~50 min on one CPU, Nov 30, 2026);
@@ -168,11 +157,7 @@ services:
       URPOST_CINEMATIC_WORKERS: "1"
     volumes:
       - cinematic-key:/key:ro
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
 volumes:
   urpost-data: {}

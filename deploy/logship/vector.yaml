@@ -1,0 +1,105 @@
+# Ships urPost Core's container logs (production and staging) and a few host numbers to Grafana Cloud's free tier
+# (deploy/logship/README.md). Reads Docker's json-file logs from disk, read-only: no Docker socket. Only containers of
+# the urpost-core* Compose projects are shipped; the hub, the old pipeline and everything else stay on the VPS.
+data_dir: /var/lib/vector
+
+sources:
+  docker_files:
+    type: file
+    include: ["/host/containers/*/*-json.log"]
+    read_from: end            # start from now; never ship old history
+    max_line_bytes: 262144
+  host:
+    type: host_metrics
+    collectors: [cpu, memory, load, filesystem, network, disk]
+    scrape_interval_secs: 60
+  vector_self:
+    type: internal_metrics
+    scrape_interval_secs: 60
+
+transforms:
+  docker:
+    type: remap
+    inputs: [docker_files]
+    drop_on_abort: true
+    source: |
+      d, err = parse_json(.message)
+      if err != null { abort }
+      project = string(d.attrs."com.docker.compose.project") ?? ""
+      if !starts_with(project, "urpost-core") { abort }
+      .env = if project == "urpost-core" { "production" } else if project == "urpost-core-staging" { "staging" } else { project }
+      .service = string(d.attrs."com.docker.compose.service") ?? "unknown"
+      .stream = string(d.stream) ?? "stdout"
+      .timestamp = parse_timestamp(string(d.time) ?? "", "%+") ?? now()
+      .message = strip_whitespace(string(d.log) ?? "")
+      .level = if match(.message, r'(?i)\b(error|exception|traceback|critical)\b') { "error" } else if match(.message, r'(?i)\bwarn(ing)?\b') { "warning" } else { "info" }
+      del(.file)
+      del(.source_type)
+      del(.host)
+
+  # Keeps secrets on the VPS: a second net under the app's own masking (platforms.http.mask_stream_urls). Stream
+  # URLs and keys, bearer and add-on tokens, key=/token=/secret=/password= values and e-mail addresses are masked
+  # before anything is sent.
+  mask:
+    type: remap
+    inputs: [docker]
+    source: |
+      .message = string(.message) ?? ""
+      .message = replace(.message, r'(rtmps?://[^\s/]+(?::\d+)?/[^\s]*?)/[^\s/"\x27]+', "$$1/***")
+      .message = replace(.message, r'\bk\d+-[A-Za-z0-9_\-]{8,}', "k***")
+      .message = replace(.message, r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}', "$$1 ***")
+      .message = replace(.message, r'\bupa_[A-Za-z0-9_\-]+', "upa_***")
+      .message = replace(.message, r'(?i)\b(access_token|refresh_token|client_secret|api[_-]?key|key|token|secret|password|passwd|sig|signature)=([^&\s"\x27]+)', "$$1=***")
+      .message = replace(.message, r'(?i)"(access_token|refresh_token|client_secret|api_key|token|secret|password)"\s*:\s*"[^"]*"', "\"$$1\": \"***\"")
+      .message = replace(.message, r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}', "***@***")
+
+  lines_per_service:
+    type: log_to_metric
+    inputs: [mask]
+    metrics:
+      - type: counter
+        field: level
+        name: log_lines_total
+        namespace: urpost
+        tags:
+          env: "{{ env }}"
+          service: "{{ service }}"
+          level: "{{ level }}"
+
+  tagged_metrics:
+    type: remap
+    inputs: [host, vector_self, lines_per_service]
+    source: |
+      .tags.instance = "${URPOST_LOGS_HOST_NAME:-vps}"
+
+sinks:
+  loki:
+    type: loki
+    inputs: [mask]
+    endpoint: "${URPOST_LOGS_LOKI_URL}"
+    auth:
+      strategy: basic
+      user: "${URPOST_LOGS_LOKI_USER}"
+      password: "${URPOST_LOGS_TOKEN}"
+    encoding:
+      codec: text
+    labels:
+      app: urpost-core
+      env: "{{ env }}"
+      service: "{{ service }}"
+      level: "{{ level }}"
+    out_of_order_action: accept
+    buffer:
+      type: disk
+      max_size: 268435488   # 256 MB kept on disk while Grafana can't be reached; past that, new lines are dropped
+      when_full: drop_newest
+
+  metrics:
+    type: prometheus_remote_write
+    inputs: [tagged_metrics]
+    endpoint: "${URPOST_METRICS_URL}"
+    auth:
+      strategy: basic
+      user: "${URPOST_METRICS_USER}"
+      password: "${URPOST_LOGS_TOKEN}"
+    default_namespace: urpost
