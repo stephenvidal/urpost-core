@@ -141,7 +141,7 @@ export function StreamboxScreen() {
               </select>
             </div>
           ))}
-          {d.schedules.length === 0 && <p className="muted">Add a schedule in Services first.</p>}
+          {d.schedules.length === 0 && <div className="row"><span className="muted">Add a schedule in Services first.</span></div>}
         </div>
       </Section>
 
