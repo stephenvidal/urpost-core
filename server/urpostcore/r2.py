@@ -164,6 +164,13 @@ class R2:
             parts[self.part_of(o["key"])] += o["size"]
         return {"bytes": total, "objects": count, "parts": parts} | ({"partial": True} if partial else {})
 
+    def relative(self, key: str) -> str | None:
+        """The key inside this app's folder, or None when it is outside it. With no folder set, a key that begins
+        with another app's folder (anything but recordings/ or backups/ at the top) is someone else's too."""
+        if self.prefix:
+            return key[len(self.prefix) + 1:] if key.startswith(self.prefix + "/") else None
+        return key if key.split("/", 1)[0] in ("recordings", "backups") else None
+
     def part_of(self, key: str) -> str:
         rest = key[len(self.prefix) + 1:] if self.prefix and key.startswith(self.prefix + "/") else key
         top = rest.split("/", 1)[0]

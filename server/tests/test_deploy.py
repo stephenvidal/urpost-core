@@ -164,3 +164,18 @@ def test_not_quiet_while_a_streambox_feed_comes_in(app):
         f.status = "done"
         db.flush()
         assert healthcheck.quiet_reason(db, NOW, 120) is None
+
+
+def test_the_smoke_check_passes_on_a_migrated_database_and_names_what_is_missing(app):
+    engine = app.state.engine
+    assert healthcheck.schema_problems(engine) == []
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE share_links")
+    assert "table share_links is missing" in healthcheck.schema_problems(engine)
+
+
+def test_health_names_the_build_and_the_stack(app):
+    from fastapi.testclient import TestClient
+
+    h = TestClient(app).get("/api/health").json()
+    assert h == {"ok": True, "build": "dev", "environment": "production"}

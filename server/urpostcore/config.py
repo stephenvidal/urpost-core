@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     public_url: str | None = None  # the address people reach this at; sign-in redirects are built from it
     session_days: int = 30
+    # Which stack this is: "production" or "staging" (deploy/staging). Staging shows a ribbon on every page and its
+    # /api/health says so, so nobody mistakes it for the church's app. `build` is the commit the image was made from.
+    environment: str = "production"
+    build: str = "dev"
     # Reverse proxies (IPs or CIDRs, comma-separated) whose CF-Connecting-IP / X-Forwarded-For headers name the real
     # visitor, e.g. the tunnel and front containers (172.16.0.0/12 covers Docker's private networks). Empty: trust none.
     trusted_proxies: str | None = None

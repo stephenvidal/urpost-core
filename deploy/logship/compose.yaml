@@ -1,0 +1,31 @@
+# Log and metric shipping for urPost Core (README.md here). Its own Compose project, so it never restarts with a deploy:
+#   docker compose -p urpost-logship -f /opt/urpost-core/src/deploy/logship/compose.yaml up -d
+name: urpost-logship
+services:
+  vector:
+    image: timberio/vector:0.62.0-alpine
+    restart: unless-stopped
+    command: ["--config", "/etc/vector/vector.yaml"]
+    # The Grafana Cloud addresses and token live in production's private.env (Stephen's rule: settable there or in the
+    # app). Vector reads only the URPOST_LOGS_* and URPOST_METRICS_* names.
+    env_file:
+      - path: ${URPOST_LOGSHIP_ENV:-/opt/urpost-core/private.env}
+        required: true
+    environment:
+      PROCFS_ROOT: /host/proc
+      SYSFS_ROOT: /host/sys
+    volumes:
+      - ./vector.yaml:/etc/vector/vector.yaml:ro
+      - /var/lib/docker/containers:/host/containers:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - vector-data:/var/lib/vector
+    mem_limit: 192m
+    cpu_shares: 128           # below every urPost container: a live push always comes first
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+volumes:
+  vector-data: {}
