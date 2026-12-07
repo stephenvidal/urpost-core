@@ -318,3 +318,24 @@ def test_last_heard_from_is_written_rarely_and_never_holds_the_write_lock(owner)
         first = a.token.last_used_at
         again = api.addon("jobs.work")(req, db)
         assert again.token.last_used_at == first  # within 10 s: no new write
+
+
+# ---- Dec 7, 2026: the NAS back-and-forth -----------------------------------------------------------------------------
+def test_an_aired_weekly_service_on_the_nas_is_not_brought_back_by_the_series_clock(owner):
+    """Two aired Saturday services went to the NAS and came straight back every ~10 minutes from Dec 5: the series
+    clock asked for any tagged recording on the NAS before it checked whether that service had already aired."""
+    from urpostcore import series as svc
+    nas = addon_token(owner)
+    m = offloaded_recording(owner, nas)
+    s = owner.post("/api/channels", json={"provider": "test", "name": "T"}).json()["id"]
+    sid = owner.post("/api/series", json={"name": "Sat", "weekday": 5, "time": "11:00", "destinations": [s]}).json()["id"]
+    with owner.app.state.session_factory() as db:
+        from urpostcore.models import ContentItem
+        c = db.query(ContentItem).filter(ContentItem.media_id == m).one()
+        c.series_id = sid  # tagged, and it already aired (its entry is published)
+        db.commit()
+    with owner.app.state.session_factory() as db:
+        svc.tick_org(Scope(db, 1), owner.app.state.broadcaster)
+        db.commit()
+    assert owner.get(f"/api/library/{m}").json()["restoring"] is False
+    assert nas.post("/api/addon/jobs/lease", json={}).json()["job"] is None

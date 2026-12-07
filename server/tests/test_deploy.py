@@ -147,3 +147,20 @@ def test_host_and_port_come_from_settings(monkeypatch):
     monkeypatch.setenv("URPOST_PORT", "8200")
     s = Settings(_env_file=None)
     assert (s.host, s.port) == ("0.0.0.0", 8200)
+
+
+def test_not_quiet_while_a_streambox_feed_comes_in(app):
+    """Heavy add-on work and a deploy wait while the box's push is being recorded (Dec 7, 2026)."""
+    from urpostcore.models import StreamboxFeed
+    with app.state.session_factory() as db:
+        org, media, content, rev = seed(db)
+        f = StreamboxFeed(org_id=org.id, key_id=1, status="receiving")
+        db.add(f)
+        db.flush()
+        assert "streambox feed" in healthcheck.quiet_reason(db, NOW, 120)
+        f.status = "finishing"
+        db.flush()
+        assert "streambox feed" in healthcheck.quiet_reason(db, NOW, 120)
+        f.status = "done"
+        db.flush()
+        assert healthcheck.quiet_reason(db, NOW, 120) is None

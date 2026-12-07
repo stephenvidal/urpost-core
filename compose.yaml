@@ -67,6 +67,9 @@ services:
       - "1935:1935"
     environment:
       MTX_AUTHHTTPADDRESS: http://core:8200/api/streambox/mtx/auth?t=${URPOST_STREAMBOX_TOKEN:-}
+      # A push that stalls gets 30 s to catch up before it is dropped (MediaMTX's default is 10 s). Each drop costs the
+      # recording what the box sends while it reconnects: the Dec 5, 2026 Saturday feed broke 41 times, ~13 s each.
+      MTX_READTIMEOUT: 30s
     volumes:
       - ./deploy/mediamtx/mediamtx.yml:/mediamtx.yml:ro
       - streambox-rec:/recordings

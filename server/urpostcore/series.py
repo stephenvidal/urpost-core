@@ -100,18 +100,20 @@ def candidates(scope: Scope, bcaster, series_id: int) -> list[tuple[ContentItem,
     out = []
     for c in scope.all(ContentItem, ContentItem.series_id == series_id, ContentItem.kind == "broadcast",
                        ContentItem.archived_at.is_(None), order_by=ContentItem.id):
-        m = bcaster.live_media(scope.db, c)
-        if m is None:
+        if bcaster.live_media(scope.db, c) is None:
             continue
-        if m.offloaded_at:  # on the NAS: bring it back, and fill a slot once it is here
-            offload.request_restore(scope, m)
+        # Already on the calendar (or aired) first: a service that aired stays tagged, and asking the NAS for its
+        # recording here would bring it back every minute while the storage rules send it away again (Dec 5-7, 2026).
+        if any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
             continue
         r = _latest(scope, c.id)
         if r is None or scope.one(Approval, Approval.revision_id == r.id) is None:
             continue  # an edit in progress waits until a person approves it
-        if bcaster.sound_only(bcaster.live_media(scope.db, c, r)):
+        m = bcaster.live_media(scope.db, c, r)  # the file the approved revision airs (its own, e.g. a replacement)
+        if bcaster.sound_only(m):
             continue  # sound only: it waits for its cinematic version to be approved
-        if any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
+        if m.offloaded_at:  # on the NAS: bring it back, and fill a slot once it is here
+            offload.request_restore(scope, m)
             continue
         out.append((c, r))
     return out

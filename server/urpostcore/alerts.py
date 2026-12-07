@@ -153,6 +153,9 @@ def describe_streambox(action: str, d: dict[str, Any]) -> Found | None:
         return "problem", "A streambox recording was not filed", d.get("why") or "Check Streambox."
     if action == "streambox.r2_failed":
         return "problem", "The R2 copy did not finish", (d.get("why") or "") + " The recording itself is safe in the library. Retry from Streambox."
+    if action == "streambox.gaps":
+        from .streambox import describe_gaps
+        return "problem", f"The recording skips: {title}", describe_gaps(int(d.get("drops") or 0), float(d.get("missing_s") or 0))
     if action == "streambox.codec":
         return "problem", f"Check the video format: {title}", \
             f"It arrived as {d.get('video') or '?'}/{d.get('audio') or '?'}, not H.264/AAC. Facebook live needs H.264, so re-encode it before it goes live."

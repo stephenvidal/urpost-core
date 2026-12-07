@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from .config import Settings
 from .db import make_engine
-from .models import Broadcast, CalendarEntry, ContentItem, as_utc
+from .models import Broadcast, CalendarEntry, ContentItem, StreamboxFeed, as_utc
 
 BUSY = ("priming", "primed", "starting", "live", "finalizing", "recovery_required")
 
@@ -37,6 +37,10 @@ def quiet_reason(db: Session, now: datetime, minutes: int) -> str | None:
     for e in entries:
         if as_utc(e.scheduled_at) <= soon:
             return f"a broadcast is scheduled for {as_utc(e.scheduled_at).isoformat()} (entry #{e.id})"
+    # A feed coming in from the streambox: heavy work (NAS copies, transcripts, renders) and a deploy wait too, so
+    # the box's push and its recording get the server's full attention (Dec 7, 2026).
+    for f in db.scalars(select(StreamboxFeed).where(StreamboxFeed.status.in_(("receiving", "finishing")))):
+        return f"a streambox feed is coming in (#{f.id})"
     return None
 
 

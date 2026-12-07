@@ -173,6 +173,69 @@ def segments(rec_dir: Path, since: datetime) -> list[Path]:
     return sorted(p for p in rec_dir.iterdir() if p.is_file() and p.suffix in {".ts", ".mp4", ".mkv"} and p.stat().st_mtime >= floor)
 
 
+# MediaMTX names each recording after the moment it began (recordPath ends in %Y-%m-%d_%H-%M-%S-%f). A push that
+# breaks and comes back starts a new file, so the time between one file's end and the next one's start is missing.
+_SEG_NAME = re.compile(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})-(\d{1,6})")
+MIN_GAP_S = 1.0  # shorter than this is the clock's own jitter
+
+
+def _seg_start(p: Path) -> float | None:
+    m = _SEG_NAME.search(p.stem)
+    if not m:
+        return None
+    y, mo, d, h, mi, s, f = m.groups()
+    try:  # only differences are used, so the container's time zone doesn't matter
+        return datetime(int(y), int(mo), int(d), int(h), int(mi), int(s), int(f.ljust(6, "0")), tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def gaps(ffprobe: str | None, parts: list[Path]) -> list[dict]:
+    """Where the joined recording skips: `at` is the place in the joined file (seconds) and `missing_s` how much of
+    the service never arrived there. Measured from the files' names (start) and lengths; the files' modification
+    times (end) when a name can't be read."""
+    if len(parts) < 2 or not ffprobe:
+        return []
+    durs = [_probe(ffprobe, p).get("duration_s") for p in parts]
+    out: list[dict] = []
+    pos = 0.0
+    for i in range(len(parts) - 1):
+        d, nd = durs[i], durs[i + 1]
+        if d is None:
+            break  # the place of every later join is unknown
+        pos += d
+        s0, s1 = _seg_start(parts[i]), _seg_start(parts[i + 1])
+        if s0 is not None and s1 is not None:
+            missing = s1 - (s0 + d)
+        elif nd is not None:
+            missing = (parts[i + 1].stat().st_mtime - nd) - parts[i].stat().st_mtime
+        else:
+            continue
+        if missing >= MIN_GAP_S:
+            out.append({"at": round(pos, 1), "missing_s": round(missing, 1)})
+    return out
+
+
+def describe_gaps(drops: int, missing_s: float) -> str:
+    mins = missing_s / 60
+    amount = f"about {round(mins)} minute{'s' if round(mins) != 1 else ''}" if mins >= 1.5 else f"about {round(missing_s)} seconds"
+    return (f"The feed broke {drops} time{'s' if drops != 1 else ''} while recording, so {amount} of the service never "
+            "arrived and the recording skips there. If the box saved its own copy, upload it and use Replace the recording.")
+
+
+def missing(feed: StreamboxFeed, grace_s: int) -> tuple[int | None, float]:
+    """(drops, seconds missing) for a filed feed. Feeds filed since Dec 7, 2026 measured their gaps; for older ones
+    the time the push lasted, less the recording's length, is an estimate (drops unknown), said only past a minute."""
+    d = feed.detail or {}
+    if "drops" in d:
+        return int(d.get("drops") or 0), float(d.get("missing_s") or 0)
+    if not (feed.ended_at and d.get("duration_s")):
+        return None, 0.0
+    lasted = (as_utc(feed.ended_at) - as_utc(feed.started_at)).total_seconds() - grace_s
+    gone = lasted - float(d["duration_s"])
+    return None, round(gone, 0) if gone > 60 else 0.0
+
+
 def join(ffmpeg: str, parts: list[Path], out: Path) -> None:
     """The segments end to end, copied (never re-encoded) into an mp4 that starts playing straight away."""
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -279,12 +342,19 @@ def finalize(settings, factory: sessionmaker[Session], feed_id: int, ffmpeg: str
             m.size, m.sha256 = out.stat().st_size, h.hexdigest()
             info = _probe(ffprobe, out)
             feed.media_id, feed.status, feed.ended_at = m.id, "done", now()
-            feed.detail = {**feed.detail, **info, "segments": len(parts)}
+            skips = gaps(ffprobe, parts)
+            missing = round(sum(g["missing_s"] for g in skips), 1)
+            feed.detail = {**feed.detail, **info, "segments": len(parts), "drops": len(skips), "missing_s": missing, "gaps": skips[:200]}
+            notes = [feed.note] if feed.note else []  # e.g. "Two schedules fit this time", from matching
+            if skips:
+                notes.append(describe_gaps(len(skips), missing))
+                scope.audit("streambox.gaps", str(feed.id), title=title, drops=len(skips), missing_s=missing)
             problems = [w for w, ok in (("video", info.get("video") == "h264"), ("audio", info.get("audio") == "aac"))
                         if info and not ok]
             if problems:  # facebook live takes only H.264, and `-c copy` pushes a file as it is
-                feed.note = "Not H.264/AAC: it must be re-encoded before it goes live."
+                notes.append("Not H.264/AAC: it must be re-encoded before it goes live.")
                 scope.audit("streambox.codec", str(feed.id), title=title, video=info.get("video"), audio=info.get("audio"))
+            feed.note = " ".join(notes) or None
             scope.audit("streambox.recorded", str(feed.id), title=title, media_id=m.id)
             place(scope, feed, tz)
             db.commit()

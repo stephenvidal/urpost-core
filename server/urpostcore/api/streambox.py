@@ -71,8 +71,9 @@ def _waiting(auth: Auth, f: StreamboxFeed, p: dict) -> bool:
     return c is None or c.archived_at is None
 
 
-def _feed_row(auth: Auth, f: StreamboxFeed, tz) -> dict:  # noqa: ANN001
+def _feed_row(auth: Auth, f: StreamboxFeed, tz, grace_s: int = 60) -> dict:  # noqa: ANN001
     p = sb.planned(auth.scope, f)
+    drops, missing_s = sb.missing(f, grace_s)
     s = auth.scope.get(Series, f.series_id) if f.series_id else None
     return {
         "id": f.id, "status": f.status, "started_at": as_utc(f.started_at).isoformat(),
@@ -81,6 +82,9 @@ def _feed_row(auth: Auth, f: StreamboxFeed, tz) -> dict:  # noqa: ANN001
         "goes_to": {"where": p["where"], "why": p["why"], "slot": _slot_info(auth, p.get("slot"), tz)},
         "waiting": _waiting(auth, f, p), "chosen": bool(f.override_library or f.override_slot_id), "media_id": f.media_id, "content_id": f.content_id,
         "note": f.note, "duration_s": (f.detail or {}).get("duration_s"),
+        # the push broke and the box connected again: each break is missing from the recording (Dec 7, 2026)
+        "drops": drops, "missing_s": missing_s,
+        "gaps": (f.detail or {}).get("gaps", []),
         "r2": "copying" if (f.detail or {}).get("r2_working") else "copied" if (f.detail or {}).get("r2") else ("failed" if (f.detail or {}).get("r2_error") else None),
         "r2_error": (f.detail or {}).get("r2_error"),
     }
@@ -120,7 +124,7 @@ def status(request: Request, auth: Auth = Depends(current)):
         "host": (_host_row(auth.scope.db, auth.org_id).value or {}).get("host") if _host_row(auth.scope.db, auth.org_id) else None,
         "host_from_env": bool(settings.streambox_host),
         "keys": [_key_row(k) for k in auth.scope.all(StreamboxKey, StreamboxKey.revoked_at.is_(None), order_by=StreamboxKey.id)],
-        "feeds": [_feed_row(auth, f, tz) for f in feeds[:RECENT]],
+        "feeds": [_feed_row(auth, f, tz, settings.streambox_grace_s) for f in feeds[:RECENT]],
         "receiving": [f.id for f in feeds if f.status == "receiving"],
         "next": None if nxt is None else {
             "series": nxt["series"].name, "recorded": _slot_info(auth, nxt["recorded"], tz),
