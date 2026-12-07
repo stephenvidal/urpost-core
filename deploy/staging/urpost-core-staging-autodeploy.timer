@@ -1,0 +1,10 @@
+[Unit]
+Description=Check staging every 10 minutes (deploy, prove, step aside while production is busy)
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=10min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

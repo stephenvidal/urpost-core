@@ -184,3 +184,19 @@ def test_who_may_see_and_change_the_rules(owner, app):
     assert owner.put("/api/storage", json={"offload_days": 99, "offload_when_full": True, "r2_budget_gb": 8}).status_code == 422
     rep = owner.get("/api/storage").json()
     assert rep["can_change"] and {"media", "backups", "database"} <= set(rep["server"]["folders"])
+
+
+def test_r2_tidy_never_touches_copies_in_another_folder_of_the_same_bucket(owner):
+    """A staging stack (or a second church) sharing the bucket keeps its copies under its own folder. Each app's tidy
+    removes only copies inside its own folder, though the budget counts the whole bucket."""
+    m = recording(owner)
+    staging = {f"staging/recordings/1/{n}-a.mp4": 3 * GB for n in (900, 901, 902)}
+    bucket = Bucket({f"recordings/1/{m}-a.mp4": 1 * GB, **staging})
+    _r2(owner, bucket)
+    got = owner.post("/api/storage/r2/tidy").json()
+    assert got["over"] and bucket.deleted == []  # 10 GB is over 8 GB, but nothing in the other folder is ours
+    # and the other way round: an app in the "staging" folder never removes the copies outside it
+    owner.put("/api/streambox/r2", json={"account_id": "a" * 32, "bucket": "church-bucket", "key_id": "kid", "secret": "", "prefix": "staging"})
+    got = owner.post("/api/storage/r2/tidy").json()
+    assert f"recordings/1/{m}-a.mp4" in bucket.objects
+    assert len(bucket.deleted) == 1 and bucket.deleted[0] in staging  # 3 GB from its own folder brings it to 7 GB

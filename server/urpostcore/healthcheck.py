@@ -3,6 +3,8 @@
   python -m urpostcore.healthcheck serve                # exit 0 when the app answers (the container's HEALTHCHECK)
   python -m urpostcore.healthcheck quiet --minutes 120  # exit 0 when no broadcast is on air or about to start;
                                                         # otherwise prints why and exits 1 (the deploy timer waits)
+  python -m urpostcore.healthcheck smoke                # exit 0 when the database has every table and column the
+                                                        # code expects and each can be read (the deploy smoke check)
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -44,12 +46,34 @@ def quiet_reason(db: Session, now: datetime, minutes: int) -> str | None:
     return None
 
 
+def schema_problems(engine) -> list[str]:  # noqa: ANN001
+    """Tables or columns the code expects that the database lacks, or tables that can't be read. Empty means fine."""
+    from .models import Base
+
+    problems: list[str] = []
+    have = inspect(engine)
+    tables = set(have.get_table_names())
+    with engine.connect() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in tables:
+                problems.append(f"table {table.name} is missing")
+                continue
+            cols = {c["name"] for c in have.get_columns(table.name)}
+            problems += [f"{table.name}.{c.name} is missing" for c in table.columns if c.name not in cols]
+            try:
+                conn.execute(text(f'SELECT 1 FROM "{table.name}" LIMIT 1')).all()
+            except Exception as e:  # noqa: BLE001
+                problems.append(f"{table.name} can't be read: {type(e).__name__}")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="what", required=True)
     sub.add_parser("serve")
     q = sub.add_parser("quiet")
     q.add_argument("--minutes", type=int, default=120)
+    sub.add_parser("smoke")
     args = ap.parse_args(argv)
     settings = Settings()
     if args.what == "serve":
@@ -57,6 +81,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if httpx.get(f"http://127.0.0.1:{settings.port}/api/health", timeout=4).json().get("ok") else 1
         except (httpx.HTTPError, ValueError):
             return 1
+    if args.what == "smoke":
+        problems = schema_problems(make_engine(settings))
+        for p in problems:
+            print(p)
+        return 1 if problems else 0
     with Session(make_engine(settings)) as db:
         why = quiet_reason(db, datetime.now(timezone.utc), args.minutes)
     if why:

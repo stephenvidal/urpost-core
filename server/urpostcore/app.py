@@ -91,7 +91,8 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
 
     @app.get("/api/health")
     def health():
-        return {"ok": True}
+        # The deploy timer checks `build` against the commit it just switched to (deploy/vps/autodeploy.sh smoke).
+        return {"ok": True, "build": settings.build, "environment": settings.environment}
 
     _serve_web(app, settings.web_root)
     return app

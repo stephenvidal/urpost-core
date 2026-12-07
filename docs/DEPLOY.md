@@ -14,6 +14,12 @@ data volume, port (127.0.0.1:8291) and images (`ghcr.io/stephenvidal/urpost-core
    and checks the app is healthy. If it isn't, it puts the previous image back by itself.
 4. A commit that failed is never retried; the next one is. A failed pull is retried on the next tick.
 
+**With staging installed (Dec 7, 2026; deploy/staging/README.md)** step 3 happens on staging first. Staging deploys
+`deploy`; once it has run that commit healthy for 30 minutes with the smoke check passing (the app answers
+`/api/health` with that exact commit, the page loads, every table and column is there, no restart), it marks it
+proven, and production deploys only a proven commit (or one promoted by hand: `bin/autodeploy promote <commit>`).
+Both stacks run the smoke check after every switch and roll back if it fails. `bin/autodeploy status` shows both.
+
 Pause it: `touch /opt/urpost-core/autodeploy/paused` (remove the file to resume).
 Logs: `journalctl -u urpost-core-autodeploy`. Last result: `/opt/urpost-core/autodeploy/last.json`. Backups:
 see "Backups and restore" below. Images: the newest 3 commits' are kept
@@ -124,7 +130,7 @@ The `deploy` branch moving proves CI passed; it does not prove the VPS switched.
 ```
 cat /opt/urpost-core/autodeploy/last.json                       # {"commit": "<sha>", "result": "deployed"}
 docker inspect -f '{{.Config.Image}}' urpost-core-core-1       # ghcr.io/stephenvidal/urpost-core:<sha>
-curl -s -o /dev/null -w '%{http_code}\n' https://<address>/api/health   # 200, body {"ok": true}
+curl -s https://<address>/api/health   # {"ok": true, "build": "<sha>", "environment": "production"}
 ```
 A `result` of `rolled-back` means the new image failed its health check and the previous one is running again;
 `failed-<sha>` in `/opt/urpost-core/autodeploy/` marks a commit that will never be retried.

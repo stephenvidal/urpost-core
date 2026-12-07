@@ -45,4 +45,7 @@ COPY --from=web /src/web/dist /app/web/dist
 VOLUME /data
 EXPOSE 8200
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 CMD ["python", "-m", "urpostcore.healthcheck", "serve"]
+# The commit, last so every layer above stays cached: /api/health reports it and the deploy timer checks it.
+ARG GIT_SHA=dev
+ENV URPOST_BUILD=$GIT_SHA
 CMD ["urpost-core"]

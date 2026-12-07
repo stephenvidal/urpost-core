@@ -34,7 +34,9 @@ log = logging.getLogger("urpost.storage")
 
 GB = 1024 ** 3
 MAX_DAYS = 30
-RECORDING_KEY = re.compile(r"(?:^|/)recordings/(\d+)/(\d+)-")
+# A recording copy's key relative to the app's own folder (`R2.relative`). Anchored: a copy in another folder of the
+# same bucket (a staging stack's, another church's) is never this app's to remove (Dec 7, 2026).
+RECORDING_KEY = re.compile(r"^recordings/(\d+)/(\d+)-")
 
 
 # ---- settings --------------------------------------------------------------------------------------------------
@@ -115,8 +117,9 @@ def copies(client, scope: Scope) -> tuple[list[dict], dict]:  # noqa: ANN001
         total += o["size"]
         count += 1
         parts[client.part_of(o["key"])] += o["size"]
-        found = RECORDING_KEY.search(o["key"])
-        if not found or int(found.group(1)) != scope.org_id or client.part_of(o["key"]) != "recordings":
+        rest = client.relative(o["key"])
+        found = RECORDING_KEY.match(rest) if rest is not None else None
+        if not found or int(found.group(1)) != scope.org_id:
             continue
         m = scope.db.get(MediaItem, int(found.group(2)))
         if m is not None and m.org_id != scope.org_id:

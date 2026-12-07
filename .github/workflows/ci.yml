@@ -56,6 +56,26 @@ jobs:
       - name: Heartbeat Worker logic
         run: node --test deploy/cloudflare/heartbeat/worker.test.mjs
 
+  # Ops files: the log shipper's config and its masking tests (deploy/logship), and both stacks' Compose files.
+  ops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Log shipper config and masking tests
+        run: |
+          dummy=(-e VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true -e URPOST_LOGS_LOKI_URL=https://logs.invalid -e URPOST_LOGS_LOKI_USER=1 -e URPOST_LOGS_TOKEN=dummy
+                 -e URPOST_METRICS_URL=https://metrics.invalid/api/prom/push -e URPOST_METRICS_USER=2)
+          docker run --rm "${dummy[@]}" -v "$PWD/deploy/logship:/c:ro" timberio/vector:0.62.0-alpine validate --no-environment /c/vector.yaml
+          docker run --rm "${dummy[@]}" -v "$PWD/deploy/logship:/c:ro" timberio/vector:0.62.0-alpine test /c/vector.yaml /c/vector.tests.yaml
+      - name: Compose files for production, staging and the log shipper
+        run: |
+          docker compose -p urpost-core --env-file /dev/null -f compose.yaml config -q
+          docker compose -p urpost-core-staging --env-file deploy/staging/private.env.example -f compose.yaml config -q
+          touch /tmp/empty.env && URPOST_LOGSHIP_ENV=/tmp/empty.env docker compose -f deploy/logship/compose.yaml config -q
+
   # The production image must build, and its own health check must pass, before a commit can be deployed.
   # On main it is pushed to GHCR tagged with the commit; the VPS pulls that exact image (nothing is built there).
   image:
@@ -138,7 +158,7 @@ jobs:
   release:
     # A push to main, or a run started by hand on main (a merge made with a token that doesn't start a push run).
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    needs: [python, web, image]
+    needs: [python, web, ops, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

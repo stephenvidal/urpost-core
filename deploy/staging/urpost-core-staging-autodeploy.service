@@ -1,0 +1,10 @@
+[Unit]
+Description=urPost Core staging: deploy the newest good commit to staging and prove it for production (deploy/staging/README.md)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=AUTODEPLOY_STACK=staging
+ExecStart=/opt/urpost-core/bin/autodeploy
+TimeoutStartSec=90min

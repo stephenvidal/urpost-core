@@ -3,6 +3,7 @@ import { api, ApiError, can, roleLabel, type Channel, type Content, type Entry, 
 import { Auth } from './screens/Auth'
 import { AddOnsScreen } from './screens/AddOns'
 import { BUILD } from './build'
+import { StagingRibbon } from './staging'
 import { AlertsScreen } from './screens/Alerts'
 import { ServicesScreen } from './screens/Calendar'
 import { AccountScreen, BinScreen, SettingsScreen } from './screens/Settings'
@@ -108,6 +109,7 @@ export function App() {
         ? <Auth onDone={load} needsSetup={needsSetup} />
         : <Shell me={me} reloadMe={load} theme={theme} onSignOut={async () => { await api.logout(); setMe(null) }} />}
       <span className="build-badge" aria-label="App version">{BUILD}</span>
+      <StagingRibbon />
     </Toasts>
   )
 }
