@@ -134,7 +134,7 @@ def run_combo(args):
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)[:300]))
         who = 'owner@example.org' if n == 0 else f'audit{n}@example.org'
         assert page.request.post(BASE + '/api/auth/login', data={'email': who, 'password': 'correct horse battery'}).ok
-        assert page.request.put(BASE + '/api/appearance/me', data={'mode': mode, 'text_size': size}).ok
+        r = page.request.put(BASE + '/api/appearance/me', data={'mode': mode, 'text_size': size}); assert r.ok, (r.status, r.text()[:200])
         services = [c for c in page.request.get(BASE + '/api/content').json() if c['kind'] == 'broadcast' and c.get('media_id')]
         svc_id = next((c for c in services if (c.get('airs') or {}).get('state') == 'scheduled'), services[0])['id']  # the one on the calendar
         for view, tab, clicks, openers in VIEWS:
