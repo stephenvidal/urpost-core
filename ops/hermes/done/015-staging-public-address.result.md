@@ -81,6 +81,16 @@ Not part of the numbered steps, done after they passed, on his instruction ("set
 
 One behaviour worth knowing: a request made *immediately* after `POST /api/auth/login` can answer 401, because the session row is committed just after the response goes out; ~1–2 s later the same cookie works. Browsers never notice (a human takes longer than that); scripts should retry once.
 
+### Follow-up: the test channels and the OAuth apps in staging
+
+Asked by Stephen after the address was live ("configure the TEST channel for Facebook and YouTube in the staging app, extract it from the production app and configure the respective ClientID and Secrets").
+
+- **Google and Facebook app credentials copied** from production into staging's `oauth_apps`: same client id (72 chars) and app id `357041070676819`; the secrets were decrypted with production's key and **re-sealed with staging's own** (164-byte blobs). The transfer ran as a pipe between the two containers — never written to disk, never in argv, never printed.
+- **Two test channels created** in staging from production's rows, re-sealed the same way: `Stephen Vidal YT` (`UCAjP3V9fUdBX4jOqH1RjmAQ`) and `RORE FB (test)` (`1298460660023821`), both `connected`.
+- **Proven with the app's own check**: `POST /api/channels/1/check` → 200, external name "Stephen Vidal", `last_error: null`, checked 2026-12-07T20:17:30Z; `POST /api/channels/2/check` → 200, "RORE Test", `last_error: null`, 20:17:31Z. That call talks to Google/Facebook with the copied logins.
+- **Not copied**: the church channels (`RORE YT`, `RORE FB`, `RORE IG`) and the records-only test channel — staging publishes only to the two test destinations.
+- **Still needed for connecting *new* channels by sign-in**: the staging redirect URIs (`https://urpost-core-staging.nsystems.live/api/oauth/google/callback` and `…/facebook/callback`) registered in the Google and Facebook apps. The copied channels do not depend on that.
+
 ## What I did not verify
 
 - **The OAuth round trip.** Google/Facebook sign-in needs the redirect URIs added to the apps (Stephen's step below) and a real consent screen; I did not attempt a sign-in.
