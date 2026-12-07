@@ -116,10 +116,11 @@ export function StreamboxScreen() {
                 <span className="row-main">
                   <span className="row-title">{f.series ?? 'Unmatched recording'} · {dateShort(f.started_at, tz)} {timeOf(f.started_at, tz)}</span>
                   <span className="muted">{f.status === 'done' ? <Where goes={f.goes_to} tz={tz} /> : f.status === 'receiving' ? `${bytes(f.bytes)} so far` : f.note ?? 'Working on it'}</span>
+                  {f.status === 'done' && f.missing_s >= 5 && !f.note && <span className="faint">The feed broke while it came in: about {f.missing_s >= 90 ? `${Math.round(f.missing_s / 60)} minutes` : `${Math.round(f.missing_s)} seconds`} never arrived, so the recording skips. Use the box's own copy instead (open the service › Recording › Replace the recording).</span>}
                   {f.note && f.status === 'done' && <span className="faint">{f.note}</span>}
                   {f.r2 && <span className="faint">{f.r2 === 'copied' ? 'Backed up to R2' : f.r2 === 'copying' ? 'Copying to R2…' : `R2 copy failed: ${f.r2_error ?? ''}`}</span>}
                 </span>
-                <Pill tone={FEED[f.status].tone}>{FEED[f.status].label}</Pill>
+                {f.status === 'done' && f.missing_s >= 5 ? <Pill tone="warn">Skips</Pill> : <Pill tone={FEED[f.status].tone}>{FEED[f.status].label}</Pill>}
                 {manage && f.r2 === 'failed' && <button className="btn sm" disabled={busy} onClick={() => void run(async () => { await api.retryR2(f.id); await sb.reload() }, 'Copying again')}>Retry R2 copy</button>}
                 {edit && f.status === 'failed' && <button className="btn sm quiet danger" disabled={busy} onClick={() => void run(async () => { await api.removeFeed(f.id); await sb.reload() }, 'Removed from the list')}>Remove</button>}
                 {edit && f.status !== 'failed' && <button className="btn sm" onClick={() => setMoving(f)}>{f.chosen ? 'Change again' : 'Change where it goes'}</button>}
@@ -140,7 +141,7 @@ export function StreamboxScreen() {
               </select>
             </div>
           ))}
-          {d.schedules.length === 0 && <p className="muted">Add a schedule in Services first.</p>}
+          {d.schedules.length === 0 && <div className="row"><span className="muted">Add a schedule in Services first.</span></div>}
         </div>
       </Section>
 

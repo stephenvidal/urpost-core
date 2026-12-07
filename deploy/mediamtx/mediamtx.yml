@@ -1,6 +1,7 @@
 # The church streambox pushes RTMP here (port 1935). Core decides who may push (authHTTPAddress is set in compose.yaml,
 # because it carries a secret) and files what is recorded. Nothing is re-encoded: the push is saved as it arrives.
 logLevel: info
+# readTimeout is set in compose.yaml (MTX_READTIMEOUT), so changing it recreates this container on the next deploy.
 api: yes
 apiAddress: :9997        # reached by core on the compose network only; never published
 rtmp: yes

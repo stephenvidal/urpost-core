@@ -67,7 +67,14 @@ def family(scope: Scope, media_id: int) -> set[int]:
     blacked out): a service that aired any of them has aired."""
     m = scope.get(MediaItem, media_id)
     root = m.parent_id if m is not None and m.parent_id and m.kind == "recording" else media_id
-    return {root} | {c.id for c in scope.all(MediaItem, MediaItem.parent_id == root, MediaItem.kind == "recording")}
+    ids = {root} | {c.id for c in scope.all(MediaItem, MediaItem.parent_id == root, MediaItem.kind == "recording")}
+    # A service whose recording was replaced (a whole copy from the box's SD card swapped in for a feed with gaps):
+    # the original and the replacement are versions of the same service too.
+    items = scope.all(ContentItem, ContentItem.kind == "broadcast", ContentItem.media_id.in_(ids))
+    ids |= {r.media_id for c in items for r in scope.all(Revision, Revision.content_id == c.id) if r.media_id}
+    ids |= {c.media_id for c in scope.all(ContentItem, ContentItem.kind == "broadcast", ContentItem.id.in_(
+        {r.content_id for r in scope.all(Revision, Revision.media_id == media_id)})) if c.media_id}
+    return ids
 
 
 def aired_at(scope: Scope, media_id: int):

@@ -137,6 +137,15 @@ export type SbFeed = {
   series: string | null; matched: SbSlot | null; goes_to: { where: 'slot' | 'library' | 'ask'; why: string; slot: SbSlot | null }
   r2: 'copying' | 'copied' | 'failed' | null; r2_error: string | null
   chosen: boolean; media_id: number | null; content_id: number | null; note: string | null; duration_s: number | null
+  /** times the push broke and the box connected again (null: filed before this was measured), and what never arrived */
+  drops: number | null; missing_s: number; gaps: FeedGap[]
+}
+export type FeedGap = { at: number; missing_s: number }
+export type RecFile = { id: number; title: string; filename: string; size: number; duration_s: number | null; created_at: string | null; offloaded: boolean }
+export type ServiceRecording = {
+  content_id: number; rev: number; approved: boolean; original: RecFile; airing: RecFile | null
+  feed: { id: number; drops: number | null; missing_s: number; gaps: FeedGap[] } | null
+  choices: (RecFile & { used_by_another: boolean })[]; blackouts: number
 }
 export type Streambox = {
   enabled: boolean; address: string | null; host: string | null; host_from_env: boolean; can_manage: boolean; receiving: number[]
@@ -504,6 +513,8 @@ export const api = {
   saveProgram: (b: { intro_media_id?: number | null; intro_seconds?: number; closing_media_id?: number | null; closing_seconds?: number; intro_default?: 'own' | 'slot' }) => call<ProgramSettings>('PUT', '/api/program/settings', b),
   serviceProgram: (contentId: number) => call<ServiceProgram>('GET', `/api/content/${contentId}/program`),
   saveServiceProgram: (contentId: number, b: { intro?: 'own' | 'slot' | null; start_s?: number | null; closing?: boolean | null }) => call<ServiceProgram>('PUT', `/api/content/${contentId}/program`, b),
+  recording: (contentId: number) => call<ServiceRecording>('GET', `/api/content/${contentId}/recording`),
+  replaceRecording: (contentId: number, mediaId: number) => call<Content & { changed: boolean; format_problem: string | null }>('PUT', `/api/content/${contentId}/recording`, { media_id: mediaId }),
   useCinematic: (contentId: number, mediaId: number | null) => call<Content>('PUT', `/api/content/${contentId}/cinematic/use`, { media_id: mediaId }),
   church: () => call<Church & { name: string; timezone: string }>('GET', '/api/church'),
   saveChurch: (b: Partial<Omit<Church, 'saved'>> & { timezone?: string; name?: string }) => call<Church & { name: string; timezone: string }>('PUT', '/api/church', b),

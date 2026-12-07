@@ -14,6 +14,7 @@ import { FromTranscript } from './FromTranscript'
 import { PreflightTab, ReceiptTab, ServiceTabBar, serviceEntry, useBroadcast, type SvcTab } from './ServiceTabs'
 import { LearnFromEdit, NotLikeUs } from './LearnVoice'
 import { BlackoutsPanel } from './Blackouts'
+import { RecordingPanel } from './ReplaceRecording'
 
 // The picture maker brings the designer's fonts and templates, so it loads only when a post is opened.
 const PostPicture = lazy(() => import('./PostPicture').then((m) => ({ default: m.PostPicture })))
@@ -188,6 +189,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           <AIDetails c={c} />
           {c.kind === 'post' && <LearnFromEdit c={c} />}
           {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
+          {service && can(me, 'content.write') && <RecordingPanel key={last.rev} c={c} />}
           {service && <CinematicPanel c={c} />}
           {service && <BlackoutsPanel c={c} />}
           {service && <IntroClosingPanel c={c} />}

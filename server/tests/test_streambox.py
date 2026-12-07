@@ -406,3 +406,45 @@ def test_a_filed_recording_is_copied_to_r2_and_a_failure_can_be_retried(box, tmp
     box.post(f"/api/streambox/feeds/{feed['id']}/r2")
     box.app.state.streambox.wait()
     assert box.get("/api/streambox").json()["feeds"][0]["r2"] == "copied" and fake.objects
+
+
+# ---- Dec 7, 2026: a feed that broke and came back -------------------------------------------------------------------
+@needs_ffmpeg
+def test_a_feed_that_broke_says_where_it_skips_and_how_much_is_missing(box, tmp_path, short_video):
+    """The Dec 5 Saturday feed reconnected 41 times; each new connection is a new MediaMTX file and the join hid the
+    gaps. Now the gaps are measured, kept on the feed and raised as a problem alert."""
+    make_study(box)
+    k = standing_key(box)
+    w = box.app.state.streambox
+    at = T0 + timedelta(minutes=5)
+    box.app.state.live = [f"in/k{k['id']}-abc"]
+    w.tick(at)
+    d = tmp_path / "rec" / "in" / f"k{k['id']}-abc"
+    d.mkdir(parents=True, exist_ok=True)
+    # 5 s from 23:35:00, then the box was gone 13 s, then 5 s more from 23:35:18, then a 1/2 s blip (not a skip)
+    for name in ("2026-12-02_23-35-00-000000.ts", "2026-12-02_23-35-18-000000.ts", "2026-12-02_23-35-23-400000.ts"):
+        out = d / name
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(short_video), "-c", "copy", "-f", "mpegts", str(out)], check=True)
+        os.utime(out, (at.timestamp(), at.timestamp()))
+    box.app.state.live = []
+    w.tick(at + timedelta(seconds=30))
+    w.tick(at + timedelta(seconds=120))
+    w.wait()
+    feed = box.get("/api/streambox").json()["feeds"][0]
+    assert feed["status"] == "done", feed["note"]
+    assert feed["drops"] == 1 and 12 <= feed["missing_s"] <= 14
+    assert len(feed["gaps"]) == 1 and 4.5 <= feed["gaps"][0]["at"] <= 5.5
+    assert "broke 1 time" in feed["note"] and "Replace the recording" in feed["note"]
+    with box.app.state.session_factory() as db:
+        ev = db.scalars(select(AuditEvent).where(AuditEvent.action == "streambox.gaps")).one()
+        kind, title, text = alerts.describe_streambox(ev.action, ev.detail or {})[:3]
+        assert kind == "problem" and title.startswith("The recording skips") and "about 13 seconds" in text
+
+
+@needs_ffmpeg
+def test_one_unbroken_push_has_no_gaps(box, tmp_path, short_video):
+    make_study(box)
+    k = standing_key(box)
+    push(box, k["id"], T0 + timedelta(minutes=5), tmp_path, short_video)
+    feed = box.get("/api/streambox").json()["feeds"][0]
+    assert feed["drops"] == 0 and feed["missing_s"] == 0 and feed["note"] is None
