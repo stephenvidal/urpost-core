@@ -66,7 +66,7 @@ jobs:
           persist-credentials: false
       - name: Log shipper config and masking tests
         run: |
-          dummy=(-e URPOST_LOGS_LOKI_URL=https://logs.invalid -e URPOST_LOGS_LOKI_USER=1 -e URPOST_LOGS_TOKEN=dummy
+          dummy=(-e VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true -e URPOST_LOGS_LOKI_URL=https://logs.invalid -e URPOST_LOGS_LOKI_USER=1 -e URPOST_LOGS_TOKEN=dummy
                  -e URPOST_METRICS_URL=https://metrics.invalid/api/prom/push -e URPOST_METRICS_USER=2)
           docker run --rm "${dummy[@]}" -v "$PWD/deploy/logship:/c:ro" timberio/vector:0.62.0-alpine validate --no-environment /c/vector.yaml
           docker run --rm "${dummy[@]}" -v "$PWD/deploy/logship:/c:ro" timberio/vector:0.62.0-alpine test /c/vector.yaml /c/vector.tests.yaml

@@ -12,6 +12,9 @@ services:
       - path: ${URPOST_LOGSHIP_ENV:-/opt/urpost-core/private.env}
         required: true
     environment:
+      # Since Vector 0.57 ${VAR} in the config is only filled in when asked. Only Vector's own settings and production's
+      # private.env reach this container, so nothing outside this host can inject config through it.
+      VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: "true"
       PROCFS_ROOT: /host/proc
       SYSFS_ROOT: /host/sys
     volumes:
