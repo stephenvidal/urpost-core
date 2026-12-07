@@ -68,6 +68,19 @@ URPOST_PUBLIC_URL=https://urpost-core-staging.nsystems.live
 
 Only staging's core was recreated (`docker compose -p urpost-core-staging … up -d core` → Recreate/Recreated/Started). Inside: `{"ok":true,"build":"5dfacd3…","environment":"staging"}`; outside: same answer over the public hostname.
 
+
+## Follow-up the same day (asked by Stephen): staging set up as production's twin
+
+Not part of the numbered steps, done after they passed, on his instruction ("set up the staging application to mimic the production env, with the owner account and password, store in vault.home").
+
+- **Organization** created through the app's own `POST /api/setup`: name `Realms of Revelation Ecclesia`, slug `rore`, timezone `America/New_York` — the same as production.
+- **Owner**: `vidalstephen@gmail.com`, name "Stephen Vidal", role `owner`. Password generated (28 chars, cryptographically random) and stored **only** in the vault as `URPOST_CORE_STAGING_OWNER_PASSWORD` (companion `URPOST_CORE_STAGING_OWNER_EMAIL`). Neither value appears in this file, in argv or in the shell history.
+- **Church defaults and appearance copied** through `PUT /api/church` and `PUT /api/appearance`, matching production exactly: Weekly service / Bible study, Bishop Marlon Curtis, service day 5 at 11:00, study day 1 at 19:30, privacy public; colour `year` `#4B44C2`, fonts `g:lora` / `g:roboto`.
+- **Verified from outside**: `POST https://urpost-core-staging.nsystems.live/api/auth/login` → 200, then `/api/auth/me` → `role: owner`, org "Realms of Revelation Ecclesia", tz `America/New_York`.
+- **Not copied** (deliberately): the other production users, channels and OAuth connections, media, series and content, `player_slug` (`test` on production) — staging stays free of church integrations.
+
+One behaviour worth knowing: a request made *immediately* after `POST /api/auth/login` can answer 401, because the session row is committed just after the response goes out; ~1–2 s later the same cookie works. Browsers never notice (a human takes longer than that); scripts should retry once.
+
 ## What I did not verify
 
 - **The OAuth round trip.** Google/Facebook sign-in needs the redirect URIs added to the apps (Stephen's step below) and a real consent screen; I did not attempt a sign-in.
