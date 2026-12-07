@@ -20,6 +20,7 @@ ENVF=$ROOT/private.env
 STATE=$ROOT/autodeploy
 PROJECT=urpost-core
 HUB_VIEWER=${AUTODEPLOY_HUB_VIEWER:-/opt/urpost-hub/bin/viewer-api}   # read-only; optional
+HUB_PROJECT=${AUTODEPLOY_HUB_PROJECT:-urpost-hub-staging}   # the hub's Compose project on this host
 QUIET_MIN=${AUTODEPLOY_QUIET_MIN:-120}
 IMAGE_REPO=${URPOST_CORE_IMAGE_REPO:-ghcr.io/stephenvidal/urpost-core}
 KEEP_IMAGES=${AUTODEPLOY_KEEP_IMAGES:-3}   # each commit is ~1 GB of images
@@ -58,6 +59,9 @@ core_quiet() {
 }
 hub_quiet() {
   [ -x "$HUB_VIEWER" ] || return 0
+  # Only a hub that runs on this host can go live from it. Dec 7, 2026: the hub was retired but its viewer-api
+  # wrapper stayed, its public address answered Cloudflare 530, and every deploy waited forever.
+  if [ -z "$(docker ps -q --filter "label=com.docker.compose.project=$HUB_PROJECT" 2>/dev/null)" ]; then return 0; fi
   local slots
   slots=$("$HUB_VIEWER" GET "/api/slots?days=2&past=1") || { log "couldn't read the hub's schedule"; return 1; }
   printf '%s' "$slots" | python3 -c '
