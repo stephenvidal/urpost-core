@@ -141,7 +141,7 @@ function KeySheet({ token, onClose }: { token: AddonToken; onClose: () => void }
     <Sheet title={`Key for ${token.name}`} eyebrow="Add-ons" onClose={onClose}>
       <div className="stack">
         <Notice tone="warn">Copy this now. For safety it is never shown again; if it's lost, turn the add-on off and make a new one.</Notice>
-        <code className="input" style={{ wordBreak: 'break-all', userSelect: 'all', display: 'block', padding: 12 }}>{token.token}</code>
+        <code className="key-out">{token.token}</code>
         <button className="btn primary block" onClick={() => void copy()}>Copy key</button>
         <button className="btn block quiet" onClick={onClose}>I've saved it</button>
       </div>

@@ -86,9 +86,13 @@ Rules: numbers that line up use `tabular-nums`. No all-caps labels in the app (t
 - Radius: controls 13px (small buttons 11px), chips 12px, rows inside a panel 0, panels 20px, hero 26px, sheets 24px (top corners on phone, all corners on the desktop drawer), thumbnails 12px.
 - Spacing: 4px base; gaps 8, 10, 12, 14, 18, 22, 28, 36. Page gutter `max(16px, safe-area)`, 48px on desktop. Use grid/flex `gap`, not margins.
 - Elevation: one shadow, `--shadow-1` = `0 1px 1px rgb(25 22 50/.05), 0 10px 28px -14px rgb(25 22 50/.22)` (dark: inset 1px highlight + `0 14px 30px -16px rgb(0 0 0/.7)`). Panels have it; rows inside panels don't. No borders on panels.
-- Hit targets: 44px minimum (46px buttons, 40px chips, 36px small buttons only beside a larger one).
+- Hit targets and control heights (Dec 7, 2026, Stephen's consistency rule): **two heights only**. Buttons, inputs, selects and icon buttons are 2.75rem (44 px at 100% text); small buttons, chips, tabs and segmented choices are 2.25rem (36 px). They scale with the person's text size. A label that doesn't fit wraps the row of buttons, never the button.
+- Card padding: **one value**, 18 px (`--pad-card`). A card that holds a list of rows is `flush` (0) and its rows bring their own padding.
 
 ## 5. Components
+
+**One component set (Phase 1, Dec 2026).** Screens use the shared pieces in `web/src/ui.tsx` and the classes in `styles.css` and never set their own padding, height, font or font size inline (`web/tests/check_styles.py` fails the build of a change that does). `PageHead` (eyebrow, title, one lede, actions), `Tabs` (every page with parts: Services, Posts, Studio, a service, Settings pages with parts), `Card` (`pad` or `flush`), `Line`/`.row` in a `.list`, `Sheet` (head stays put, body scrolls inside, never taller than the screen), `.btn`/`.btn.sm`. `web/tests/test_ui_audit.py` opens every page, tab and common sheet at 390 and 1280 wide, light and dark, 100% and 140% text, and fails on sideways scroll, an unpinned phone bar, a control of another height, a card of another padding, or a sheet that runs off the screen.
+
 
 - **Buttons:** primary = ink fill (`--ink` on `--bg`); brand = `--brand` fill with `--on-brand`; quiet = `--surface2`; line = 1.5px inset line. Press: scale .97. Label says exactly what happens ("Sign in to Facebook", "Schedule service").
 - **Tally:** a 10px rounded square before a row title: amber needs a look, brand waiting on approval, green done, red live (blinks).

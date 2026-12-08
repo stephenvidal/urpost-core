@@ -61,7 +61,7 @@ export function AlertsScreen() {
             <div className="list">
             {KINDS.map((k) => (
               <label key={k.key} className="row" style={{ cursor: edit ? 'pointer' : 'default', alignItems: 'flex-start' }}>
-                <input type="checkbox" style={{ width: 20, height: 20, marginTop: 2, accentColor: 'var(--brand)' }} checked={s.kinds[k.key]} disabled={!edit || busy}
+                <input type="checkbox" className="tick" checked={s.kinds[k.key]} disabled={!edit || busy}
                   onChange={(e) => { const b = asInput(s); b.kinds[k.key] = e.target.checked; void save(b, e.target.checked ? `${k.label} turned on` : `${k.label} turned off`) }} />
                 <span className="row-main"><span className="row-title">{k.label}</span><span className="faint">{k.hint}</span></span>
               </label>
@@ -303,7 +303,7 @@ function OutsideCheck() {
   const s = st.data
   return (
     <Section title="Outside check">
-      <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="inset stack">
         <p className="muted">If the server goes quiet, nothing on it can say so. A free check that runs on Cloudflare asks urPost every minute and messages the team after 3 misses. It needs a key to ask with. Setup steps are in <code>deploy/cloudflare/heartbeat/README.md</code>.</p>
         <p className="faint">{!s ? '' : s.token_set ? 'A key is set.' : s.env_token ? 'A key is set in the server\'s settings file.' : 'No key yet.'}</p>
         {key && <><code className="outside-key">{key}</code><p className="faint">Shown once. Put it in the Worker as HEARTBEAT_TOKEN.</p>

@@ -4,7 +4,7 @@ import { useStore } from '../store'
 import { sendFile, type Progress } from '../upload'
 import { ChannelTag, Field, Icon, Notice, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad, zonedToIso } from '../ui'
 import { ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
-import { lastThumbnail } from './Today'
+import { lastThumbnail } from './Readiness'
 import { FromTranscript } from './FromTranscript'
 import './ScheduleWizard.css'
 

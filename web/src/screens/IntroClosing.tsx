@@ -48,7 +48,7 @@ export function IntroClosingScreen() {
             <p className="faint">Each service can choose differently on its own sheet (Posts › the service › Intro and closing), and set exactly where it starts.</p>
           </Section>
           <Section title="How it works">
-            <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>
+            <ul className="muted bullets">
               <li>The intro and closing are fitted to each service's picture size and sound once, ahead of time (when the service is set up on the platforms, and again at each pre-flight check).</li>
               <li>The service itself plays exactly as approved. When it skips its own intro, the start moves back to the nearest clean cut, so the first words are never cut off.</li>
               <li>If a piece isn't ready when the service goes live, it is left out and the receipt says so. Without the new intro, the recording plays from its first second.</li>
@@ -73,7 +73,7 @@ function SlotCard({ role, slot, edit, busy, onChoose, onClear, onSeconds }: {
     <div className="stack-s" data-testid={`slot-${role}`}>
       <p className="faint" style={{ margin: 0 }}>{ROLE[role].lede} A video plays in full; a picture stays up for the time you set.</p>
       {m ? (
-        <div className="card stack-s" style={{ padding: '.75rem' }}>
+        <div className="inset stack-s">
           <div className="clip-frame" style={{ aspectRatio: '16 / 9', width: '100%', maxWidth: 520, background: '#000' }}>
             {slot.image
               ? <img src={`/api/library/${m.id}/file?inline=true`} alt={m.alt || m.title} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
@@ -95,7 +95,7 @@ function SlotCard({ role, slot, edit, busy, onChoose, onClear, onSeconds }: {
             <button className="btn sm quiet danger" disabled={busy} onClick={onClear}>Remove</button></div>}
         </div>
       ) : (
-        <div className="card stack-s" style={{ padding: '.75rem' }}>
+        <div className="inset stack-s">
           <span className="faint">{ROLE[role].empty}</span>
           {edit && <div><button className="btn primary sm" disabled={busy} onClick={onChoose}><Icon name="plus" size={16} />Choose a video or picture</button></div>}
         </div>
@@ -140,16 +140,16 @@ function SlotPicker({ role, current, onClose, onUse }: { role: 'intro' | 'closin
         <input className="input" type="search" placeholder="Search videos and pictures" aria-label="Search videos and pictures" value={q} onChange={(e) => setQ(e.target.value)} />
         {lib.data === undefined ? <Skeleton rows={2} /> : shown.length === 0
           ? <Empty icon="video" title={all.length ? 'Nothing matches' : 'No videos or pictures yet'}>{all.length ? 'Try another word.' : 'Upload your intro video or closing slide.'}</Empty>
-          : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(8.5rem, 1fr))', gap: '.6rem', maxHeight: '45vh', overflow: 'auto' }}>
+          : <div className="pick-grid">
             {shown.map((m) => (
               <button key={m.id} type="button" className="tile" aria-pressed={picked?.id === m.id} title={m.title} onClick={() => setPicked(m)}
-                style={{ outline: picked?.id === m.id ? '3px solid var(--brand)' : m.id === current ? '2px dashed var(--brand)' : 'none', padding: '.3rem', textAlign: 'left' }}>
+                style={{ outline: picked?.id === m.id ? '3px solid var(--brand)' : m.id === current ? '2px dashed var(--brand)' : 'none' }}>
                 <span style={{ display: 'grid', placeItems: 'center', width: '100%', aspectRatio: '16 / 9', background: '#000', borderRadius: 6, overflow: 'hidden', color: '#fff' }}>
                   {isPicture(m)
                     ? <img src={`/api/library/${m.id}/file?inline=true`} alt={m.alt || m.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                     : <video src={`/api/library/${m.id}/file?inline=true#t=1`} preload="metadata" muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
                 </span>
-                <span className="faint" style={{ display: 'block', fontSize: '.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.id === current ? 'Current · ' : ''}{isPicture(m) ? 'Picture · ' : 'Video · '}{m.title}</span>
+                <span className="faint pick-name">{m.id === current ? 'Current · ' : ''}{isPicture(m) ? 'Picture · ' : 'Video · '}{m.title}</span>
               </button>
             ))}
           </div>}

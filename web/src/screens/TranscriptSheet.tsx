@@ -115,7 +115,7 @@ export function TranscriptSheet({ set, tz, onClose, onOpenRecording, onChanged }
         <div className="stack-s">
           <button className="btn sm" disabled={busy} onClick={() => void run(async () => setText(await getTranscript(doc.id)))}>{text ? 'Reload' : 'Read it'}</button>
           {text && (
-            <div className="transcript" style={{ maxHeight: 280, overflow: 'auto' }}>
+            <div className="transcript scroll">
               {text.segments.length === 0 ? <p className="muted">No speech was found.</p> : text.segments.map((s, i) => (
                 <p key={i} style={{ margin: '0 0 8px' }}><span className="faint num">{clock(s.start)}</span>{'  '}{s.text}</p>
               ))}

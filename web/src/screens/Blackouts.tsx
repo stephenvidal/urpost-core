@@ -32,10 +32,9 @@ function CardPreview({ p }: { p: Pick<BlackoutPreset, 'look' | 'media_id' | 'mes
     <div data-testid="blackout-preview" style={{ position: 'relative', aspectRatio: '16 / 9', width: '100%', maxWidth: 360, background: '#000', borderRadius: 10, overflow: 'hidden', display: 'grid', placeItems: 'center', containerType: 'inline-size' }}>
       {pic && <img src={`/api/library/${p.media_id}/file?inline=true`} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }} />}
       {p.message && (
-        <span style={{ position: pic ? 'absolute' : 'relative', bottom: pic ? '10%' : undefined, left: 0, right: 0, padding: '.35rem .75rem', textAlign: 'center',
-          color: '#fff', fontSize: 'clamp(0.55rem, 5cqw, 1.1rem)', background: pic ? 'rgba(0,0,0,.66)' : undefined }}>{p.message}</span>
+        <span className={pic ? 'bo-msg on-pic' : 'bo-msg'}>{p.message}</span>
       )}
-      {!pic && !p.message && <span style={{ color: 'rgba(255,255,255,.45)', fontSize: 'clamp(0.55rem, 5cqw, 0.9rem)' }}>Black screen</span>}
+      {!pic && !p.message && <span className="bo-empty">Black screen</span>}
     </div>
   )
 }
@@ -76,7 +75,7 @@ export function BlackoutsScreen() {
             </div>}
           </Section>
           <Section title="How it works">
-            <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>
+            <ul className="muted bullets">
               <li>The fade happens just outside the range you choose, so every second of the range itself is hidden.</li>
               <li>Each hidden stretch is prepared ahead of time: when you save it, and again at each pre-flight check. Only those few seconds are re-made; the rest of the service plays exactly as approved.</li>
               <li>If a stretch isn't ready when the service goes live, it is cut out instead, so it is never shown. The receipt says so.</li>
@@ -213,7 +212,7 @@ export function BlackoutsPanel({ c }: { c: Content }) {
           <Icon name="plus" size={16} />Add a blackout</button></div>
       )}
       {edit && draft && (
-        <div className="card stack-s" style={{ padding: '.75rem' }} data-testid="blackout-form">
+        <div className="inset stack-s" data-testid="blackout-form">
           <span className="row-title">{draft.id ? 'Change this blackout' : 'New blackout'}</span>
           <div className="cluster" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <span className="stack-s" style={{ gap: 4 }}>

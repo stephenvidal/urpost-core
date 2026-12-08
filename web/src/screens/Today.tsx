@@ -1,13 +1,12 @@
 import { useState } from 'react'
-import { api, can, expiringSoon, expiryWords, type Content, type Entry } from '../api'
+import { api, can, expiringSoon, expiryWords } from '../api'
 import { OnAirBar } from './LiveRoom'
 import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
-import { StreamboxCard } from './Streambox'
+import { useReadiness } from './Readiness'
 import { LimitsNote } from './Limits'
-import { ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
-import { needsPerson, useStore, type Open, type Tab } from '../store'
-import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useDo, useLoad, useNow, type IconName, type Tone } from '../ui'
+import { needsPerson, useStore, type Open, type SvcPage, type Tab } from '../store'
+import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
 
 type Need = { dismiss?: () => void; key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
@@ -21,6 +20,7 @@ export function TodayScreen() {
   const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const tag = (id: number, size = 20) => <ChannelTag provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={size} />
+  const sb = useLoad(() => (can(me, 'schedule.edit') ? api.streambox().catch(() => null) : Promise.resolve(null)))
 
   const hour = Number(new Date(now).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }))
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
@@ -28,14 +28,22 @@ export function TodayScreen() {
 
   const upcoming = entries.filter((e) => e.status === 'scheduled').sort((a, b) => +new Date(a.scheduled_at) - +new Date(b.scheduled_at))
   const next = upcoming.find((e) => e.live) ?? upcoming[0]
+  const nextContent = next ? content.find((c) => c.id === next.content_id) : undefined
   const week = upcoming.filter((e) => +new Date(e.scheduled_at) - now < 7 * 86_400_000)
   const cd = next ? countdown(+new Date(next.scheduled_at), now) : null
+  const ready2 = useReadiness(next?.live ? next : null, next?.live ? nextContent : undefined, setReviewing)
+  const openService = (id: number, svc?: SvcPage) => go('service', { content: id, svc })
 
+  // Needs you: one inbox for everything waiting on this person. Each approval opens the exact revision to approve.
   const needs: Need[] = []
+  if (next?.live && nextContent && ready2.missing.length) {
+    const todo = ready2.missing.filter((m) => m.key !== 'approved')
+    if (todo.length) needs.push({ key: 'ready', tone: 'warn', icon: 'clock', label: `Not ready to air: ${todo.length} to do`, title: title(next.content_id), detail: todo.map((m) => m.label).join(' · '), onClick: () => openService(nextContent.id) })
+  }
   if (can(me, 'content.approve')) {
     for (const c of content.filter((x) => !x.archived_at)) {
       const last = c.revisions[c.revisions.length - 1]
-      if (!last.approved) needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: c.latest_approved_rev ? 'Edited, approve again' : 'Approve', title: c.title || `Content ${c.id}`, detail: last.body.slice(0, 90), onClick: () => setReviewing(c.id) })
+      if (!last.approved) needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: c.latest_approved_rev ? `Edited, approve revision ${last.rev} again` : `Approve revision ${last.rev}`, title: c.title || `Content ${c.id}`, detail: last.body.slice(0, 90), onClick: () => setReviewing(c.id) })
     }
   }
   for (const e of entries) {
@@ -48,6 +56,9 @@ export function TodayScreen() {
     for (const ch of channels) if (ch.status === 'error') needs.push({ key: `c${ch.id}`, tone: 'bad', icon: 'channels', label: 'Login needs attention', title: ch.name, detail: ch.last_error ?? '', onClick: () => go('channels') })
     else if (ch.status === 'connected' && expiringSoon(ch)) needs.push({ key: `x${ch.id}`, tone: 'warn', icon: 'clock', label: expiryWords(ch)!, title: ch.name, detail: 'Sign in again in Channels so services and posts keep going out.', onClick: () => go('channels') })
   }
+  const feeds = sb.data?.feeds.filter((f) => f.waiting).length ?? 0
+  if (feeds) needs.push({ key: 'feeds', tone: 'warn', icon: 'video', label: 'Choose a date', title: `${feeds} new recording${feeds > 1 ? 's' : ''} waiting for a date`, detail: 'From the streambox. Each one becomes a service once it has a date.', onClick: () => go('services', { view: 'upcoming' }) })
+  for (const m of sb.data?.missed ?? []) needs.push({ key: `m${m.empty.id}`, tone: 'warn', icon: 'video', label: 'No feed arrived', title: m.slot.series, detail: 'Pick what airs that week, or skip it.', onClick: () => go('streambox') })
 
   const sent = entries.flatMap((e) => e.deliveries.filter((d) => d.status === 'sent' && d.sent_at).map((d) => ({ e, d })))
     .sort((a, b) => +new Date(b.d.sent_at!) - +new Date(a.d.sent_at!)).slice(0, 5)
@@ -65,8 +76,6 @@ export function TodayScreen() {
 
       <GetStarted />
 
-      {ready && <LimitsNote />}
-
       {!ready ? <Skeleton rows={1} height={190} /> : next && cd ? (
         <section className="hero" aria-label="Next up">
           <p className="eyebrow"><Icon name="clock" size={15} />{cd.past ? 'Sending now' : 'Next up'}</p>
@@ -80,7 +89,15 @@ export function TodayScreen() {
           </div>
           <p className="when">{dateLong(next.scheduled_at, tz)} at {timeOf(next.scheduled_at, tz)}</p>
           <div className="dests">{next.destinations.map((id) => <span className="chip" key={id}>{tag(id, 18)}</span>)}</div>
-          {next.live && <div><button className="btn sm quiet" style={{ color: '#e7c77d' }} onClick={() => setPlanB(next.id)}>Plan B: if urPost can't go live</button></div>}
+          {next.live && nextContent && (
+            <ul className="hero-checks" aria-label="Ready to air">
+              {ready2.checks.map((c) => <li key={c.key} className={c.ok ? 'ok' : 'todo'}><Icon name={c.ok ? 'check' : 'alert'} size={14} />{c.short ?? c.label}</li>)}
+            </ul>
+          )}
+          <div className="cluster">
+            {next.live && nextContent && <button className="btn on-hero" onClick={() => openService(nextContent.id)}>Open the service</button>}
+            {next.live && <button className="btn quiet on-hero" onClick={() => setPlanB(next.id)}>Plan B</button>}
+          </div>
         </section>
       ) : (
         <section className="hero idle" aria-label="Next up">
@@ -91,12 +108,32 @@ export function TodayScreen() {
         </section>
       )}
 
-      {ready && <StreamboxCard />}
-
-      {ready && next && <Readiness entry={next} content={content.find((c) => c.id === next.content_id)} onReview={setReviewing} />}
+      <Section title="Needs you" count={needs.length || undefined}>
+        {!ready ? <Skeleton rows={2} /> : needs.length === 0 ? (
+          <Empty icon="check" title="You're all caught up">Nothing is waiting on you. New approvals and problems show up here.</Empty>
+        ) : (
+          <div className="list">
+            {needs.map((n) => (
+              <div key={n.key} className="row split-row">
+                <button className="row" onClick={n.onClick}>
+                  <Glyph name={n.icon} tone={n.tone} />
+                  <span className="row-main">
+                    <span className="row-kicker">{n.label}</span>
+                    <span className="row-title">{n.title}</span>
+                    {n.detail && <span className="muted clip">{n.detail}</span>}
+                  </span>
+                  {!n.dismiss && <span className="chev"><Icon name="chevron" size={20} /></span>}
+                </button>
+                {n.dismiss && <button className="btn sm quiet" onClick={n.dismiss}>Dismiss</button>}
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+      {ready2.builder}
 
       {ready && week.length > 0 && (
-        <Section title="This week" count={week.length}>
+        <Section title="Going out this week" count={week.length}>
           <div className="list">
             {week.map((e) => (
               <button className="row" key={e.id} onClick={() => go('services', { entry: e.id })}>
@@ -111,28 +148,11 @@ export function TodayScreen() {
 
       {ready && <LastReach />}
 
-      <Section title="Needs you" count={needs.length || undefined}>
-        {!ready ? <Skeleton rows={2} /> : needs.length === 0 ? (
-          <Empty icon="check" title="You're all caught up">Nothing is waiting on you. New approvals and problems show up here.</Empty>
-        ) : (
-          <div className="list">
-            {needs.map((n) => (
-              <div key={n.key} className="row" style={{ padding: 0 }}>
-              <button className="row" style={{ flex: 1, width: 'auto', minWidth: 0 }} onClick={n.onClick}>
-                <Glyph name={n.icon} tone={n.tone} />
-                <span className="row-main">
-                  <span className="faint" style={{ fontWeight: 650 }}>{n.label}</span>
-                  <span className="row-title">{n.title}</span>
-                  {n.detail && <span className="muted clip">{n.detail}</span>}
-                </span>
-                {!n.dismiss && <span className="chev"><Icon name="chevron" size={20} /></span>}
-              </button>
-              {n.dismiss && <button className="btn sm quiet" style={{ flex: 'none', marginRight: 12 }} onClick={n.dismiss}>Dismiss</button>}
-              </div>
-            ))}
-          </div>
-        )}
-      </Section>
+      {ready && can(me, 'limits.read') && (
+        <Section title="Health">
+          <LimitsNote always />
+        </Section>
+      )}
 
       {ready && (
         <Section title="Recently sent">
@@ -156,72 +176,6 @@ export function TodayScreen() {
       {reviewing !== null && <ReviewSheet startId={reviewing} onClose={() => setReviewing(null)} />}
     </>
   )
-}
-
-type Fix = { label: string; primary?: boolean; run: () => void | Promise<void> }
-type Check = { key: string; label: string; ok: boolean; detail?: string; fixes: Fix[]; waiting?: string }
-
-/** Is the next service ready to air? Each line is true or false from what the server holds; missing ones are listed, not
- *  hidden, and each has the one-tap fix for it right there (a person still approves: nothing here approves by itself). */
-function Readiness({ entry, content, onReview }: { entry: Entry; content?: Content; onReview: (id: number) => void }) {
-  const { me, go, channels, content: all, refresh } = useStore()
-  const [building, setBuilding] = useState(false)
-  const { busy, run } = useDo()
-  // The newest revision is what will air once approved (approving moves the calendar entry to it), so it is the one checked.
-  const last = content?.revisions[content.revisions.length - 1]
-  const rev = last
-  const open = () => content && go('content', { content: content.id })
-  const mayWrite = can(me, 'content.write') && !!content && !content.archived_at
-  const before = content ? lastThumbnail(content, all) : null
-  const setThumb = (id: number) => run(async () => { await api.setCovers(content!.id, { expected_rev: last!.rev, upcoming_mode: 'custom', upcoming_thumbnail_id: id }); await refresh() }, 'Thumbnail chosen. It needs approving with the rest.')
-  const dests = entry.destinations.map((id) => channels.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c)
-  // A login that ends before the service starts is as good as broken for it.
-  const endsFirst = (c: (typeof dests)[number]) => !!c.login_expires_at && +new Date(c.login_expires_at) <= +new Date(entry.scheduled_at)
-  const broken = dests.filter((c) => c.status !== 'connected' || endsFirst(c))
-  const checks: Check[] = [
-    { key: 'video', label: 'Video in the library', ok: !!(rev?.media_id ?? content?.media_id), fixes: mayWrite ? [{ label: 'Choose a video', primary: true, run: open }] : [] },
-    { key: 'words', label: 'Title and description', ok: !!content?.title && !!rev?.body.trim(), fixes: mayWrite ? [{ label: 'Write them', primary: true, run: open }] : [] },
-    { key: 'thumb', label: 'Thumbnail chosen', ok: !!rev?.thumbnail_id, fixes: mayWrite ? [
-      ...(thumbnailBuilderAvailable && can(me, 'library.write') ? [{ label: 'Auto-design', primary: true, run: () => setBuilding(true) }] : []),
-      ...(before ? [{ label: `Use ${before.label}`, run: () => setThumb(before.id) }] : []),
-    ] : [] },
-    { key: 'channels', label: 'Channels picked', ok: dests.length > 0, fixes: can(me, 'schedule.edit') ? [{ label: 'Pick channels', primary: true, run: () => go('services', { entry: entry.id }) }] : [] },
-    { key: 'logins', label: 'Channel logins working', ok: dests.length > 0 && broken.length === 0, detail: broken.length ? broken.map((c) => `${c.name}: ${c.status === 'error' ? 'login stopped working' : c.status === 'connected' ? 'login expires before the service' : 'not checked yet'}`).join(' · ') : undefined,
-      fixes: dests.length && can(me, 'channels.manage') ? [{ label: broken.some((c) => c.status === 'error' || endsFirst(c)) ? 'Reconnect' : 'Check login', primary: true, run: () => go('channels') }] : [] },
-    { key: 'approved', label: 'Approved by an Admin', ok: !!rev?.approved, detail: !rev?.approved && content?.latest_approved_rev ? 'An earlier version was approved; the newest edit needs approving again.' : undefined,
-      fixes: content && can(me, 'content.approve') ? [{ label: 'Review and approve', primary: true, run: () => onReview(content.id) }] : [], waiting: can(me, 'content.approve') ? undefined : 'Waiting on an Admin' },
-  ]
-  const missing = checks.filter((c) => !c.ok)
-  return (
-    <Section title={missing.length ? `Ready to air: ${checks.length - missing.length} of ${checks.length}` : 'Ready to air'}>
-      <div className="list">
-        {checks.map((c) => (
-          <div className={`row ready-row${c.ok ? '' : ' todo'}`} key={c.key}>
-            <Glyph name={c.ok ? 'check' : 'alert'} tone={c.ok ? 'ok' : 'warn'} />
-            <span className="row-main"><span className="row-title">{c.label}</span>{!c.ok && c.detail && <span className="faint">{c.detail}</span>}</span>
-            {!c.ok && (c.fixes.length > 0 ? (
-              <span className="ready-fixes">{c.fixes.map((f) => <button key={f.label} className={`btn sm${f.primary ? ' primary' : ''}`} disabled={busy} onClick={() => void f.run()}>{f.label}</button>)}</span>
-            ) : c.waiting ? <Pill>{c.waiting}</Pill> : null)}
-          </div>
-        ))}
-      </div>
-      {building && content && last && <ThumbnailStudio title={content.title} seriesId={content.series_id} contentId={content.id} mediaId={last.media_id ?? content.media_id}
-        onClose={() => setBuilding(false)} onAttach={async (id) => { await setThumb(id); setBuilding(false) }} />}
-    </Section>
-  )
-}
-
-/** The thumbnail the newest other service used (same schedule first), to reuse with one tap. */
-export function lastThumbnail(c: Content, all: Content[]): { id: number; label: string } | null {
-  const used = all.filter((x) => x.id !== c.id && x.kind === 'broadcast').map((x) => {
-    const r = [...x.revisions].reverse().find((v) => v.approved && v.thumbnail_id)
-    return r ? { x, id: r.thumbnail_id!, at: r.created_at } : null
-  }).filter((v): v is NonNullable<typeof v> => !!v)
-  const pick = (list: typeof used) => list.sort((a, b) => b.at.localeCompare(a.at))[0]
-  const same = c.series_id ? pick(used.filter((v) => v.x.series_id === c.series_id)) : undefined
-  const any = same ?? pick(used)
-  if (!any) return null
-  return { id: any.id, label: same ? "last week's" : 'the last one' }
 }
 
 const STEP_OPEN: Record<string, Open> = { schedule: { view: 'schedules' }, kit: { studio: 'brand' }, recording: { studio: 'files' } }

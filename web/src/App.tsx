@@ -5,14 +5,9 @@ import { AddOnsScreen } from './screens/AddOns'
 import { BUILD } from './build'
 import { StagingRibbon } from './staging'
 import { AlertsScreen } from './screens/Alerts'
-import { CutoverScreen } from './screens/Cutover'
-import { BackupsScreen } from './screens/Backups'
-import { BrandScreen } from './screens/BrandVoice'
 import { ServicesScreen } from './screens/Calendar'
 import { AccountScreen, BinScreen, SettingsScreen } from './screens/Settings'
 import { SharesScreen } from './screens/Share'
-import { LimitsScreen } from './screens/Limits'
-import { StorageScreen } from './screens/Storage'
 import { AppearanceScreen } from './screens/Appearance'
 import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
@@ -21,14 +16,11 @@ import { PeopleScreen } from './screens/People'
 import { TodayScreen } from './screens/Today'
 import { LiveRoomScreen } from './screens/LiveRoom'
 import { StreamboxScreen } from './screens/Streambox'
-import { PicturesScreen } from './screens/Pictures'
-import { AskAiScreen } from './screens/AskAi'
 import { AskSheet } from './screens/Ask'
 import { ChurchScreen } from './screens/Church'
-import { CinematicScreen } from './screens/Cinematic'
-import { IntroClosingScreen } from './screens/IntroClosing'
-import { BlackoutsScreen } from './screens/Blackouts'
 import { setStandIns } from './design/standins'
+import { ServicePage } from './screens/ServicePage'
+import { AIProvidersScreen, HealthScreen, PresetsScreen } from './screens/Hubs'
 import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
 import { StoreCtx, needsPerson, type Store, type Tab } from './store'
 import { applyLook, clearLegacy, DEFAULT_ORG, DEFAULT_PREFS, legacyChoice, loadLook, resolveMode, type Look, type OrgLook, type Prefs } from './theme'
@@ -37,17 +29,26 @@ import { Avatar, Icon, type IconName, Logo, OrgMark, Toasts, useToast } from './
 /** The five spaces. Pages that belong to a space (the calendar, Channels, Team…) light their space in the bar. */
 const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'today', label: 'Home', icon: 'home', pages: ['today'] },
-  { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live'] },
+  { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live', 'service'] },
   { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
   { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'brand', 'streambox', 'pictures', 'askai', 'alerts', 'cutover', 'backups', 'appearance', 'bin', 'church', 'cinematic', 'program', 'blackouts', 'shares', 'limits', 'storage'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'streambox', 'alerts', 'appearance', 'bin', 'church', 'shares', 'presets', 'ai', 'health'] },
 ]
 const TITLES: Partial<Record<Tab, string>> = {
   today: 'Home', services: 'Services', calendar: 'Services', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
   account: 'Your account', church: 'Church details', cinematic: 'Cinematic Bible study', program: 'Intro and closing', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
   askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed', shares: 'Shared links', limits: 'Limits and status', storage: 'Storage',
+  service: 'Service', presets: 'Service presets', ai: 'AI providers', health: 'Storage and health',
 }
-const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', pictures: 'library.settings', askai: 'library.settings', cutover: 'channels.manage', backups: 'library.settings', church: 'library.settings', cinematic: 'library.settings', program: 'library.settings', shares: 'library.write', limits: 'limits.read', storage: 'limits.read' }
+/** Pages that moved in the new layout (Dec 2026): an old link, a remembered page or a Get set up step still lands in the
+ *  right place, on the right part of the page that holds it now. */
+const MOVED: Partial<Record<Tab, [Tab, Store['open']]>> = {
+  limits: ['health', { sub: 'status' }], storage: ['health', { sub: 'storage' }], backups: ['health', { sub: 'backups' }], cutover: ['health', { sub: 'ready' }],
+  askai: ['ai', { sub: 'writing' }], pictures: ['ai', { sub: 'pictures' }],
+  program: ['presets', { sub: 'program' }], blackouts: ['presets', { sub: 'blackouts' }], cinematic: ['presets', { sub: 'cinematic' }],
+  brand: ['library', { studio: 'voice' }],
+}
+const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', church: 'library.settings', shares: 'library.write', ai: 'library.settings', health: 'limits.read' }
 
 /** The look: the church's colour and fonts (from /api/auth/me, so everyone gets them on their next load) plus this person's
  *  own mode, text size and motion. `preview` shows an unsaved church look on the Appearance page only. */
@@ -145,7 +146,8 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
   const [start] = useState<Route>(() => {
     let tab = 'today'
     try { tab = localStorage.getItem('tab') || 'today' } catch { /* optional */ }
-    return initHistory({ tab, open: null })
+    const moved = MOVED[tab as Tab]
+    return initHistory(moved ? { tab: moved[0], open: moved[1] } : { tab, open: null })
   })
   const [tab, setTab] = useState<Tab>(start.tab as Tab)
   const [open, setOpen] = useState<Store['open']>(start.open as Store['open'])
@@ -177,7 +179,16 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
     return () => window.clearInterval(t)
   }, [refresh])
 
-  const go = useCallback((t: Tab, o?: Store['open']) => {
+  const working = useRef({ content, entries }); working.current = { content, entries }
+  const go = useCallback((to: Tab, opened?: Store['open']) => {
+    let t = to, o = opened
+    const moved = MOVED[t]
+    if (moved) { t = moved[0]; o = { ...moved[1], ...o } }
+    // A live service has one page: links to its calendar entry or its post sheet open that page instead.
+    const { content: cs, entries: es } = working.current
+    const live = (t === 'services' || t === 'calendar') && o?.entry ? es.find((e) => e.id === o!.entry && e.live) : undefined
+    if (live) { t = 'service'; o = { content: live.content_id, svc: ['published', 'partial', 'failed'].includes(live.status) ? 'golive' : 'overview' } }
+    else if (t === 'content' && o?.content && cs.some((c) => c.id === o!.content && c.kind === 'broadcast' && !!c.media_id)) { t = 'service'; o = { content: o.content } }
     const next: Route = { tab: t, open: o ?? null }
     const same = shown.current.tab === t && !o && !shown.current.open
     if (!same) pushRoute(next)
@@ -266,21 +277,15 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           {active === 'channels' && <ChannelsScreen />}
           {active === 'addons' && <AddOnsScreen />}
           {active === 'people' && <PeopleScreen />}
-          {active === 'brand' && <BrandScreen />}
           {active === 'alerts' && <AlertsScreen />}
-          {active === 'cutover' && <CutoverScreen />}
-          {active === 'backups' && <BackupsScreen />}
           {active === 'live' && <LiveRoomScreen />}
           {active === 'streambox' && <StreamboxScreen />}
-          {active === 'pictures' && <PicturesScreen />}
-          {active === 'askai' && <AskAiScreen />}
           {active === 'church' && <ChurchScreen />}
-          {active === 'cinematic' && <CinematicScreen />}
-          {active === 'program' && <IntroClosingScreen />}
-          {active === 'blackouts' && <BlackoutsScreen />}
           {active === 'shares' && <SharesScreen />}
-          {active === 'limits' && <LimitsScreen />}
-          {active === 'storage' && <StorageScreen />}
+          {active === 'service' && <ServicePage />}
+          {active === 'presets' && <PresetsScreen />}
+          {active === 'ai' && <AIProvidersScreen />}
+          {active === 'health' && <HealthScreen />}
         </div></main>
         {prompt && <LeaveDialog kind={prompt} onStay={() => setPrompt(null)} onLeave={() => {
           const k = prompt

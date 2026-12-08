@@ -154,9 +154,18 @@ export function ChannelTag({ provider, name, label = false, size = 22 }: { provi
   )
 }
 
+/** Set by a page that shows another page inside one of its tabs (Settings › AI providers shows Ask urPost and AI pictures):
+ *  the inner page's own heading is left out, and only its actions stay, so a page has exactly one title. */
+export const EmbeddedCtx = createContext(false)
+export const Embedded = ({ children }: { children: ReactNode }) => <EmbeddedCtx.Provider value={true}>{children}</EmbeddedCtx.Provider>
+
 /** Every page starts the same way: an optional eyebrow, the title, one optional sentence, and actions on the right. */
 export function PageHead({ eyebrow, title, lede, help, children }: { eyebrow?: string; title: string; lede?: ReactNode; help?: string; children?: ReactNode }) {
   const topic = help ?? TOPIC_BY_TITLE[title]
+  const embedded = useContext(EmbeddedCtx)
+  if (embedded) return (lede || children) ? (
+    <div className="embed-head">{lede && <p className="lede">{lede}</p>}{children && <div className="toolbar">{children}</div>}</div>
+  ) : null
   return (
     <header className="page-head">
       <div className="page-head-text">
@@ -217,6 +226,41 @@ export function Section({ title, count, help, children }: { title: string; count
       {children}
     </section>
   )
+}
+
+/** The one tab bar: every page with tabs (Services, Posts, Studio, a service, Settings pages with parts) uses it, so tabs
+ *  look and size the same everywhere. A `dot` marks a tab that needs a look (amber), is broken (red) or is fine (green). */
+export type TabItem<T extends string> = { id: T; label: string; dot?: 'ok' | 'warn' | 'bad' | null }
+export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs: TabItem<T>[]; value: T; onChange: (t: T) => void; label: string }) {
+  return (
+    <div className="tabs" role="tablist" aria-label={label}>
+      {tabs.map((t) => (
+        <button key={t.id} type="button" role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}>
+          {t.label}{t.dot && <span className={`dot ${t.dot}`} aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A card: the surface, its radius and the one padding every card has. `flush` is for a card that holds a list of rows. */
+export function Card({ title, help, flush = false, className = '', children }: { title?: ReactNode; help?: string; flush?: boolean; className?: string; children: ReactNode }) {
+  return (
+    <section className={`card ${flush ? 'flush' : 'pad'} stack ${className}`.trim()}>
+      {title && <h2 className="h-card">{title}{help && <HelpButton topic={help} />}</h2>}
+      {children}
+    </section>
+  )
+}
+
+/** One line in a list: a mark, a title, a detail line and what to do. As a button when the whole line opens something. */
+export function Line({ icon, tone = '', title, detail, end, onClick }: { icon?: IconName; tone?: Tone; title: ReactNode; detail?: ReactNode; end?: ReactNode; onClick?: () => void }) {
+  const body = <>
+    {icon && <Glyph name={icon} tone={tone} />}
+    <span className="row-main"><span className="row-title">{title}</span>{detail && <span className="faint">{detail}</span>}</span>
+    {end ?? (onClick ? <span className="chev"><Icon name="chevron" size={20} /></span> : null)}
+  </>
+  return onClick ? <button className="row" onClick={onClick}>{body}</button> : <div className="row">{body}</div>
 }
 
 export function Empty({ icon, title, children, action }: { icon: IconName; title: string; children?: ReactNode; action?: ReactNode }) {

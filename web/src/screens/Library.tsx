@@ -408,7 +408,7 @@ export function JobStatus({ job, what, verb }: { job: Job; what: string; verb: s
     <div className="stack-s" data-testid="job-status">
       <Pill tone="gold">{running ? `${verb} ${pct}%${job.attempts > 1 ? ` (try ${job.attempts}${tries})` : ''}` : job.attempts > 0 ? `Waiting to try again (try ${job.attempts + 1}${tries})` : `Waiting to be ${what}`}</Pill>
       {running && (
-        <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 6, borderRadius: 3, background: 'var(--line, #ddd)', overflow: 'hidden' }}>
+        <div className="meter" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <div style={{ width: `${Math.max(2, pct)}%`, height: '100%', background: 'var(--accent, #2f6f4f)', transition: 'width .6s' }} />
         </div>
       )}
@@ -434,7 +434,7 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
           </div>
           <FormatPicker set={{ parentId: media.id, recording: media, files }} />
           {text && (
-            <div className="transcript" style={{ maxHeight: 280, overflow: 'auto' }}>
+            <div className="transcript scroll">
               {text.segments.length === 0 ? <p className="muted">No speech was found.</p> : text.segments.map((s, i) => (
                 <p key={i} style={{ margin: '0 0 8px' }}><span className="faint num">{clock(s.start)}</span>{'  '}{s.text}</p>
               ))}

@@ -5,13 +5,14 @@ import { type Doc, FONTS, loadFonts, render, SIZES } from '../design/doc'
 import { SAMPLE_ID, sampleImages } from '../design/sample'
 import { standIns } from '../design/standins'
 import { useStore } from '../store'
-import { dateShort, Empty, Field, Icon, Notice, PageHead, Section, Sheet, Skeleton, useDo, useLoad, useToast } from '../ui'
+import { dateShort, Embedded, Empty, Field, Icon, Notice, PageHead, Section, Sheet, Skeleton, Tabs, useDo, useLoad, useToast } from '../ui'
+import { BrandScreen } from './BrandVoice'
 import { DesignSheet, Designer, LibraryScreen } from './Library'
 import { LogoPicker } from './LogoPicker'
 import { WorkspaceCover } from './WorkspaceCover'
 
-type Tab = 'thumbnails' | 'templates' | 'files' | 'brand'
-const TABS: [Tab, string][] = [['thumbnails', 'Thumbnails'], ['templates', 'Templates'], ['files', 'Files'], ['brand', 'Brand kit']]
+type Tab = 'thumbnails' | 'templates' | 'files' | 'brand' | 'voice'
+const TABS: [Tab, string][] = [['thumbnails', 'Thumbnails'], ['templates', 'Templates'], ['files', 'Files'], ['brand', 'Brand kit'], ['voice', 'Brand voice']]
 
 /** Studio: where graphics come from. Thumbnails you made, the templates they start from, files, and the brand kit. */
 export function StudioScreen() {
@@ -24,13 +25,10 @@ export function StudioScreen() {
   return (
     <>
       <PageHead eyebrow={me.org.name} title="Studio" help={`studio.${tab}`} />
-      <div className="tabs-row">
-        <div className="seg" role="group" aria-label="Studio">
-          {TABS.map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}
-        </div>
-        <div className="toolbar" id="studio-acts" />
-      </div>
-      {tab === 'thumbnails' ? <ThumbnailsPanel onTemplates={() => setTab('templates')} /> : tab === 'templates' ? <TemplatesPanel /> : tab === 'files' ? <LibraryScreen /> : <BrandKitPanel />}
+      <Tabs label="Studio" tabs={TABS.map(([id, label]) => ({ id, label }))} value={tab} onChange={setTab} />
+      <div className="toolbar" id="studio-acts" />
+      {tab === 'thumbnails' ? <ThumbnailsPanel onTemplates={() => setTab('templates')} /> : tab === 'templates' ? <TemplatesPanel /> : tab === 'files' ? <LibraryScreen />
+        : tab === 'voice' ? <Embedded><BrandScreen /></Embedded> : <BrandKitPanel />}
     </>
   )
 }
@@ -166,7 +164,7 @@ function KitForm({ kit, images, designs, edit, onSaved }: { kit: BrandKit; image
           {COLORS.map(([k, label, hint]) => (
             <div className="row" key={k}>
               <span className="row-main"><span className="row-title">{label}</span><span className="faint">{hint}</span></span>
-              <input type="color" aria-label={label} value={c[k]} disabled={!edit} onChange={(e) => setC({ ...c, [k]: e.target.value })} style={{ width: '3rem', height: '2.2rem', padding: 0, border: 'none', background: 'none' }} />
+              <input type="color" aria-label={label} value={c[k]} disabled={!edit} onChange={(e) => setC({ ...c, [k]: e.target.value })} className="color-in" />
             </div>
           ))}
         </div>
@@ -180,7 +178,7 @@ function KitForm({ kit, images, designs, edit, onSaved }: { kit: BrandKit; image
       <Section title="Logo">
         <div className="cluster" style={{ alignItems: 'center', gap: '1rem' }}>
           {logo
-            ? <img src={`/api/library/${logo}/file?inline=true`} alt="Current logo" style={{ width: '5rem', height: '5rem', objectFit: 'contain', background: '#fff', borderRadius: 10, border: '1px solid var(--line, #0002)' }} />
+            ? <img src={`/api/library/${logo}/file?inline=true`} alt="Current logo" className="logo-prev" />
             : <span className="muted">No logo chosen.</span>}
           {edit && <>
             <button type="button" className="btn" onClick={() => setPicking(true)}>{logo ? 'Change logo' : 'Choose logo'}</button>
@@ -190,11 +188,11 @@ function KitForm({ kit, images, designs, edit, onSaved }: { kit: BrandKit; image
         {picking && <LogoPicker images={images} current={logo} canUpload={upload} onClose={() => setPicking(false)} onUse={(m) => { setLogo(m.id); setPicking(false) }} />}
       </Section>
       <Section title="Preview">
-        <div style={{ background: c.primary, borderRadius: 12, padding: '1.25rem', color: c.light, display: 'flex', gap: '1rem', alignItems: 'center' }}>
-          {logo && <img src={`/api/library/${logo}/file?inline=true`} alt="" style={{ width: '4rem', height: '4rem', objectFit: 'contain' }} />}
+        <div className="kit-preview" style={{ background: c.primary, color: c.light }}>
+          {logo && <img src={`/api/library/${logo}/file?inline=true`} alt="" className="logo-sm" />}
           <div>
-            <div style={{ fontFamily: fam(heading), fontSize: '1.7rem', fontWeight: 800, lineHeight: 1.1 }}>Walking in the Spirit</div>
-            <div style={{ height: 4, width: 48, background: c.accent, margin: '.5rem 0' }} />
+            <div className="kit-title" style={{ fontFamily: fam(heading) }}>Walking in the Spirit</div>
+            <div className="kit-bar" style={{ background: c.accent }} />
             <div style={{ fontFamily: fam(body), color: c.light }}>{standIns.speaker} · {standIns.when}</div>
           </div>
         </div>

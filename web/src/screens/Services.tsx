@@ -165,7 +165,7 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
       <PlanSummary s={s} edit={edit} onOpen={() => setPlanning(true)} />
       {planning && <Sheet title={`Posts after ${s.name}`} eyebrow="Post plan" onClose={() => setPlanning(false)}><PostPlanForm s={s} onDone={() => { setPlanning(false); onChanged() }} /></Sheet>}
       <div className="list">
-        {s.slots.length === 0 && <p className="muted" style={{ padding: 12 }}>No coming dates{s.active ? '' : ' while it is paused'}.</p>}
+        {s.slots.length === 0 && <p className="muted pad-s">No coming dates{s.active ? '' : ' while it is paused'}.</p>}
         {s.slots.map((x) => (
           <div className="row" key={x.id}>
             <span className="row-main">
