@@ -227,3 +227,43 @@ def test_facebook_reply_goes_under_the_comment_and_says_how_to_fix_a_missing_per
     finally:
         http.set_transport(None)
     assert "pages_manage_engagement" in facebook.SCOPES
+
+
+def test_a_chat_id_missing_at_first_is_asked_for_again_and_the_room_says_why(live, short_video, fake):
+    """Dec 7 2026 staging: YouTube had no chat id yet at the first read; the reader cached that and read nothing all service."""
+    go_live(live, short_video)
+    live.put("/api/live/comments/settings", json={"on": True})
+    rd = live.app.state.comments
+    answers = iter([{"items": [{"snippet": {}}]}, {"items": [{"snippet": {"liveChatId": "chat-1"}}]}])
+    real = fake.handle
+
+    def handle(req):
+        if req.url.path.endswith("/liveBroadcasts"):
+            return httpx.Response(200, json=next(answers))
+        return real(req)
+    http.set_transport(httpx.MockTransport(handle))
+    rd.tick()
+    got = live.get("/api/live/comments").json()
+    assert fake.chat_calls == 0 and got["comments"] == []
+    assert got["readers"][0]["ok"] is False and "Waiting for YouTube" in got["readers"][0]["detail"]
+    rd._next.clear()
+    rd.tick()
+    got = live.get("/api/live/comments").json()
+    assert fake.chat_calls == 1 and len(got["comments"]) == 2
+    assert got["readers"][0]["ok"] is True and got["readers"][0]["channel"] == "Church YouTube"
+
+
+def test_a_failed_store_reads_the_same_page_again_and_the_error_shows(live, short_video, fake, monkeypatch):
+    go_live(live, short_video)
+    live.put("/api/live/comments/settings", json={"on": True})
+    rd = live.app.state.comments
+    real_is_prayer = comments.is_prayer
+    monkeypatch.setattr(comments, "is_prayer", lambda t: (_ for _ in ()).throw(RuntimeError("disk full")))
+    rd.tick()
+    got = live.get("/api/live/comments").json()
+    assert got["comments"] == [] and got["readers"][0]["ok"] is False and "disk full" in got["readers"][0]["detail"]
+    assert rd._page == {}  # nothing was stored, so the next read starts from the same place
+    monkeypatch.setattr(comments, "is_prayer", real_is_prayer)
+    rd._next.clear()
+    rd.tick()
+    assert len(live.get("/api/live/comments").json()["comments"]) == 2

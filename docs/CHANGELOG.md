@@ -2,6 +2,9 @@
 
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
+## Dec 8, 2026
+- Live comments: the reader asks YouTube again for a chat that wasn't open yet, stores before moving on, and the control room says when a channel isn't being read ([live](modules/live.md#live-comments-reader-fix-built-dec-8-2026-not-yet-run-on-a-real-platform))
+
 ## Dec 7, 2026
 - Phase 0: staging stack, smoke checks, log shipping, VERIFY list, CLAUDE.md split ([ops](modules/ops.md#phase-0-staging-smoke-checks-log-shipping-verify-list-built-dec-7-2026-not-yet-run-on-the-vps))
 - Streambox feed gaps and replacing a service's recording ([live](modules/live.md#streambox-feed-gaps-and-replacing-a-services-recording-built-dec-7-2026-not-yet-run-on-the-vps))

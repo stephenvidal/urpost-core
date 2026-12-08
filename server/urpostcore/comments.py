@@ -99,7 +99,16 @@ class CommentReader:
         self._page: dict[int, str | None] = {}            # destination id -> next page token
         self._next: dict[int, float] = {}                 # destination id -> monotonic time of the next read
         self._tokens: dict[int, tuple[str, float]] = {}   # channel id -> (access token, expires)
+        self._state: dict[int, dict[str, Any]] = {}       # destination id -> how the last read went (shown in the room)
         self.reads = 0
+
+    def state(self, destination_ids: list[int]) -> list[dict[str, Any]]:
+        """How reading is going on these destinations, for the control room: a silent reader looked like a quiet chat."""
+        return [{"destination_id": i, **self._state[i]} for i in destination_ids if i in self._state]
+
+    def _note(self, d: BroadcastDestination, ch: Channel, ok: bool, detail: str) -> None:
+        self._state[d.id] = {"channel": ch.name, "platform": ch.provider, "ok": ok, "detail": detail[:300],
+                             "at": datetime.now(timezone.utc).isoformat()}
 
     def stop(self) -> None:
         self._stop.set()
@@ -126,11 +135,15 @@ class CommentReader:
                     if time.monotonic() < self._next.get(d.id, 0):
                         continue
                     try:
-                        self._read(db, bc, d, ch)
+                        page = self._read(db, bc, d, ch)
                         db.commit()
+                        if page is not None:  # move on only once what was read is stored
+                            self._page[d.id] = page or None
                     except Exception as e:  # noqa: BLE001 - one platform's trouble never stops the other
                         db.rollback()
+                        self._tokens.pop(ch.id, None)  # a refused token is fetched afresh next time
                         self._next[d.id] = time.monotonic() + 60
+                        self._note(d, ch, False, f"Couldn't read the comments: {e}")
                         log.warning("comments on %s: %s", ch.name, str(e)[:200])
 
     def _token(self, ch: Channel, secrets: dict[str, Any]) -> str:
@@ -141,22 +154,29 @@ class CommentReader:
         self._tokens[ch.id] = (tok, time.monotonic() + 45 * 60)
         return tok
 
-    def _read(self, db: Session, bc: Broadcast, d: BroadcastDestination, ch: Channel) -> None:
+    def _read(self, db: Session, bc: Broadcast, d: BroadcastDestination, ch: Channel) -> str | None:
+        """Reads one page and adds what is new. Returns YouTube's next page token ("" for none) once there is one to
+        move on to, else None; the caller moves on only after the new comments are committed."""
         secrets = self.box.open(ch.sealed)
         token = self._token(ch, secrets)
+        nxt: str | None = None
         if ch.provider == "youtube":
             if units_used(db, bc.org_id) + YT_UNITS > self.daily_units:
                 self._next[d.id] = time.monotonic() + 300
-                return  # our own daily ceiling for chat reads
-            if d.id not in self._chat:
+                self._note(d, ch, False, "Paused: today's allowance for reading YouTube chat is used up.")
+                return None  # our own daily ceiling for chat reads
+            if not self._chat.get(d.id):
+                # Asked again until YouTube gives one: a chat id missing early on (before the event is live) must
+                # not silence the chat for the rest of the service (Dec 7 2026 staging run).
                 self._chat[d.id] = youtube.chat_id(token, d.external_id)
                 add_units(db, bc.org_id, 1)
             if not self._chat[d.id]:
-                self._next[d.id] = time.monotonic() + 60
-                return
+                self._next[d.id] = time.monotonic() + POLL_MIN_S
+                self._note(d, ch, False, "Waiting for YouTube to open the live chat.")
+                return None
             page = youtube.chat_messages(token, self._chat[d.id], self._page.get(d.id))
             add_units(db, bc.org_id, YT_UNITS)
-            self._page[d.id] = page["next"]
+            nxt = page["next"] or ""
             self._next[d.id] = time.monotonic() + max(POLL_MIN_S, page["wait_s"])
             msgs = page["messages"]
         else:
@@ -175,6 +195,9 @@ class CommentReader:
             db.add(LiveComment(org_id=bc.org_id, broadcast_id=bc.id, channel_id=ch.id, platform=ch.provider, external_id=m["id"],
                                author=(m.get("author") or "")[:200], text=m["text"][:1500], posted_at=at,
                                prayer=is_prayer(m["text"])))
+            have.add(m["id"])
+        self._note(d, ch, True, "Reading.")
+        return nxt
 
 
 def reply_text(platform: str, author: str, text: str) -> str:

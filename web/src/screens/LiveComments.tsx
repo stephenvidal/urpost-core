@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, can, type LiveCommentRow, type LiveComments } from '../api'
 import { useStore } from '../store'
-import { ChannelTag, Icon, Pill, Section, useDo } from '../ui'
+import { ChannelTag, Icon, Notice, Pill, Section, useDo } from '../ui'
 
 /** Comments from YouTube and Facebook beside the service, prayer requests marked. Off until a person turns it on. */
 export function LiveCommentsCard({ onAir }: { onAir: boolean }) {
@@ -35,6 +35,9 @@ export function LiveCommentsCard({ onAir }: { onAir: boolean }) {
             <button className="btn sm" disabled={busy || !chat.trim()} onClick={() => set({ prayer_chat_id: chat }, 'Saved')}>Save</button>
           </div>
         )}
+        {d.on && (d.readers || []).filter((r) => !r.ok).map((r) => (
+          <Notice key={r.destination_id} tone="warn">{r.channel}: {r.detail}</Notice>
+        ))}
         {d.on && d.comments.length === 0 && <p className="muted">Comments show up here as they arrive.</p>}
         <div className="lr-cmts">
           {d.comments.map((c) => (
