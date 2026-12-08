@@ -12,15 +12,11 @@ take "not yet run" out of its module page.
 
 | # | Feature | Why it matters on a Sunday | Evidence so far | How to prove it (staging) |
 |---|---|---|---|---|
-| 1 | **Intro and closing around a live service** (Dec 2) | Plays on air before and after the sermon; a bad join is seen by everyone | Never aired: the Dec 2 and Dec 5 receipts have no running order | Hermes 014 A: intro picture + closing video around a 3-min recording to Stephen Vidal YT (Unlisted); watch the joins in the replay |
-| 2 | **Blackouts as an overlay** (Dec 5) | The reason it exists is a service that must not air a stretch | Dec 5 used a hand-made copy, not the feature | Hermes 014 B: two ranges, one black, one picture card; replay is black/card and silent exactly there |
-| 3 | **Restart in the middle of a split service** (Dec 5 ffconcat `duration` fix) | A deploy, crash or reboot mid-service must resume at the clock, not from the top | Unit tests and a real file locally; never on a live platform | Hermes 014 C: restart staging core 90 s into a service with an intro slot and a blackout; receipt shows one resume at the clock position |
 | 4 | **Replace a service's recording** (Dec 7) | The Dec 12 service airs the replaced file | Stephen replaced it Dec 7 (revision 7 approved, entry 17 follows it) | Read the Dec 12 receipt: the aired media is the SD-card file (83) and the duration matches |
 | 5 | **Streambox gaps measured and alerted** (Dec 7) | Tells Stephen a feed is choppy before it airs | Not yet a feed since deploy | Next Saturday feed: Streambox row shows Skips; one `streambox.gaps` alert if any |
 | 6 | **Facebook "couldn't close" status check** (Oct 20 fix) | An honest receipt after Facebook's own error | Dec 2 and Dec 5 closed normally, so the path wasn't needed | Can't be forced; leave open, note when it happens |
-| 7 | **Live comments read during a service** | Prayer requests in the control room | Switched on; Dec 5 recorded 0 live comments and 0 chat units though the replay has 1 comment each on YouTube and Facebook | Hermes 014 D: a chat message on the personal YouTube stream and a comment on the RORE Test Page during a staging rehearsal; both appear within a minute |
-| 8 | **Replies from the control room** (Dec 5) | A public reply as the church | Never sent; Facebook Page must sign in again for `pages_manage_engagement` | Hermes 014 D: reply once on each test destination |
-| 9 | **Plan B "sent by hand"** | The fallback when urPost can't go live | Never used | Hermes 014 E: on a primed staging service, Plan B kit downloads, "sent by hand" closes it once |
+| 7 | **Live comments read during a service** | Prayer requests in the control room | Dec 5 production stored 0 comments though the replay has 1 on YouTube and 1 on Facebook. Dec 7 staging (Hermes 014 D): a chat message posted on the personal YouTube live, 0 stored. Likely cause fixed Dec 8: the reader remembered "no chat yet" for the whole service; it now asks again, and the control room shows each channel's reader state | Hermes 016 on staging (YouTube); Facebook stays open while the RORE Test Page can't go live (needs 100 followers) |
+| 8 | **Replies from the control room** (Dec 5) | A public reply as the church | Never sent (014 D had no comment to answer); Facebook Page must sign in again for `pages_manage_engagement` | Hermes 016 step 6 (YouTube) |
 | 10 | **Outside heartbeat's Telegram message** | The only alarm if the whole VPS stops | The Worker asks every minute (Limits and status, Dec 7); its 3-miss message never sent | Point a second Worker at staging, stop staging for 4 minutes (Hermes, later) |
 | 11 | **Instagram posts** | Weekday posts, not the service | Nothing ever sent to Instagram (the only IG channel is the church's) | Needs a test Instagram professional account linked to the RORE Test Page (Stephen) |
 | 12 | **YouTube video upload with thumbnail and privacy** | Clips and replays | Upload proven Oct 18 (no thumbnail then); live-event thumbnail proven Nov 27 | Staging: upload a clip Unlisted with a designed thumbnail |
@@ -32,6 +28,17 @@ take "not yet run" out of its module page.
 | 18 | **Login expiry alerts** | A lapsed Facebook login stops a service | Facebook expiry dates read for real (Jan 16, 2027); the 14-day alert should fire about Jan 2 | Watch for it Jan 2; Google gives no date in Production mode (expected) |
 | 19 | **Clips add-on on the VPS** | None for Sunday | Key asking for work; no clip job on record | Staging: one clip from a recording with speech |
 | 20 | **Back button on an installed Android app** | Annoyance only | Browser test only | Stephen, on his phone |
+
+## Proven on staging (test channels, Hermes 014, Dec 7 2026)
+
+| Feature | Evidence |
+|---|---|
+| Intro and closing around a live service | Unlisted to Stephen Vidal YT, 346 s: receipt intro 6 s, service 330 s, closing 10 s, 0 drops; the service-to-closing join had no frozen frame and no silence. The intro join can't be seen in a replay (YouTube's archive starts about 21 s in) |
+| Blackouts as an overlay | Replay black and silent in 1:00-1:20, the picture card and silent in 2:30-2:45, normal around them. Pieces are built when the service is primed (or on a change while it is scheduled), not before it is scheduled |
+| Restart in the middle of a split service | Core restarted 100 s in: back 3 s later at the clock (184 s vs 186 s), ended on time, 0 drops. The resume is in the audit log, not on the receipt |
+| Plan B "sent by hand" | Kit's recording link downloaded the exact file; sent-by-hand once (second time 409), the primed YouTube event removed, nothing aired. Not tried while already live |
+
+Facebook live can't be tested on the RORE Test Page until it has 100 followers (Facebook's rule), so every Facebook part of 014 is unproven.
 
 ## Proven in production (no longer "not yet run")
 

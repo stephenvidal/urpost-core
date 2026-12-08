@@ -260,7 +260,8 @@ export type PlanBKit = {
 /** The one reply sent from the control room: "unknown" means the platform gave no clear answer (check the chat first). */
 export type LiveReply = { state: 'sending' | 'sent' | 'failed' | 'unknown'; text: string; error: string | null; at: string | null }
 export type LiveCommentRow = { id: number; channel_id: number; channel: string; platform: string; author: string; text: string; at: string; prayer: boolean; prayer_sent: boolean; reply?: LiveReply | null }
-export type LiveComments = { on: boolean; prayer_chat_set: boolean; units_used: number; units_cap: number; reply_units?: number; can_reply?: boolean; comments: LiveCommentRow[] }
+export type LiveComments = { on: boolean; prayer_chat_set: boolean; units_used: number; units_cap: number; reply_units?: number; can_reply?: boolean; comments: LiveCommentRow[]; readers?: LiveCommentReader[] }
+export type LiveCommentReader = { destination_id: number; channel: string; platform: string; ok: boolean; detail: string; at: string }
 export type Channel = {
   id: number
   provider: string

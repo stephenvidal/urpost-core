@@ -157,15 +157,18 @@ def _comment_row(c: LiveComment, channel: str) -> dict:
 
 
 @router.get("/comments")
-def read_comments(after: int = 0, auth: Auth = Depends(current)):
+def read_comments(request: Request, after: int = 0, auth: Auth = Depends(current)):
     """Comments for the service in the control room (newest first). Reading them is off until a person turns it on."""
     b = pick(auth)
     st = comments.get_settings(auth.scope.db, auth.scope.org_id)
     out = {"on": st["on"], "prayer_chat_set": bool(st["prayer_chat_id"]), "units_used": comments.units_used(auth.scope.db, auth.scope.org_id),
-           "units_cap": comments.DAILY_UNITS, "reply_units": comments.REPLY_UNITS, "can_reply": False, "comments": []}
+           "units_cap": comments.DAILY_UNITS, "reply_units": comments.REPLY_UNITS, "can_reply": False, "comments": [], "readers": []}
     if b is None:
         return out
     out["can_reply"] = b.status == "live"
+    if st["on"] and b.status == "live":
+        dests = [d.id for d in auth.scope.all(BroadcastDestination, BroadcastDestination.broadcast_id == b.id)]
+        out["readers"] = request.app.state.comments.state(dests)
     names = {ch.id: ch.name for ch in auth.scope.all(Channel)}
     rows = auth.scope.all(LiveComment, LiveComment.broadcast_id == b.id, LiveComment.id > after, order_by=LiveComment.id.desc())
     out["comments"] = [_comment_row(c, names.get(c.channel_id, "")) for c in rows[:150]]
