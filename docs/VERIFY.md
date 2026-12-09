@@ -12,6 +12,7 @@ take "not yet run" out of its module page.
 
 | # | Feature | Why it matters on a Sunday | Evidence so far | How to prove it (staging) |
 |---|---|---|---|---|
+| P2 | **Phase 2: what airs is part of the revision** (Dec 9) | Every service's intro, trims and blackouts now come from its revision; services approved before the upgrade read the old columns | 624 server tests incl. an aired broadcast from an old-style revision with a blackout, trims and an emergency hide (fakes, real ffmpeg) | Staging: an old-style approved service airs its blackout unchanged; edit What airs → new revision, approve, the entry follows; Hide a part now airs black without a new revision; trims cut start and end |
 | 4 | **Replace a service's recording** (Dec 7) | The Dec 12 service airs the replaced file | Stephen replaced it Dec 7 (revision 7 approved, entry 17 follows it) | Read the Dec 12 receipt: the aired media is the SD-card file (83) and the duration matches |
 | 5 | **Streambox gaps measured and alerted** (Dec 7) | Tells Stephen a feed is choppy before it airs | Not yet a feed since deploy | Next Saturday feed: Streambox row shows Skips; one `streambox.gaps` alert if any |
 | 6 | **Facebook "couldn't close" status check** (Oct 20 fix) | An honest receipt after Facebook's own error | Dec 2 and Dec 5 closed normally, so the path wasn't needed | Can't be forced; leave open, note when it happens |

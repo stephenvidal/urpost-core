@@ -39,7 +39,7 @@ from typing import Any, Callable
 from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from .. import addons, blackout, program
+from .. import addons, airs, blackout, program
 from ..config import Settings
 from ..crypto import SecretBox
 from ..models import (title_of, 
@@ -667,7 +667,7 @@ class Broadcaster:
     def _program(self, db: Session, bc: Broadcast, recording: MediaItem, build: bool = False, air: bool = False) -> dict:
         rev = db.get(Revision, bc.revision_id)
         content = db.get(ContentItem, rev.content_id) if rev else None
-        return program.plan(db, self.settings, bc.org_id, content, rev.data if rev else None, recording, build=build, air=air)
+        return program.plan(db, self.settings, bc.org_id, content, rev, recording, build=build, air=air)
 
     def _air_order(self, db: Session, bc: Broadcast, recording: MediaItem | None) -> dict | None:
         """The running order that goes out now: only pieces already prepared (nothing is encoded at go-live time).
@@ -679,16 +679,25 @@ class Broadcaster:
         except Exception:
             log.exception("running order for broadcast %s couldn't be worked out; playing the recording as it is", bc.id)
             # Never show what a person blacked out: without a running order those stretches are cut out instead.
-            rev = db.get(Revision, bc.revision_id)
-            content = db.get(ContentItem, rev.content_id) if rev else None
-            return blackout.cut_only(content, media_path(self.settings.media_dir, recording),
-                                     probe_duration(find_tool("ffprobe", self.settings.ffprobe), media_path(self.settings.media_dir, recording)))
+            try:
+                rev = db.get(Revision, bc.revision_id)
+                content = db.get(ContentItem, rev.content_id) if rev else None
+                dflt = program.get_settings(db, bc.org_id)["intro_default"]
+                v = airs.of(content, rev, dflt)
+                rows = airs.on_air(db, bc.org_id, content, rev, dflt)
+                start = (v["start_s"] or 0.0) if (v["intro"] or dflt) == "own" else 0.0
+            except Exception:
+                log.exception("what airs for broadcast %s couldn't be read either", bc.id)
+                return None
+            path = media_path(self.settings.media_dir, recording)
+            return blackout.cut_only(rows, recording, path, probe_duration(find_tool("ffprobe", self.settings.ffprobe), path),
+                                     start=start, end=v["end_s"])
         return None if pl["plain"] and not pl["notes"] else program.for_receipt(pl)
 
     def _input(self, order: dict | None, recording: MediaItem | None, logs: Path) -> Path:
         plain = media_path(self.settings.media_dir, recording) if recording is not None else logs / "missing"
         parts = (order or {}).get("parts") or []
-        if len(parts) <= 1 and not any(p.get("inpoint") for p in parts):
+        if len(parts) <= 1 and not any(p.get("inpoint") or p.get("outpoint") for p in parts):
             return plain
         # A blackout piece that went missing is cut out (never replaced by the picture it hid).
         parts = [p for p in parts if p.get("role") != "blackout" or (p.get("file") and Path(p["file"]).is_file())]

@@ -74,6 +74,9 @@ def seed(c: TestClient) -> None:
     ok(c.post(f"/api/content/{s1['id']}/revisions/1/approve"))
     at = (datetime.now(timezone.utc) + timedelta(days=2, hours=3)).replace(minute=0, second=0, microsecond=0)
     ok(c.post("/api/calendar", json={"content_id": s1["id"], "rev": 1, "scheduled_at": at.isoformat(), "destinations": [yt, fb], "privacy": "public"}))
+    # Phase 2: an emergency hide on the approved revision, and a blackout and an end saved as revision 2 (waits for approval).
+    ok(c.post(f"/api/services/{s1['id']}/hides", json={"start_s": 3, "end_s": 4, "note": "A name that must not go out"}))
+    ok(c.put(f"/api/services/{s1['id']}/airs", json={"blackouts": [{"start_s": 1, "end_s": 2, "note": "Announcements"}], "end_s": 5.5}))
 
     m2 = recording("Walking in the Spirit, Part 8", "darkgreen")
     s2 = ok(c.post("/api/content", json={"kind": "broadcast", "title": "Walking in the Realities of the Spirit, Part 8", "media_id": m2,

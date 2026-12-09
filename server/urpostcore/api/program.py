@@ -88,15 +88,10 @@ def _content(auth: Auth, content_id: int) -> ContentItem:
 
 
 def _revision(auth: Auth, c: ContentItem) -> Revision | None:
-    """The revision that will air: the calendar entry's, else the newest approved, else the newest."""
-    entry = next((e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at.desc())
-                  if e.status in {"scheduled", "held", "publishing"} and e.revision_id), None)
-    if entry is not None:
-        return auth.scope.get(Revision, entry.revision_id)
+    """The revision being edited: the newest. Since Phase 2 what airs is part of it (airs.py), so a change here writes
+    the next revision; the one that airs now keeps airing until that is approved."""
     revs = auth.scope.all(Revision, Revision.content_id == c.id, order_by=Revision.rev)
-    approved = {a.revision_id for a in auth.scope.all(Approval)}
-    ok = [r for r in revs if r.id in approved]
-    return (ok or revs or [None])[-1]
+    return revs[-1] if revs else None
 
 
 def _on_air(auth: Auth, c: ContentItem) -> dict | None:
@@ -115,7 +110,7 @@ def _view(auth: Auth, request: Request, c: ContentItem) -> dict:
     main = pub.live_media(auth.scope.db, c, rev) if c.kind == "broadcast" else None
     if main is None or Broadcaster.sound_only(main) or c.archived_at is not None:
         return {"possible": False}
-    pl = program.plan(auth.scope.db, st, auth.scope.org_id, c, rev.data if rev else None, main)
+    pl = program.plan(auth.scope.db, st, auth.scope.org_id, c, rev, main)
     sug = program.suggest(auth.scope.db, st, c, rev.data if rev else None)
     duration = round(pl["duration"], 2)
     edge = max([pl["choice"]["start_s"] or 0, sug["at"] or 0, pl["start"]]) + LINES_AFTER_S
@@ -128,6 +123,7 @@ def _view(auth: Auth, request: Request, c: ContentItem) -> dict:
         "video_id": main.id, "cinematic": bool(rev and rev.media_id and rev.media_id != c.media_id), "rev": rev.rev if rev else None,
         "slots": {r: bool(s[r]["media_id"]) for r in program.ROLES}, "default": s["intro_default"],
         "on_air": _on_air(auth, c), "can_edit": security.can(auth.role, "schedule.edit"),
+        "approved": bool(rev and auth.scope.one(Approval, Approval.revision_id == rev.id)),
     }
 
 
@@ -158,20 +154,16 @@ class ChoiceIn(BaseModel):
 
 @router.put("/api/content/{content_id}/program")
 def save_service(content_id: int, body: ChoiceIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
-    """How this service begins and ends on air. It changes no revision and needs no approval: the service video
-    itself is untouched. A service already on air keeps the running order it started with."""
-    auth.scope.lock_content(content_id)
+    """How this service begins and ends on air. Since Phase 2 this is part of the revision: a change writes the next
+    revision, which needs approval again (the approved one keeps airing until then). Kept for older screens; the
+    Service page uses PUT /api/services/{id}/airs."""
+    from .services import write_airs
+
     c = _content(auth, content_id)
     if c.archived_at is not None:
         raise HTTPException(409, "This service is archived")
-    view = _view(auth, request, c)
-    if not view["possible"]:
+    if not _view(auth, request, c)["possible"]:
         raise HTTPException(409, "Only a live service with a video can have an intro and closing")
-    try:
-        v = program.save_choice(c, body.intro, body.start_s, body.closing, body.model_fields_set, view["duration"])
-    except program.Invalid as e:
-        raise HTTPException(422, str(e)) from e
-    auth.scope.audit("program.service", str(c.id), **{k: v.get(k) for k in ("intro", "start_s", "closing")})
+    write_airs(auth, request, c, {k: getattr(body, k) for k in ("intro", "start_s", "closing") if k in body.model_fields_set})
     auth.scope.db.commit()
-    request.app.state.broadcaster.prepare_soon(_open_broadcasts(auth, c.id))
     return _view(auth, request, c)

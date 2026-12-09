@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import FFMPEG, add_recording, broadcast_done, needs_ffmpeg, schedule_live
+from conftest import approve_latest, FFMPEG, add_recording, broadcast_done, needs_ffmpeg, schedule_live
 from test_cinematic import transcript
 from urpostcore.broadcast.providers import Provider
 from urpostcore.models import Broadcast, ContentItem, Revision
@@ -135,6 +135,9 @@ def test_replacing_the_intro_plays_intro_then_the_service_from_its_start_then_cl
     r = live.put(f"/api/content/{cid}/program", json={"intro": "slot", "start_s": 2.4})
     assert r.status_code == 200, r.text
     v = r.json()
+    # Phase 2: the choice is part of the next revision; it airs once an Admin approves it.
+    assert v["rev"] == 2 and v["approved"] is False
+    approve_latest(live, cid)
     assert [p["role"] for p in v["parts"]] == ["intro", "main", "closing"]
     assert v["start"] == pytest.approx(2.0, abs=0.01)  # moved back to the keyframe at or before 2.4 s: no words cut
     assert v["total"] == pytest.approx(3 + 3 + 2, abs=0.2)
@@ -157,6 +160,7 @@ def test_a_piece_not_ready_at_go_live_is_left_out_and_nothing_is_cut(live, slots
     ch, folder = to_file
     entry = schedule_live(live, short_video, [ch])
     live.put(f"/api/content/{entry['content_id']}/program", json={"intro": "slot", "start_s": 2})
+    approve_latest(live, entry["content_id"])
     bc = live.app.state.broadcaster
     for t in threading.enumerate():  # let the background prepper that the change started finish first,
         if t.name == "program-prepare":  # or it can write the intro again after it is removed below
@@ -195,7 +199,9 @@ def test_the_start_is_suggested_from_the_first_words_or_the_found_intro(live, sl
     v = live.put(f"/api/content/{cid}/program", json={"intro": None}).json()
     assert v["choice"]["intro"] == "own" and v["start"] == 0
     with live.app.state.session_factory() as db:
-        assert db.get(ContentItem, cid).program is None
+        assert db.get(ContentItem, cid).program is None  # the old column is never written again
+        revs = db.query(Revision).filter(Revision.content_id == cid).order_by(Revision.rev).all()
+        assert [r.rev for r in revs] == [1, 2, 3] and revs[-1].airs["intro"] is None and revs[1].airs["intro"] == "slot"
 
 
 def test_the_church_default_can_be_the_intro_slot(live, slots, short_video):
@@ -214,12 +220,14 @@ def test_a_restart_mid_service_keeps_the_running_order_it_started_with(live, slo
     ch, _ = to_file
     entry = schedule_live(live, short_video, [ch])
     live.put(f"/api/content/{entry['content_id']}/program", json={"intro": "slot", "start_s": 2})
+    approve_latest(live, entry["content_id"])
     bc = live.app.state.broadcaster
     bc.prepare(entry["bid"])
     order = bc._air_order(*_bc_and_rec(live, entry["bid"]))
     assert [p["role"] for p in order["parts"]] == ["intro", "main", "closing"]
     # Afterwards the church switches the slot off: the saved order (on the receipt) is what a resume plays.
     live.put(f"/api/content/{entry['content_id']}/program", json={"intro": "own"})
+    approve_latest(live, entry["content_id"])
     with live.app.state.session_factory() as db:
         b = db.get(Broadcast, entry["bid"])
         b.receipt = {"program": order}

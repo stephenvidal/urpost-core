@@ -5,8 +5,9 @@ fade the picture to black (and mute the sound) over one or more time ranges of a
 any time before it airs, like an overlay on top of the video. Presets in Settings say how a blackout looks.
 
 How it airs, with nothing re-made but the hidden stretch:
-  * each blackout is a range of the video that airs (`content_items.blackouts`, additive: [{id, start_s, end_s,
-    preset}]). It changes no revision and needs no approval, like the intro and closing choice: it only hides;
+  * each blackout is a range of the video that airs: since Phase 2 (Dec 9, 2026) part of the revision (airs.py) and
+    approved with it, plus any emergency hide added after approval (the one exception: it only hides). Revisions from
+    before Phase 2 read the item's old `content_items.blackouts` column;
   * the running order (program.py) splits the service file around each range: the file up to the keyframe at or before
     the fade starts, a short piece that covers the range, then the file from the first keyframe after the fade ends.
     The pieces are joined by the concat demuxer with `-c copy` exactly like the intro and closing;
@@ -37,7 +38,7 @@ from sqlalchemy.orm import Session
 
 from .broadcast.tools import find_tool
 from .config import Settings
-from .models import ContentItem, MediaItem, ServerState
+from .models import MediaItem, ServerState
 from .storage import media_path
 
 log = logging.getLogger(__name__)
@@ -148,48 +149,19 @@ def uses(db: Session, org_id: int, media_id: int) -> str | None:
 
 
 # ---- One service's blackouts ---------------------------------------------------------------------------------
-def items(content: ContentItem | None) -> list[dict]:
+# Since Phase 2 (Dec 9, 2026) a service's blackouts are part of each revision (airs.py) and the emergency hides are
+# added on top (airs.on_air). The functions below take those rows: [{id, start_s, end_s, preset, note}].
+def items(rows: list[dict] | None) -> list[dict]:
     out = []
-    for b in (getattr(content, "blackouts", None) or []) if content is not None else []:
+    for b in rows or []:
         try:
             a, z = float(b["start_s"]), float(b["end_s"])
         except (KeyError, TypeError, ValueError):
             continue
         if z > a >= 0:
-            out.append({"id": str(b.get("id") or ""), "start_s": a, "end_s": z, "preset": b.get("preset"), "note": str(b.get("note") or "")[:120]})
+            out.append({"id": str(b.get("id") or ""), "start_s": a, "end_s": z, "preset": b.get("preset"),
+                        "note": str(b.get("note") or "")[:120], "hide": bool(b.get("hide"))})
     return sorted(out, key=lambda b: b["start_s"])
-
-
-def save_items(content: ContentItem, rows: list[dict], duration_s: float | None, s: dict) -> list[dict]:
-    if len(rows) > MAX_BLACKOUTS:
-        raise Invalid(f"Up to {MAX_BLACKOUTS} blackouts on one service")
-    out = []
-    for r in rows:
-        try:
-            a, z = float(r["start_s"]), float(r["end_s"])
-        except (KeyError, TypeError, ValueError) as e:
-            raise Invalid("Every blackout needs a start and an end") from e
-        if a < 0 or z <= a:
-            raise Invalid("A blackout ends after it starts")
-        if z - a < MIN_LENGTH_S:
-            raise Invalid("A blackout lasts at least a second")
-        if z - a > MAX_LENGTH_S:
-            raise Invalid("A blackout lasts up to an hour")
-        if duration_s and a >= duration_s:
-            raise Invalid(f"{_clock(a)} is past the end of the video ({_clock(duration_s)})")
-        if duration_s:
-            z = min(z, duration_s)
-        pid = r.get("preset")
-        if pid is not None and not any(p["id"] == pid for p in s["presets"]):
-            raise Invalid("That preset no longer exists")
-        out.append({"id": str(r.get("id") or uuid.uuid4().hex[:8])[:40], "start_s": round(a, 2), "end_s": round(z, 2),
-                    "preset": pid, "note": str(r.get("note") or "").strip()[:120]})
-    out.sort(key=lambda b: b["start_s"])
-    for x, y in zip(out, out[1:]):
-        if y["start_s"] < x["end_s"]:
-            raise Invalid(f"The blackouts at {_clock(x['start_s'])} and {_clock(y['start_s'])} overlap. Make them one")
-    content.blackouts = out or None
-    return out
 
 
 def _clock(s: float) -> str:
@@ -232,7 +204,7 @@ def keyframe_after(settings: Settings, path: Path, at: float, end: float) -> flo
     return None
 
 
-def spans(db: Session, settings: Settings, org_id: int, content: ContentItem | None, path: Path, start: float,
+def spans(db: Session, settings: Settings, org_id: int, rows: list[dict] | None, path: Path, start: float,
           duration: float) -> tuple[list[dict], list[str]]:
     """Each stretch that gets a piece: {k1, k2, windows: [{start_s, end_s, preset}]}, keyframe to keyframe, merged
     where two would touch. Ranges before `start` (cut by the intro choice) are left out."""
@@ -240,7 +212,7 @@ def spans(db: Session, settings: Settings, org_id: int, content: ContentItem | N
     s = get_settings(db, org_id)
     notes: list[str] = []
     out: list[dict] = []
-    for b in items(content):
+    for b in items(rows):
         p = preset(s, b["preset"])
         a, z = max(b["start_s"], start), min(b["end_s"], duration)
         if z <= a:
@@ -440,15 +412,15 @@ def piece(db: Session, settings: Settings, org_id: int, main: MediaItem, src: Pa
     return out
 
 
-def split(db: Session, settings: Settings, org_id: int, content: ContentItem | None, main: MediaItem, main_part: dict,
+def split(db: Session, settings: Settings, org_id: int, rows: list[dict] | None, main: MediaItem, main_part: dict,
           main_s: float, sig: dict, build: bool, air: bool, notes: list[str]) -> list[dict]:
     """The service part split around its blackouts: [main, blackout, main, …]. Each main piece carries an inpoint and
     an outpoint; a blackout piece not ready when it airs is left out, so that stretch is cut, never shown."""
-    if not items(content):
+    if not items(rows):
         return [main_part]
     src = Path(main_part["file"])
     start = float(main_part["inpoint"] or 0.0)
-    sp, more = spans(db, settings, org_id, content, src, start, main_s)
+    sp, more = spans(db, settings, org_id, rows, src, start, main_s)
     notes.extend(more)
     if not sp:
         return [main_part]
@@ -472,26 +444,34 @@ def split(db: Session, settings: Settings, org_id: int, content: ContentItem | N
     return parts
 
 
-def cut_only(content: ContentItem | None, path: Path, duration: float | None) -> dict | None:
+def cut_only(rows: list[dict] | None, main: MediaItem | None, path: Path, duration: float | None,
+             start: float = 0.0, end: float | None = None) -> dict | None:
     """The last resort when the running order can't be worked out: the recording with every blacked-out stretch
     (and its fades) cut out, no keyframe lookups and nothing encoded. None when there is nothing to hide."""
-    bs = items(content)
+    bs = items(rows)
     if not bs or not duration:
         return None
+    stop = min(duration, end) if end else duration
     parts: list[dict] = []
-    pos, cut = 0.0, []
+    pos, cut = max(0.0, start), []
     for b in bs:
-        a, z = max(0.0, b["start_s"] - 1.0), min(duration, b["end_s"] + 1.0)
+        a, z = max(0.0, b["start_s"] - 1.0), min(stop, b["end_s"] + 1.0)
         if cut and a <= cut[-1][1]:
             cut[-1] = (cut[-1][0], max(cut[-1][1], z))
         else:
             cut.append((a, z))
-    base = {"role": "main", "media_id": content.media_id, "title": content.title, "image": False, "file": str(path)}
+    base = {"role": "main", "media_id": main.id if main is not None else None, "title": main.title if main is not None else "",
+            "image": False, "file": str(path)}
     for a, z in cut:
+        if z <= pos:
+            continue
         if a > pos + 0.01:
             parts.append({**base, "inpoint": round(pos, 6), "outpoint": round(a, 6), "seconds": round(a - pos, 3)})
-        pos = z
-    if pos < duration - 0.05:
-        parts.append({**base, "inpoint": round(pos, 6), "seconds": round(duration - pos, 3)})
-    return {"parts": parts, "total": round(sum(p["seconds"] for p in parts), 3), "start": 0.0, "intro": "own",
+        pos = max(pos, z)
+    if pos < stop - 0.05:
+        tail = {**base, "inpoint": round(pos, 6), "seconds": round(stop - pos, 3)}
+        if stop < duration - 0.05:
+            tail["outpoint"] = round(stop, 6)
+        parts.append(tail)
+    return {"parts": parts, "total": round(sum(p["seconds"] for p in parts), 3), "start": round(start, 3), "intro": "own",
             "notes": ["The running order couldn't be worked out, so the blacked-out parts were cut out instead."]}

@@ -6,7 +6,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import blackout, program, security
+from .. import airs, blackout, program, security
 from ..broadcast.engine import Broadcaster
 from ..deps import Auth, current, require
 from ..models import Broadcast, CalendarEntry, ContentItem, MediaItem
@@ -74,14 +74,14 @@ def _view(auth: Auth, request: Request, c: ContentItem) -> dict:
     main = pub.live_media(auth.scope.db, c, rev) if c.kind == "broadcast" else None
     if main is None or Broadcaster.sound_only(main) or c.archived_at is not None:
         return {"possible": False}
-    pl = program.plan(auth.scope.db, st, auth.scope.org_id, c, rev.data if rev else None, main)
+    pl = program.plan(auth.scope.db, st, auth.scope.org_id, c, rev, main)
     ready: dict[str, bool] = {}
     for p in pl["parts"]:
         for w in p.get("windows") or []:
             ready[w["id"]] = bool(p["ready"])
     s = blackout.get_settings(auth.scope.db, auth.scope.org_id)
     rows = [{**b, "preset_name": blackout.preset(s, b["preset"])["name"], "ready": ready.get(b["id"], False),
-             "skipped": b["end_s"] <= pl["start"]} for b in blackout.items(c)]
+             "skipped": b["end_s"] <= pl["start"]} for b in airs.of(c, rev, program.get_settings(auth.scope.db, auth.scope.org_id)["intro_default"])["blackouts"]]
     return {"possible": True, "items": rows, "presets": [{k: p[k] for k in ("id", "name", "fade_s", "look", "mute", "message")} for p in s["presets"]],
             "default": s["default"], "duration": pl["duration"], "start": pl["start"], "video_id": main.id,
             "cinematic": bool(rev and rev.media_id and rev.media_id != c.media_id),
@@ -107,25 +107,16 @@ class ItemsIn(BaseModel):
 
 @router.put("/api/content/{content_id}/blackouts")
 def save_service(content_id: int, body: ItemsIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
-    """The service's blackouts, all at once. Like the intro and closing choice this changes no revision and needs no
-    approval: the service video is untouched and a blackout only hides. Refused while the service is on air (its
-    running order was fixed when it started)."""
-    auth.scope.lock_content(content_id)
+    """The service's blackouts, all at once. Since Phase 2 they are part of the revision: a change writes the next
+    revision, which needs approval again (the approved one keeps airing until then). To hide something at once
+    without approval, use an emergency hide (POST /api/services/{id}/hides). Kept for older screens."""
+    from .services import write_airs
+
     c = _content(auth, content_id)
     if c.archived_at is not None:
         raise HTTPException(409, "This service is archived")
-    if _on_air(auth, c):
-        raise HTTPException(409, "This service is on air now. Blackouts can be changed before it starts, not while it airs")
-    view = _view(auth, request, c)
-    if not view["possible"]:
+    if not _view(auth, request, c)["possible"]:
         raise HTTPException(409, "Only a live service with a video can have blackouts")
-    s = blackout.get_settings(auth.scope.db, auth.scope.org_id)
-    try:
-        saved = blackout.save_items(c, [i.model_dump() for i in body.items], view["duration"], s)
-    except blackout.Invalid as e:
-        raise HTTPException(422, str(e)) from e
-    auth.scope.audit("blackout.service", str(c.id), count=len(saved),
-                     ranges=[f"{b['start_s']:.0f}-{b['end_s']:.0f}" for b in saved])
+    write_airs(auth, request, c, {"blackouts": [i.model_dump() for i in body.items]})
     auth.scope.db.commit()
-    request.app.state.broadcaster.prepare_soon(_open_broadcasts(auth, c.id))
     return _view(auth, request, c)

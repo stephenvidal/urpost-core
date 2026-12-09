@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
-import { api, can, type Blackout, type BlackoutPreset, type Content, type Media } from '../api'
-import { useStore } from '../store'
-import { Field, Icon, Notice, PageHead, Section, Sheet, Skeleton, useDo, useLoad } from '../ui'
+import { useMemo, useState } from 'react'
+import { api, type BlackoutPreset, type Media } from '../api'
+import { Field, Icon, PageHead, Section, Sheet, Skeleton, useDo, useLoad } from '../ui'
 
 const BOX = { width: 20, height: 20, marginTop: 2, accentColor: 'var(--brand)' } as const
 const FADES = [0, 0.25, 0.5, 1, 2, 3]
@@ -156,108 +155,5 @@ function PresetSheet({ p, busy, canRemove, onClose, onSave, onRemove }: {
         </div>
       </div>
     </Sheet>
-  )
-}
-
-type Draft = { id?: string; start: string; end: string; preset: string | null; note: string }
-
-/** A service's blackouts: the time ranges hidden on air. Changes no revision and needs no approval. */
-export function BlackoutsPanel({ c }: { c: Content }) {
-  const { me, go } = useStore()
-  const st = useLoad(() => api.serviceBlackouts(c.id))
-  const { busy, run } = useDo()
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const player = useRef<HTMLVideoElement>(null)
-  const v = st.data
-  if (!v || !v.possible) return null
-  const edit = v.can_edit && !v.on_air
-  const nameOf = (id: string | null) => (v.presets.find((p) => p.id === (id ?? v.default)) ?? v.presets[0])?.name
-  const saveAll = (items: Blackout[], msg: string) =>
-    run(async () => { await api.saveServiceBlackouts(c.id, items.map(({ id, start_s, end_s, preset, note }) => ({ id, start_s, end_s, preset, note }))); await st.reload(); return true }, msg)
-  const a = draft ? secondsOf(draft.start) : null, z = draft ? secondsOf(draft.end) : null
-  const problem = !draft ? '' : a === null || z === null ? 'Type both times, like 38:18.'
-    : z <= a ? 'The end comes after the start.' : z - a < 1 ? 'A blackout lasts at least a second.'
-    : a >= v.duration ? `The video is ${clockAt(v.duration)} long.` : ''
-  const seek = (t: number) => { if (player.current) { player.current.currentTime = Math.max(0, t); void player.current.play().catch(() => undefined) } }
-  const playerAt = () => clockAt(Math.round((player.current?.currentTime ?? 0) * 10) / 10)
-  return (
-    <div className="stack-s" data-testid="blackouts-panel">
-      <span className="eyebrow">Blackouts</span>
-      <span className="faint">Hide parts of this service on air. The picture fades to {v.presets.length === 1 && v.presets[0].look === 'black' ? 'black' : 'black or your card'} and the sound goes quiet; the video itself isn't changed and nothing needs approving again.</span>
-      {v.on_air && <Notice>On air now with the blackouts it started with. They can't change while it airs.</Notice>}
-      {v.cinematic && <Notice>Times are in the version this service airs (its cinematic version).</Notice>}
-      {v.items.length > 0 && (
-        <div className="list" data-testid="blackout-list">
-          {v.items.map((b) => (
-            <div key={b.id} className="row" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <Icon name="eye" size={18} />
-              <span className="row-main" style={{ minWidth: 160 }}>
-                <span className="row-title num">{clockAt(b.start_s)} – {clockAt(b.end_s)}</span>
-                <span className="faint">{b.preset_name}{b.note ? ` · ${b.note}` : ''} · {b.skipped ? 'before where the service starts, so not needed' : b.ready ? 'Ready' : 'Being prepared'}</span>
-              </span>
-              <span className="cluster" style={{ gap: 6 }}>
-                <button className="btn sm quiet" type="button" onClick={() => seek(b.start_s - 5)}>Watch</button>
-                {edit && <button className="btn sm" disabled={busy} onClick={() => setDraft({ id: b.id, start: clockAt(b.start_s), end: clockAt(b.end_s), preset: b.preset, note: b.note })}>Change</button>}
-                {edit && <button className="btn sm quiet danger" disabled={busy} onClick={() => void saveAll(v.items.filter((x) => x.id !== b.id), `Blackout ${clockAt(b.start_s)} – ${clockAt(b.end_s)} removed`)}>Remove</button>}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="clip-frame" style={{ aspectRatio: '16 / 9', width: '100%', maxWidth: 520 }}>
-        <video ref={player} src={`/api/library/${v.video_id}/file?inline=true#t=${v.items[0] ? Math.max(0, v.items[0].start_s - 5) : 0}`} controls playsInline preload="metadata" />
-      </div>
-      {edit && !draft && (
-        <div><button className="btn sm primary" disabled={busy || v.items.length >= 20} onClick={() => setDraft({ start: '', end: '', preset: null, note: '' })}>
-          <Icon name="plus" size={16} />Add a blackout</button></div>
-      )}
-      {edit && draft && (
-        <div className="inset stack-s" data-testid="blackout-form">
-          <span className="row-title">{draft.id ? 'Change this blackout' : 'New blackout'}</span>
-          <div className="cluster" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <span className="stack-s" style={{ gap: 4 }}>
-              <span className="faint">From</span>
-              <span className="cluster" style={{ gap: 6 }}>
-                <input className="input num" style={{ width: 96 }} inputMode="decimal" aria-label="Blackout starts (minutes:seconds)" placeholder="38:18"
-                  value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} />
-                <button className="btn sm quiet" type="button" onClick={() => setDraft({ ...draft, start: playerAt() })}>Player's time</button>
-              </span>
-            </span>
-            <span className="stack-s" style={{ gap: 4 }}>
-              <span className="faint">To</span>
-              <span className="cluster" style={{ gap: 6 }}>
-                <input className="input num" style={{ width: 96 }} inputMode="decimal" aria-label="Blackout ends (minutes:seconds)" placeholder="38:44"
-                  value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} />
-                <button className="btn sm quiet" type="button" onClick={() => setDraft({ ...draft, end: playerAt() })}>Player's time</button>
-              </span>
-            </span>
-          </div>
-          <Field label="Looks like">
-            <select className="input" value={draft.preset ?? ''} onChange={(e) => setDraft({ ...draft, preset: e.target.value || null })}>
-              <option value="">{nameOf(null)} (the usual)</option>
-              {v.presets.filter((p) => p.id !== v.default).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Note for the team (optional)">
-            <input className="input" value={draft.note} maxLength={120} placeholder="What's hidden, in a few words" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
-          </Field>
-          {problem && (draft.start || draft.end) && <span className="bad-ink">{problem}</span>}
-          <div className="cluster">
-            <button className="btn sm primary" disabled={busy || !!problem} onClick={async () => {
-              const row: Blackout = { id: draft.id ?? '', start_s: a!, end_s: z!, preset: draft.preset, note: draft.note.trim() }
-              const items = draft.id ? v.items.map((x) => x.id === draft.id ? row : x) : [...v.items, row]
-              if (await saveAll(items, `Blackout ${clockAt(a!)} – ${clockAt(z!)} saved`)) setDraft(null)
-            }}>Save blackout</button>
-            {a !== null && <button className="btn sm quiet" type="button" onClick={() => seek(a - 3)}>Play from just before</button>}
-            <button className="btn sm quiet" type="button" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
-          </div>
-        </div>
-      )}
-      {v.notes.filter((n) => n.includes('lackout')).map((n, i) => <span key={i} className="faint">{n}</span>)}
-      <span className="faint">
-        Each one is prepared ahead of time and checked in the pre-flight; one that isn't ready at go-live is cut out, never shown.
-        {can(me, 'library.settings') && <> <button className="btn sm quiet" onClick={() => go('blackouts')}>Presets</button></>}
-      </span>
-    </div>
   )
 }

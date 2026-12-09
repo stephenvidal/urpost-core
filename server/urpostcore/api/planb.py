@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import blackout
+from .. import airs, program
 from ..deps import Auth, current, require
 from ..models import Broadcast, CalendarEntry, Channel, ContentItem, Delivery, MediaItem, Revision, now as utcnow, title_of
 
@@ -39,7 +39,8 @@ def kit(entry_id: int, auth: Auth = Depends(current)):
                      for ch in chans if ch],
         "copy": f"{title}\n\n{body}".strip(),
         # The recording downloaded here is the file as it is: urPost's blackouts are only applied when urPost streams it.
-        "blackouts": [{"start_s": x["start_s"], "end_s": x["end_s"]} for x in blackout.items(c)],
+        "blackouts": [{"start_s": x["start_s"], "end_s": x["end_s"]} for x in airs.on_air(
+            auth.scope.db, auth.scope.org_id, c, rev, program.get_settings(auth.scope.db, auth.scope.org_id)["intro_default"])],
         "can_mark": b.status in HAND_OK and e.status == "scheduled",
         "why_not": None if b.status in HAND_OK and e.status == "scheduled" else
                    "urPost has already started or finished this one. Use the control room instead." if b.status not in HAND_OK

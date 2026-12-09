@@ -9,10 +9,11 @@ from sqlalchemy import Engine
 
 from .alerts import Alerter
 from .backup import Backups
-from .api import blackouts as blackouts_api, cinematic as cinematic_api, program as program_api, proofread as proofread_api, appearance as appearance_api, church as church_api, activity, addons, getstarted, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, limits as limits_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, postai as postai_api, public, reach as reach_api, recording as recording_api, series, share as share_api, storage as storage_api, streambox as streambox_api, thumbnail_settings
+from .api import blackouts as blackouts_api, cinematic as cinematic_api, program as program_api, proofread as proofread_api, appearance as appearance_api, church as church_api, activity, addons, getstarted, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, limits as limits_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, postai as postai_api, public, reach as reach_api, recording as recording_api, series, services as services_api, share as share_api, storage as storage_api, streambox as streambox_api, thumbnail_settings
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
+from . import services as services_mod
 from .broadcast.engine import Broadcaster
 from .publisher import Publisher
 from .offload import OffloadRunner
@@ -32,6 +33,8 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     engine = engine or make_engine(settings)
     init_db(engine)
     factory = make_session_factory(engine)
+    with factory() as db:  # Phase 2: a `services` row for every live service (idempotent)
+        services_mod.backfill(db)
     box = SecretBox(settings.key_file, settings.secret_key)
     publisher = Publisher(settings, factory, box)
     broadcaster = Broadcaster(settings, factory, box)
@@ -86,7 +89,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.state.cinematic = cinematic_runner
     app.state.limits = limits_watcher
     app.state.reach = reach_reader
-    for module in (blackouts_api, cinematic_api, program_api, proofread_api, appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, limits_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, postai_api, reach_api, recording_api, series, share_api, storage_api, streambox_api, thumbnail_settings):
+    for module in (blackouts_api, cinematic_api, program_api, proofread_api, appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, limits_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, postai_api, reach_api, recording_api, series, services_api, share_api, storage_api, streambox_api, thumbnail_settings):
         app.include_router(module.router)
 
     @app.get("/api/health")
