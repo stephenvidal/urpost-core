@@ -136,3 +136,12 @@ def broadcast_done(c: TestClient, entry_id: int, seconds=60):
         cur = c.get(f"/api/broadcasts/{entry_id}").json()
         return cur if cur["status"] in {"completed", "recovery_required"} else None
     return wait_until(done, seconds)
+
+
+def approve_latest(c: TestClient, content_id: int) -> int:
+    """Approves the newest revision of a content item (an Admin's tap). Since Phase 2 a change to what airs writes a
+    new revision; approving it moves the calendar entry to it. Returns the revision number."""
+    rev = c.get(f"/api/content/{content_id}").json()["latest_rev"]
+    r = c.post(f"/api/content/{content_id}/revisions/{rev}/approve")
+    assert r.status_code == 200, r.text
+    return rev

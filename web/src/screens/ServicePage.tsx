@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react'
 import { aiOf, api, can, type Content, type Platform } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
 import { Card, ChannelTag, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Prose, Skeleton, Tabs, dateLong, timeOf, useDo, useLoad } from '../ui'
-import { AIDetails, ApproveHint, ArchiveZone, CinematicPanel, History, IntroClosingPanel, ServiceWhen } from './Content'
+import { AIDetails, ApproveHint, ArchiveZone, History, ServiceWhen } from './Content'
 import { CoverPanel } from './CoverPanel'
-import { RecordingPanel } from './ReplaceRecording'
-import { BlackoutsPanel } from './Blackouts'
+import { WhatAirsEditor } from './WhatAirs'
 import { FromTranscript } from './FromTranscript'
 import { AiTools } from './PostAI'
 import { ShareButton } from './Share'
@@ -28,8 +27,9 @@ export const isService = (c: Content | undefined) => !!c && c.kind === 'broadcas
 
 /** One page for one service, in the order the week happens: Overview (is it ready, when it airs, approval), What airs
  *  (the recording, intro and closing, blackouts, the cinematic version), Words and thumbnail, Go live (channels,
- *  pre-flight, control room, Plan B, the receipt) and After (transcript, posts made from it, reach). Approving still
- *  covers the exact revision shown; nothing here changes how a service airs. */
+ *  pre-flight, control room, Plan B, the receipt) and After (transcript, posts made from it, reach). One rule (Phase 2):
+ *  approving covers everything viewers see in the exact revision shown, what airs included; the emergency hide on
+ *  What airs is the only change that skips approval, and it can only hide. */
 export function ServicePage() {
   const { me, content, entries, open, go } = useStore()
   const id = open?.content ?? (() => { try { return Number(localStorage.getItem('service-id')) || null } catch { return null } })()
@@ -67,7 +67,7 @@ export function ServicePage() {
       <Tabs label="Service" tabs={TABS.map((t) => ({ ...t, dot: dots[t.id] ?? null }))} value={tab} onChange={change} />
       {c.archived_at && <Notice>Archived. It is kept exactly as it was and can't be changed until it's restored from Settings › Recently removed or Posts › Archived.</Notice>}
       {tab === 'overview' && <Overview c={c} readyBlock={entry && ['scheduled', 'held'].includes(entry.status) ? <Readiness entry={entry} content={c} onReview={() => setReviewing(true)} /> : null} onTab={change} onReview={() => setReviewing(true)} />}
-      {tab === 'airs' && <WhatAirs c={c} />}
+      {tab === 'airs' && <WhatAirsEditor c={c} onReview={() => setReviewing(true)} />}
       {tab === 'words' && <Words c={c} />}
       {tab === 'golive' && <GoLive c={c} entryId={entry?.id ?? null} b={b} loaded={loaded} reload={reload} />}
       {tab === 'after' && <After c={c} entryId={entry?.id ?? null} broadcastId={b && ['completed'].includes(b.status) ? b.id : null} />}
@@ -117,21 +117,6 @@ function OverviewLine({ ok, title, detail, onClick }: { ok: boolean; title: stri
     {onClick && <span className="chev"><Icon name="chevron" size={20} /></span>}
   </>
   return onClick ? <button className="row" onClick={onClick}>{body}</button> : <div className="row">{body}</div>
-}
-
-/** Everything that decides what viewers see, top to bottom in the order it plays. */
-function WhatAirs({ c }: { c: Content }) {
-  const { me } = useStore()
-  const last = c.revisions[c.revisions.length - 1]
-  return (
-    <>
-      <p className="lede">What viewers see, in the order it plays. The recording and the cinematic version are part of the approved revision; intro, closing and blackouts only change how it airs and need no approval again.</p>
-      {can(me, 'content.write') && !c.archived_at && <Card><RecordingPanel key={last.rev} c={c} /></Card>}
-      <Card><IntroClosingPanel c={c} /></Card>
-      <Card><BlackoutsPanel c={c} /></Card>
-      <Card><CinematicPanel c={c} /></Card>
-    </>
-  )
 }
 
 function Words({ c }: { c: Content }) {

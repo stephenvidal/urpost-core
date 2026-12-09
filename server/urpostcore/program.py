@@ -42,7 +42,7 @@ from sqlalchemy.orm import Session
 from . import blackout
 from .broadcast.tools import find_tool, probe_duration
 from .config import Settings
-from .models import ContentItem, MediaItem, ServerState
+from .models import ContentItem, MediaItem, Revision, ServerState
 from .storage import media_path
 
 log = logging.getLogger(__name__)
@@ -157,38 +157,17 @@ def uses(db: Session, org_id: int, media_id: int) -> str | None:
 
 
 # ---- One service's choice -------------------------------------------------------------------------------------
-def choice(s: dict, content: ContentItem | None) -> dict:
-    v = (content.program if content is not None else None) or {}
+# Since Phase 2 (Dec 9, 2026) the choice is part of each revision (airs.py) and needs approval like the words; the
+# item's old `program` column is only read for revisions written before then.
+def choice(s: dict, v: dict | None) -> dict:
+    """The intro and closing choice of an `airs` value (airs.clean), with the church's default filled in."""
+    v = v or {}
     intro = v.get("intro") if v.get("intro") in CHOICES else s["intro_default"]
     start = v.get("start_s")
+    end = v.get("end_s")
     return {"intro": intro, "start_s": float(start) if isinstance(start, (int, float)) and start >= 0 else None,
-            "closing": v.get("closing") is not False, "own": bool(v)}
-
-
-def save_choice(content: ContentItem, intro: str | None = None, start_s: float | None = None, closing: bool | None = None,
-                fields: set[str] = frozenset(), duration_s: float | None = None) -> dict:
-    v = dict(content.program or {})
-    if "intro" in fields:
-        if intro is not None and intro not in CHOICES:
-            raise Invalid("Keep the recording's intro, or use the intro slot")
-        if intro is None:
-            v.pop("intro", None)
-        else:
-            v["intro"] = intro
-    if "start_s" in fields:
-        if start_s is None:
-            v.pop("start_s", None)
-        else:
-            if start_s < 0 or (duration_s and start_s > duration_s - 1):
-                raise Invalid("The start has to be inside the recording")
-            v["start_s"] = round(float(start_s), 2)
-    if "closing" in fields:
-        if closing is None:
-            v.pop("closing", None)
-        else:
-            v["closing"] = bool(closing)
-    content.program = v or None
-    return v
+            "end_s": float(end) if isinstance(end, (int, float)) and end > 0 else None,
+            "closing": v.get("closing") is not False, "own": any(v.get(k) is not None for k in ("intro", "start_s", "end_s", "closing"))}
 
 
 def _transcript(db: Session, settings: Settings, content: ContentItem) -> list[dict]:
@@ -381,17 +360,22 @@ def _sweep(folder: Path) -> None:
 
 
 # ---- The running order ------------------------------------------------------------------------------------------
-def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | None, rev_data: dict | None, main: MediaItem,
+def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | None, rev: "Revision | None", main: MediaItem,
          build: bool = False, air: bool = False) -> dict:
     """What plays, in order: [{role, media_id, file, inpoint, seconds, ready}], the total and plain-words notes.
 
     `build` makes missing intro/closing files now (slow: the prime and pre-flight threads do it). `air` is the running
     order that actually goes out: pieces that aren't ready are left out (and the recording then keeps its own intro)."""
+    from . import airs
+
     s = get_settings(db, org_id)
-    ch = choice(s, content)
+    rev_data = rev.data if rev is not None else None
+    ch = choice(s, airs.of(content, rev, s["intro_default"]))
+    hidden = airs.on_air(db, org_id, content, rev, s["intro_default"])
     main_path = media_path(settings.media_dir, main)
     main_s = probe_duration(find_tool("ffprobe", settings.ffprobe), main_path) or 0.0
-    sig = probe(settings, main_path) if (ch["intro"] == "slot" or ch["closing"] or blackout.items(content)) else {}
+    end = min(main_s, ch["end_s"]) if ch["end_s"] and main_s else main_s
+    sig = probe(settings, main_path) if (ch["intro"] == "slot" or ch["closing"] or hidden) else {}
     notes: list[str] = []
     parts: list[dict] = []
 
@@ -414,33 +398,38 @@ def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | No
         return p
 
     start = 0.0
+    want = ch["start_s"]
     if ch["intro"] == "slot":
         intro = piece("intro") if s["intro"]["media_id"] else None
         if intro is None and not s["intro"]["media_id"]:
             notes.append("No intro is set in Settings, so the recording plays from its start with its own intro.")
         if intro is not None:
             parts.append(intro)
-            want = ch["start_s"]
             if want is None:
                 want = suggest(db, settings, content, rev_data)["at"] if content is not None else None
             if want is None:
                 notes.append("Where the message starts isn't known yet, so the recording plays from its first second.")
-            elif want > 0:
-                kf = keyframe_before(settings, main_path, want)
-                if kf is None:
-                    notes.append("No clean cut point was found before the start, so the recording plays from its first second.")
-                else:
-                    start = kf
+        else:
+            want = None  # never cut the recording's own intro without the replacement
+    if want is not None and want > 0:
+        kf = keyframe_before(settings, main_path, min(want, max(0.0, end - 1)))
+        if kf is None:
+            notes.append("No clean cut point was found before the start, so the recording plays from its first second.")
+        else:
+            start = kf
     main_part = {"role": "main", "media_id": main.id, "title": main.title, "image": False, "file": str(main_path),
-                 "inpoint": round(start, 3), "seconds": round(max(0.0, main_s - start), 3), "ready": main_path.is_file()}
+                 "inpoint": round(start, 3), "seconds": round(max(0.0, end - start), 3), "ready": main_path.is_file()}
+    if end < main_s - 0.05:
+        main_part["outpoint"] = round(end, 6)
     # Blackouts (blackout.py) split the service around each hidden stretch.
-    parts.extend(blackout.split(db, settings, org_id, content, main, main_part, main_s, sig, build, air, notes))
+    parts.extend(blackout.split(db, settings, org_id, hidden, main, main_part, end, sig, build, air, notes))
     if ch["closing"] and s["closing"]["media_id"]:
         closing = piece("closing")
         if closing is not None:
             parts.append(closing)
     return {"parts": parts, "total": round(sum(p["seconds"] for p in parts), 3), "start": round(start, 3),
-            "choice": ch, "notes": notes, "plain": len(parts) == 1 and start == 0, "duration": round(main_s, 3)}
+            "choice": ch, "notes": notes, "plain": len(parts) == 1 and start == 0 and end >= main_s - 0.05,
+            "duration": round(main_s, 3), "end": round(end, 3), "hidden": hidden}
 
 
 def concat_file(folder: Path, parts: list[dict]) -> Path:

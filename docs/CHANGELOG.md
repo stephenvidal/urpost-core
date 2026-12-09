@@ -2,6 +2,9 @@
 
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
+## Dec 9, 2026
+- Phase 2: one Service, what airs part of each revision (one approval rule), trims, preview, emergency hide ([services](modules/services.md#phase-2-one-service-and-one-approval-rule-built-dec-9-2026-not-yet-run-on-the-vps))
+
 ## Dec 8, 2026
 - Live comments: the reader asks YouTube again for a chat that wasn't open yet, stores before moving on, and the control room says when a channel isn't being read ([live](modules/live.md#live-comments-reader-fix-built-dec-8-2026-not-yet-run-on-a-real-platform))
 

@@ -650,7 +650,11 @@ def approve(content_id: int, rev: int, request: Request, auth: Auth = Depends(re
         auth.scope.audit("content.approve", str(content_id), rev=rev)
         addons.emit(auth.scope, "revision.approved", content_id=content_id, rev=rev)
         c = auth.scope.get(ContentItem, content_id)
-        follow_approval(auth, request.app.state.broadcaster, c, r)
+        if follow_approval(auth, request.app.state.broadcaster, c, r) and c.kind == "broadcast":
+            # What airs is part of the revision now (airs.py): make its intro, closing and blackout pieces at once.
+            from .program import _open_broadcasts
+            auth.scope.db.commit()
+            request.app.state.broadcaster.prepare_soon(_open_broadcasts(auth, c.id))
         if c.series_id is not None:  # meant for a weekly service: it takes the next empty week now, not a minute from now
             from .. import series as svc
 

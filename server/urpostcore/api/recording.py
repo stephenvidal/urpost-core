@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import addons
+from .. import addons, airs
 from .. import streambox as sb
 from ..broadcast.tools import find_tool, live_problem, probe_codecs, probe_duration
 from ..deps import Auth, require
@@ -78,7 +78,7 @@ def recording(content_id: int, request: Request, auth: Auth = Depends(require("c
         "original": _row(request, original), "airing": _row(request, airing) if airing and airing.id != c.media_id else None,
         "feed": _feed(request, auth, c.media_id),
         "choices": [{**_row(request, m), "used_by_another": m.id in used} for m in pool],
-        "blackouts": len(c.blackouts or []),
+        "blackouts": len(airs.of(c, last)["blackouts"]),
     }
 
 

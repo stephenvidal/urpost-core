@@ -136,7 +136,9 @@ def run_combo(args):
         assert page.request.post(BASE + '/api/auth/login', data={'email': who, 'password': 'correct horse battery'}).ok
         r = page.request.put(BASE + '/api/appearance/me', data={'mode': mode, 'text_size': size}); assert r.ok, (r.status, r.text()[:200])
         services = [c for c in page.request.get(BASE + '/api/content').json() if c['kind'] == 'broadcast' and c.get('media_id')]
-        svc_id = next((c for c in services if (c.get('airs') or {}).get('state') == 'scheduled'), services[0])['id']  # the one on the calendar
+        # the one on the calendar with an emergency hide and a change waiting (Phase 2), so What airs shows everything
+        svc_id = next((c['id'] for c in services if page.request.get(f"{BASE}/api/services/{c['id']}").json().get('hides')),
+                      next((c for c in services if (c.get('airs') or {}).get('state') == 'scheduled'), services[0])['id'])
         for view, tab, clicks, openers in VIEWS:
             where = f'{view} @ {dev} {mode} {size}%'
             page.goto(BASE + '/api/health')  # same origin, no app: set where the app opens, then open it fresh

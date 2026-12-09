@@ -326,6 +326,35 @@ export type ServiceProgram = { possible: false } | {
   on_air: { start: number; roles: string[]; notes: string[] } | null
   can_edit: boolean
 }
+/** Phase 2 (services.py): the service in one answer, with its stage and what changed since the approved revision. */
+export type ServiceStage = 'archived' | 'on_air' | 'aired' | 'scheduled' | 'needs_approval' | 'ready'
+export type ServiceView = {
+  id: number | null; content_id: number; title: string; stage: ServiceStage
+  approval: { rev: number | null; approved: boolean; airing_rev: number | null; changes: string[]; legacy: boolean; rule: string }
+  entry: { id: number; status: string; at: string } | null; broadcast: { id: number; status: string } | null
+  hides: AirHide[]
+}
+/** A stretch hidden on air: a blackout of the revision, or an emergency hide (`hide`), with how it looks. */
+export type Hidden = { start_s: number; end_s: number; hide: boolean; look: 'black' | 'picture'; media_id: number | null; mute: boolean; message: string; fade_s: number }
+export type AirHide = { id: string; hide_id?: number; start_s: number; end_s: number; preset: string | null; note: string; hide: true; preset_name?: string; at?: string; by?: number | null; ready?: boolean }
+/** What airs (airs.py): how the newest revision plays on air. Part of the revision: a change needs approval again. */
+export type ServiceAirs = { possible: false; archived?: boolean; sound_only?: boolean } | {
+  possible: true; content_id: number; rev: number; approved: boolean; airing_rev: number | null; changes: string[]; legacy: boolean
+  airs: { intro: 'own' | 'slot' | null; start_s: number | null; end_s: number | null; closing: boolean | null; blackouts: Blackout[] }
+  choice: { intro: 'own' | 'slot'; closing: boolean }
+  hides: AirHide[]
+  parts: ProgramPart[]; total: number; start: number; end: number; duration: number; notes: string[]
+  hidden: Hidden[]
+  suggest: { at: number | null; how: 'picture' | 'words' | null }
+  lines: { start: number; end: number; text: string }[]; end_lines: { start: number; end: number; text: string }[]
+  video_id: number; cinematic: boolean; replaced: boolean
+  slots: { intro: { media_id: number; image: boolean; seconds: number; title: string } | null; closing: { media_id: number; image: boolean; seconds: number; title: string } | null }
+  intro_default: 'own' | 'slot'
+  presets: BlackoutPreset[]; default_preset: string
+  on_air: { start: number; roles: string[]; notes: string[] } | null
+  can_edit: boolean; can_hide: boolean; can_approve: boolean; rule: string
+}
+export type AirsChange = { expected_rev?: number; intro?: 'own' | 'slot' | null; start_s?: number | null; end_s?: number | null; closing?: boolean | null; blackouts?: Partial<Blackout>[] }
 /** Settings › Cinematic Bible study (cinematic.py). */
 export type CinematicSettings = { kinds: string[]; auto_transcribe: boolean; auto_recreate: boolean; check_transcript: boolean; since: string | null; intro: 'auto' | 'none' | 'fixed'; intro_s: number | null; title_after_intro: boolean; centre_label: 'title' | 'series'; types: string[]; addon: boolean; transcribe_addon: boolean; proofread_addon: boolean; ai: boolean; can_edit: boolean }
 /** A service's cinematic version: the work under way, the versions made and which one the latest revision airs. */
@@ -508,6 +537,11 @@ export const api = {
   saveReview: (id: number, decisions: ReviewDecision[]) => call<ReviewState>('PUT', `/api/reviews/${id}`, { decisions }),
   blackoutSettings: () => call<BlackoutSettings>('GET', '/api/blackouts/settings'),
   saveBlackoutSettings: (b: { presets: Partial<BlackoutPreset>[]; default?: string }) => call<BlackoutSettings>('PUT', '/api/blackouts/settings', b),
+  service: (contentId: number) => call<ServiceView>('GET', `/api/services/${contentId}`),
+  serviceAirs: (contentId: number) => call<ServiceAirs>('GET', `/api/services/${contentId}/airs`),
+  saveServiceAirs: (contentId: number, b: AirsChange) => call<ServiceAirs & { saved: string[] }>('PUT', `/api/services/${contentId}/airs`, b),
+  addHide: (contentId: number, b: { start_s: number; end_s: number; preset?: string | null; note?: string }) => call<ServiceAirs>('POST', `/api/services/${contentId}/hides`, b),
+  removeHide: (contentId: number, hideId: number) => call<ServiceAirs>('DELETE', `/api/services/${contentId}/hides/${hideId}`),
   serviceBlackouts: (contentId: number) => call<ServiceBlackouts>('GET', `/api/content/${contentId}/blackouts`),
   saveServiceBlackouts: (contentId: number, items: Partial<Blackout>[]) => call<ServiceBlackouts>('PUT', `/api/content/${contentId}/blackouts`, { items }),
   programSettings: () => call<ProgramSettings>('GET', '/api/program/settings'),

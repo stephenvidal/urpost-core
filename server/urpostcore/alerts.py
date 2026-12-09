@@ -129,6 +129,14 @@ def describe(action: str, d: dict[str, Any], label: str, *, note: str = "", rece
         return "update", f"Posted on {channel or 'a channel'}: {label}", ""
     if action == "calendar.held":
         return "problem", f"On hold: {label}", note or "It missed its time by more than 2 hours, so it was not sent. Pick a new time."
+    if action == "service.hide":
+        who = d.get("by") or "Someone"
+        return ("update", f"Hidden on air without approval: {label}",
+                f"{who} hid {d.get('range') or 'a part'}{(' (' + d['note'] + ')') if d.get('note') else ''}. It fades to black "
+                "with the sound off. It can only hide; the approved service is otherwise unchanged.")
+    if action == "service.unhide":
+        who = d.get("by") or "Someone"
+        return "update", f"Shown again: {label}", f"{who} removed the emergency hide at {d.get('range') or 'a part'}, so that part airs as approved."
     if action == "series.needs_recording":
         return ("problem", f"No recording yet: {label}",
                 "Nothing is ready for it. Tag an approved live broadcast for this service, or skip the week. "
@@ -213,6 +221,11 @@ def derive(db: Session, ev: AuditEvent) -> tuple[Found, int | None] | None:
             label = d.get("series") or "Service"
         found = describe(ev.action, d, label)
         return (found, d.get("entry_id")) if found else None
+    if ev.action in {"service.hide", "service.unhide"} and ev.subject.isdigit():
+        c = db.get(ContentItem, int(ev.subject))
+        label = (c.title.strip() if c and c.title.strip() else "A service")[:200]
+        found = describe(ev.action, d, label)
+        return (found, None) if found else None
     if ev.action == "calendar.held" and ev.subject.isdigit():
         entry = db.get(CalendarEntry, int(ev.subject))
         found = describe(ev.action, d, _entry_label(db, entry), note=(entry.note if entry else "") or "")

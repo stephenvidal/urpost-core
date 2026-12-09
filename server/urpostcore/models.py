@@ -190,6 +190,10 @@ class Revision(Base):
     author_kind: Mapped[str] = mapped_column(String(20), default="user")  # user | addon
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # What airs (airs.py, Phase 2, Dec 9 2026): how this exact revision plays on air: intro and closing choice, where it
+    # starts and ends (trims), and its blackouts. Part of what is approved, like the words and the video. Null on
+    # revisions written before it existed: those read the item's old `program` and `blackouts` columns instead.
+    airs: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 def title_of(content: "ContentItem | None", rev: "Revision | None") -> str:
@@ -230,6 +234,38 @@ class CalendarEntry(Base):
     # A person looked at a failed or partly sent entry and put it away. Only hides it from Home's "Needs you";
     # status, receipts and the audit trail are untouched.
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Service(Base):
+    """One live service: the anchor the app and the rules talk to (services.py). It points at the content item that
+    holds its revisions; its date, broadcast, approval and what airs are read from the tables underneath, so nothing is
+    stored twice. Made for every broadcast item with a recording (backfilled at start-up)."""
+
+    __tablename__ = "services"
+    __table_args__ = (UniqueConstraint("content_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AirHide(Base):
+    """The one exception to "what airs is approved": a stretch hidden in a hurry after approval (fade to black, sound
+    off). It can only take picture and sound away, never add or show anything, so it needs no approval; it is audited
+    and the team is told. It applies to whatever revision of the service airs, until a person removes it."""
+
+    __tablename__ = "air_hides"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id"), index=True)
+    start_s: Mapped[float] = mapped_column()
+    end_s: Mapped[float] = mapped_column()
+    preset: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Series(Base):
@@ -769,5 +805,30 @@ ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
     AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed, LiveComment, Invite,
-    TranscriptReview, ContentPlan, ShareLink, ReachStat,
+    TranscriptReview, ContentPlan, ShareLink, ReachStat, Service, AirHide,
 )
+
+
+# ---- What airs carries forward ------------------------------------------------------------------------------------
+# A new revision starts from how the one before it airs (airs.py): saving new words never drops a blackout or a trim.
+# Done here, at the one place every revision passes through, so no writer (people, add-ons, the streambox, the
+# cinematic version, the video link) can forget it. A writer that sets `airs` itself keeps its own value.
+from sqlalchemy import event, select  # noqa: E402
+from sqlalchemy.orm import Session as _Session  # noqa: E402
+
+
+@event.listens_for(_Session, "before_flush")
+def _carry_airs(session, _ctx, _instances) -> None:  # noqa: ANN001
+    for obj in list(session.new):
+        if not isinstance(obj, Revision) or obj.airs is not None or not obj.content_id or (obj.rev or 0) <= 1:
+            continue
+        with session.no_autoflush:
+            prev = session.scalars(select(Revision).where(Revision.content_id == obj.content_id, Revision.rev < obj.rev)
+                                   .order_by(Revision.rev.desc()).limit(1)).first()
+        if prev is not None and prev.airs is not None:
+            obj.airs = json_copy(prev.airs)
+
+
+def json_copy(v):  # noqa: ANN001, ANN201
+    import json
+    return json.loads(json.dumps(v))
