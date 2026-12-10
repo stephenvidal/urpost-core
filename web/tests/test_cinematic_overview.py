@@ -32,6 +32,9 @@ CASES = {
                'job': {'id': 9, 'kind': 'cinematic', 'subject': {}, 'status': 'leased', 'progress': .4, 'stage': 'Drawing 22:10 of 56:22', 'worker': 'cinematic',
                        'error': None, 'attempts': 1, 'max_attempts': 3, 'result': None, 'created_at': at(0)}},
     'approve': {'review': None, 'versions': [{'id': 90, 'title': 'cinematic', 'size': 1, 'created_at': at(0)}], 'using': 90, 'job': None},
+    'failed': {'review': None, 'versions': [], 'using': None,
+               'job': {'id': 319, 'kind': 'cinematic', 'subject': {}, 'status': 'failed', 'progress': .94, 'stage': None, 'worker': 'f4', 'attempts': 2, 'max_attempts': 2,
+                       'result': {}, 'created_at': at(0), 'error': "HTTPStatusError: Client error '409 Conflict' for url 'http://core:8200/api/addon/uploads/16/finish'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/409"}},
     'plain': {'review': None, 'versions': [], 'using': None, 'job': None},
 }
 CUR = {'case': 'waits'}
@@ -69,7 +72,8 @@ def handle(route, req):
 
 
 EXPECT = {'waits': ('The cinematic version waits for you', 'Check 3 places'), 'making': ('Making the cinematic version', 'Drawing 22:10'),
-          'approve': ('Approve revision 2 to air the cinematic version', 'Until it is approved')}
+          'approve': ('Approve revision 2 to air the cinematic version', 'Until it is approved'),
+          'failed': ("The cinematic version didn't work", 'urPost turned down the finished video (409)')}
 
 srv = subprocess.Popen(['./node_modules/.bin/vite', 'preview', '--host', '127.0.0.1', '--port', str(PORT), '--strictPort'], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
@@ -79,7 +83,7 @@ try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=CHROME if os.path.exists(CHROME) else None, headless=True)
         for name, vp, scheme in (('phone', {'width': 390, 'height': 844}, 'light'), ('phone', {'width': 390, 'height': 844}, 'dark'), ('desktop', {'width': 1280, 'height': 900}, 'light')):
-            for case in ('waits', 'making', 'approve', 'plain'):
+            for case in ('waits', 'making', 'approve', 'failed', 'plain'):
                 CUR['case'] = case
                 ctx = browser.new_context(viewport=vp, device_scale_factor=2, color_scheme=scheme)
                 ctx.add_init_script("localStorage.setItem('tab', 'service'); localStorage.setItem('service-id', '51'); localStorage.setItem('getstarted-hidden:1', '1')")
@@ -97,12 +101,19 @@ try:
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'no sideways scroll'
                 if SHOTS:
                     card.scroll_into_view_if_needed(); page.wait_for_timeout(300)
-                    card.locator('xpath=..').screenshot(path=str(SHOTS / f'{list(EXPECT).index(case) + 1}-overview-{case}-{name}-{scheme}.png'))
+                    card.locator('xpath=..').screenshot(path=str(SHOTS / f'{[1, 2, 3, 5][list(EXPECT).index(case)]}-overview-{case}-{name}-{scheme}.png'))
                 if case == 'waits':
                     page.locator('section, .card').filter(has=card).get_by_role('button', name='Check the transcript').first.click(); page.wait_for_timeout(1200)
                     panel = page.get_by_test_id('cinematic-panel'); panel.wait_for()
                     assert 'Check the transcript' in panel.inner_text()
                     if SHOTS: page.wait_for_timeout(400); page.screenshot(path=str(SHOTS / f'4-what-airs-check-{name}-{scheme}.png'))
+                if case == 'failed':
+                    assert 'mozilla' not in page.content().lower() and 'core:8200' not in txt
+                    page.locator('section, .card').filter(has=card).get_by_role('button', name='Try again on What airs').first.click(); page.wait_for_timeout(1200)
+                    panel = page.get_by_test_id('cinematic-panel'); panel.wait_for()
+                    pt = panel.inner_text()
+                    assert 'urPost turned down the finished video (409)' in pt and 'mozilla' not in pt.lower() and 'Make the cinematic version' in pt, pt
+                    if SHOTS: page.wait_for_timeout(400); panel.screenshot(path=str(SHOTS / f'6-what-airs-failed-{name}-{scheme}.png'))
                 if case == 'approve': assert page.get_by_test_id('overview-cinematic').locator('xpath=..').get_by_role('button', name='Review and approve').count() == 1
                 assert not errs, errs
                 ctx.close()

@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 10, 2026
+- Cinematic render lost at the end to "409 Conflict": upload pieces are committed before they are answered; plain words for a failed try ([intelligence](modules/intelligence.md#the-finished-video-refused-409-fixed-dec-10-2026))
 - Service Overview says where the cinematic version is (waiting on the transcript check, being made, ready, needs approval); a replaced recording is no longer called the cinematic version ([intelligence](modules/intelligence.md#cinematic-version-on-the-overview-built-dec-10-2026))
 
 ## Dec 9, 2026

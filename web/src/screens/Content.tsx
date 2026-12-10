@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, ApiError, api, can, clipOf, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
+import { aiOf, ApiError, api, can, clipOf, plainJobError, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, Tabs, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
@@ -500,7 +500,7 @@ export function CinematicPanel({ c }: { c: Content }) {
         : <span className="faint">The teacher's voice with each scripture on screen as it is read, key lines and study notes, in your colours. It comes back as a new revision for an Admin to approve.</span>}
       {job && (working || job.status === 'failed') && (
         working ? <JobStatus job={job} what={job.kind === 'transcribe' ? 'transcribed' : job.kind === 'proofread' ? 'checked' : 'made'} verb={job.kind === 'transcribe' ? 'Transcribing first' : job.kind === 'proofread' ? 'Checking the transcript' : 'Making the cinematic version'} />
-          : <Notice tone="bad">The last try didn't work{job.error ? `: ${job.error}` : ''}.</Notice>
+          : <Notice tone="bad">The last try didn't work{job.error ? `: ${plainJobError(job.error).replace(/\.$/, '')}` : ''}.</Notice>
       )}
       {review && review.status === 'open' && !working && (
         <div className="stack-s">

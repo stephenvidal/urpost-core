@@ -94,7 +94,9 @@ def append(scope: Scope, settings: Settings, u: Upload, offset: int, data: bytes
     # bytes to the same place and changes nothing.
     moved = scope.db.query(Upload).filter(Upload.id == u.id, Upload.org_id == scope.org_id, Upload.received == offset).update(
         {Upload.received: offset + len(data), Upload.updated_at: now()}, synchronize_session=False)
-    scope.db.flush()
+    # Committed here, before the answer: a request's own commit runs after the answer has gone out, so a client that
+    # heard "all here" could ask to finish before the last piece counted (Dec 10, 2026: an hour's render lost to 409).
+    scope.db.commit()
     scope.db.refresh(u)
     if not moved and u.received != offset + len(data):
         raise HTTPException(409, {"message": "The server has a different amount of this file", "received": u.received})
@@ -115,6 +117,11 @@ def finish(scope: Scope, settings: Settings, u: Upload) -> MediaItem:
     dest.parent.mkdir(parents=True, exist_ok=True)
     os.replace(path, dest)
     scope.db.delete(u)
+    try:  # committed before the answer, so the new id is there for the very next request
+        scope.db.commit()
+    except Exception:
+        os.replace(dest, path)  # nothing was saved: the pieces stay where a retry finds them
+        raise
     return m
 
 

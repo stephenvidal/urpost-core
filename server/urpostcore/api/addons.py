@@ -525,7 +525,9 @@ def finish_derived_upload(upload_id: int, request: Request, a: AddonAuth = Depen
     a.scope.db.flush()
     addons.emit(a.scope, "media.added", media_id=m.id, parent_id=parent_id, by="addon")
     a.scope.audit("addon.media", str(m.id), addon=a.token.name)
-    return {"id": m.id, "parent_id": parent_id, "size": m.size}
+    out = {"id": m.id, "parent_id": parent_id, "size": m.size}
+    a.scope.db.commit()  # before the answer: the add-on hands this id back in its very next request
+    return out
 
 
 @router.delete("/api/addon/uploads/{upload_id}")
