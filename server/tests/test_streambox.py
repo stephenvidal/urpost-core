@@ -19,7 +19,17 @@ from urpostcore.scope import Scope
 from urpostcore import series as svc
 
 TOKEN = "hook-token"
-T0 = datetime(2026, 12, 2, 23, 30, tzinfo=timezone.utc)  # Wednesday evening study starts here
+def _last_study() -> datetime:
+    """The latest Wednesday 23:30 UTC that has passed. Requests (approve, series edits) settle slots by the real clock,
+    so the week after T0 must still be ahead of it: a fixed Dec 2, 2026 broke these tests once Dec 9 had gone by."""
+    n = datetime.now(timezone.utc)
+    t = (n - timedelta(days=(n.weekday() - 2) % 7)).replace(hour=23, minute=30, second=0, microsecond=0)
+    return t if t <= n else t - timedelta(weeks=1)
+
+
+T0 = _last_study()  # Wednesday evening study starts here
+STAMP = T0.strftime("%Y-%m-%d")  # how MediaMTX names its files
+LONG = lambda t: f"{t.strftime('%B')} {t.day}, {t.year}"  # noqa: E731  # the date as descriptions write it
 
 
 @pytest.fixture
@@ -62,7 +72,7 @@ def segment(box, key_id, video, tmp_path, at):
     """What MediaMTX leaves behind: an MPEG-TS copy of the push, in the folder named after the path."""
     d = tmp_path / "rec" / "in" / f"k{key_id}-abc"
     d.mkdir(parents=True, exist_ok=True)
-    out = d / "2026-12-02_23-30-00-000000.ts"
+    out = d / f"{STAMP}_23-30-00-000000.ts"
     subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(video), "-c", "copy", "-f", "mpegts", str(out)], check=True)
     os.utime(out, (at.timestamp(), at.timestamp()))  # the test's clock is fixed, so the file's age is too
     return out
@@ -151,12 +161,12 @@ def test_a_push_during_the_study_is_filed_to_air_a_week_later(box, tmp_path, sho
         assert c.kind == "broadcast" and c.series_id == s["id"] and c.media_id == m.id
         assert c.not_before.replace(tzinfo=timezone.utc) == T0 + timedelta(weeks=1) - timedelta(minutes=1)
         r = db.scalars(select(Revision).where(Revision.content_id == c.id)).one()
-        assert r.author_kind == "streambox" and r.body.startswith("Study for December 9, 2026")
+        assert r.author_kind == "streambox" and r.body.startswith(f"Study for {LONG(T0 + timedelta(weeks=1))}")
         assert db.scalars(select(Approval)).first() is None  # nothing is approved by itself
         assert {e.action for e in db.scalars(select(AuditEvent))} >= {"streambox.started", "streambox.recorded", "streambox.ready"}
     card = box.get("/api/streambox").json()
-    assert card["feeds"][0]["goes_to"]["slot"]["scheduled_at"].startswith("2026-12-09")
-    assert not (tmp_path / "rec" / "in" / f"k{k['id']}-abc" / "2026-12-02_23-30-00-000000.ts").exists()
+    assert card["feeds"][0]["goes_to"]["slot"]["scheduled_at"].startswith((T0 + timedelta(weeks=1)).strftime("%Y-%m-%d"))
+    assert not (tmp_path / "rec" / "in" / f"k{k['id']}-abc" / f"{STAMP}_23-30-00-000000.ts").exists()
 
 
 @needs_ffmpeg
@@ -203,7 +213,7 @@ def test_a_person_can_choose_the_date_or_the_library_for_one_feed(box, tmp_path,
     fid = box.get("/api/streambox").json()["feeds"][0]["id"]
     assert box.put(f"/api/streambox/feeds/{fid}/target", json={"slot_id": 999}).status_code == 422
     r = box.put(f"/api/streambox/feeds/{fid}/target", json={"slot_id": 3}).json()
-    assert r["chosen"] and r["goes_to"]["slot"]["scheduled_at"].startswith("2026-12-16")
+    assert r["chosen"] and r["goes_to"]["slot"]["scheduled_at"].startswith((T0 + timedelta(weeks=2)).strftime("%Y-%m-%d"))
     with box.app.state.session_factory() as db:
         assert db.scalars(select(ContentItem)).one().not_before.replace(tzinfo=timezone.utc) == T0 + timedelta(weeks=2) - timedelta(minutes=1)
     assert box.put(f"/api/streambox/feeds/{fid}/target", json={"library": True}).json()["goes_to"]["where"] == "library"
@@ -422,7 +432,7 @@ def test_a_feed_that_broke_says_where_it_skips_and_how_much_is_missing(box, tmp_
     d = tmp_path / "rec" / "in" / f"k{k['id']}-abc"
     d.mkdir(parents=True, exist_ok=True)
     # 5 s from 23:35:00, then the box was gone 13 s, then 5 s more from 23:35:18, then a 1/2 s blip (not a skip)
-    for name in ("2026-12-02_23-35-00-000000.ts", "2026-12-02_23-35-18-000000.ts", "2026-12-02_23-35-23-400000.ts"):
+    for name in (f"{STAMP}_23-35-00-000000.ts", f"{STAMP}_23-35-18-000000.ts", f"{STAMP}_23-35-23-400000.ts"):
         out = d / name
         subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(short_video), "-c", "copy", "-f", "mpegts", str(out)], check=True)
         os.utime(out, (at.timestamp(), at.timestamp()))
