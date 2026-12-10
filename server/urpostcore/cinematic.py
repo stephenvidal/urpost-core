@@ -213,7 +213,9 @@ def state(scope: Scope, settings: Settings, c: ContentItem) -> dict:
     jobs = _jobs(scope, KIND, content_id=c.id)
     tjobs = [j for j in _jobs(scope, "transcribe", media_id=m.id) if (j.payload or {}).get("cinematic_content_id") == c.id]
     revs = sorted(scope.all(Revision, Revision.content_id == c.id), key=lambda r: r.rev)
-    using = revs[-1].media_id if revs and revs[-1].media_id and revs[-1].media_id != m.id else None
+    # Only a cinematic version counts: a replaced recording (Replace the recording) is the revision's own file too.
+    own = scope.get(MediaItem, revs[-1].media_id) if revs and revs[-1].media_id and revs[-1].media_id != m.id else None
+    using = own.id if is_cinematic(own) else None
     s = get_settings(scope.db, scope.org_id)
     rv = proofread.latest(scope, tr) if tr else None
     pjobs = proofread.jobs_for(scope, tr.id) if tr else []

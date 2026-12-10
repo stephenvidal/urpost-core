@@ -111,3 +111,15 @@ def test_the_feed_counts_as_aired_when_its_replacement_aired(owner, short_video,
     aired(owner, sd, days_ago=8)
     with owner.app.state.session_factory() as db:
         assert offload.aired_at(Scope(db, 1), feed) is not None
+
+
+@needs_ffmpeg
+def test_a_replaced_recording_is_not_called_the_cinematic_version(owner, short_video, longer_video):
+    """Dec 10, 2026: the service sheet said "The service airs this video" under Cinematic version for a service whose
+    feed was replaced by the SD-card copy. Only a real cinematic version counts as one."""
+    entry = schedule_live(owner, short_video, [channel(owner)], title="Spiritual Weapons", hours=24 * 5)
+    cid = entry["content_id"]
+    sd = add_recording(owner, longer_video, "12_05_2026_Saturday_Service_Recording.mp4")
+    assert owner.put(f"/api/content/{cid}/recording", json={"media_id": sd}).status_code == 200
+    st = owner.get(f"/api/content/{cid}/cinematic").json()
+    assert st["possible"] and st["using"] is None and st["versions"] == []

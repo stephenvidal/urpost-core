@@ -93,6 +93,7 @@ function Overview({ c, readyBlock, onTab, onReview }: { c: Content; readyBlock: 
           </div>
         </section>
       )}
+      <CinematicStatus c={c} onTab={onTab} onReview={can(me, 'content.approve') ? onReview : undefined} />
       <Card title="When it airs">
         <ServiceWhen c={c} airs={airs} onSchedule={() => go('calendar', { schedule: c.id })} />
         {!onCalendar && !c.archived_at && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
@@ -107,6 +108,62 @@ function Overview({ c, readyBlock, onTab, onReview }: { c: Content; readyBlock: 
       <History c={c} />
       {!c.archived_at && <ArchiveZone c={c} onDone={() => go('services')} />}
     </>
+  )
+}
+
+/** Where this service's cinematic version is, on the Overview, so nobody has to find it on What airs (Dec 10, 2026:
+ *  a transcript check sat waiting there and the Schedule sheet only offered the original). Shown only once a cinematic
+ *  version is being made, waits for someone, exists, or is needed (a sound recording). */
+function CinematicStatus({ c, onTab, onReview }: { c: Content; onTab: (t: SvcPage) => void; onReview?: () => void }) {
+  const last = c.revisions[c.revisions.length - 1]
+  const st = useLoad(() => api.cinematic(c.id).catch(() => null))
+  const reload = st.reload
+  useEffect(() => { void reload() }, [last.rev]) // eslint-disable-line react-hooks/exhaustive-deps
+  const v = st.data
+  if (!v || !v.possible || c.archived_at) return null
+  const job = v.transcribe_job ?? v.proofread_job ?? v.job ?? null
+  const working = !!job && (job.status === 'queued' || job.status === 'leased')
+  const review = v.review ?? null
+  const left = review?.status === 'open' ? review.items.filter((i) => !i.decision).length : 0
+  const newest = v.versions?.[v.versions.length - 1]
+  if (!working && !job && !review && !newest && !v.using && !v.sound_only) return null
+  const open = () => {  // What airs, scrolled to its Cinematic version panel
+    onTab('airs')
+    window.setTimeout(() => document.querySelector('[data-testid="cinematic-panel"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400)
+  }
+  const follows = 'You can schedule the service now: once the cinematic revision is approved, its date moves to that video by itself.'
+  let tone: 'ok' | 'warn' | 'bad' = 'warn', title: string, detail: string, action = 'Open What airs'
+  if (v.using) {
+    tone = last.approved ? 'ok' : 'warn'
+    title = last.approved ? 'The cinematic version airs' : `Approve revision ${last.rev} to air the cinematic version`
+    detail = last.approved ? `Revision ${last.rev}, approved. Any date on the calendar airs it.` : 'It is ready. Until it is approved the earlier approved revision airs.'
+  } else if (review?.status === 'open' && !working) {
+    title = 'The cinematic version waits for you'
+    detail = `Check ${left || review.items.length} ${(left || review.items.length) === 1 ? 'place' : 'places'} in the transcript first; the video is made once you finish. ${follows}`
+    action = 'Check the transcript'
+  } else if (working) {
+    title = job!.kind === 'transcribe' ? 'Transcribing for the cinematic version' : job!.kind === 'proofread' ? 'Checking the transcript' : 'Making the cinematic version'
+    detail = `${job!.stage || (job!.status === 'queued' ? 'Waiting its turn.' : 'Under way.')} It comes back as a new revision to approve. ${follows}`
+  } else if (job?.status === 'failed') {
+    tone = 'bad'; title = "The cinematic version didn't work"; detail = job.error || 'Try again on What airs.'
+  } else if (newest) {
+    title = 'A cinematic version is ready'
+    detail = 'This service airs its original recording. Choose Air the cinematic version on What airs, then approve the new revision.'
+  } else {
+    title = 'This recording needs its cinematic version'; detail = 'It has sound only, so it airs as its cinematic version once that is made and approved.'
+    action = 'Make it on What airs'
+  }
+  return (
+    <Card title="Cinematic version" flush>
+      <div className="row" data-testid="overview-cinematic">
+        <Glyph name={tone === 'ok' ? 'check' : 'alert'} tone={tone} />
+        <span className="row-main"><span className="row-title">{title}</span><span className="faint">{detail}</span></span>
+      </div>
+      <div className="card-foot cluster">
+        {v.using && !last.approved && onReview ? <button className="btn primary" onClick={onReview}><Icon name="check" size={18} />Review and approve</button>
+          : <button className="btn" onClick={open}>{action}</button>}
+      </div>
+    </Card>
   )
 }
 
