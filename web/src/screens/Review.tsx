@@ -21,7 +21,9 @@ export function ReviewSheet({ startId, onClose }: { startId: number; onClose: ()
   const left = waiting().filter((x) => x.id !== c.id)
   const may = can(me, 'content.approve')
   const approve = async () => {
-    const done = await run(async () => { await api.approve(c.id, rev.rev); await refresh() }, 'Approved')
+    // `run` answers undefined when the call failed, so this returns true on success: before (Dec 10, 2026) it returned
+    // nothing, the sheet never moved on, and it kept saying "needs approval" after the Approved toast.
+    const done = await run(async () => { await api.approve(c.id, rev.rev); await refresh(); return true }, 'Approved')
     if (done === undefined) return
     if (left.length) setId(left[0].id); else onClose()
   }

@@ -118,7 +118,7 @@ function CinematicStatus({ c, onTab, onReview }: { c: Content; onTab: (t: SvcPag
   const last = c.revisions[c.revisions.length - 1]
   const st = useLoad(() => api.cinematic(c.id).catch(() => null))
   const reload = st.reload
-  useEffect(() => { void reload() }, [last.rev]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void reload() }, [last.rev, last.approved]) // eslint-disable-line react-hooks/exhaustive-deps
   const v = st.data
   if (!v || !v.possible || c.archived_at) return null
   const job = v.transcribe_job ?? v.proofread_job ?? v.job ?? null
