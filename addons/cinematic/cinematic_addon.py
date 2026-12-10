@@ -175,25 +175,53 @@ def _attach(client: httpx.Client, parent: int, path: Path, name: str, kind: str,
                      json={"filename": name, "size": size, "kind": kind, "title": title[:300], "content_type": mime}).raise_for_status().json()
     url, offset, failures = f"/api/addon/uploads/{up['id']}", 0, 0
     with path.open("rb") as f:
-        while offset < size:
-            f.seek(offset)
-            try:
-                r = client.put(url, params={"offset": offset}, content=f.read(PIECE), timeout=300)
-                if r.status_code == 409:  # core has a different amount: believe core
-                    offset = r.json()["detail"]["received"]
-                    continue
-                r.raise_for_status()
-                offset, failures = r.json()["received"], 0
-            except httpx.HTTPError:
-                failures += 1
-                if failures > 8:
-                    raise
-                time.sleep(min(30, 2 ** failures))
+        for _ in range(4):  # a finish that finds pieces missing sends what core lacks and finishes again
+            while offset < size:
+                f.seek(offset)
                 try:
-                    offset = client.get(url, timeout=30).raise_for_status().json()["received"]
+                    r = client.put(url, params={"offset": offset}, content=f.read(PIECE), timeout=300)
+                    if r.status_code == 409:  # core has a different amount: believe core
+                        offset = r.json()["detail"]["received"]
+                        continue
+                    r.raise_for_status()
+                    offset, failures = r.json()["received"], 0
                 except httpx.HTTPError:
-                    pass
-    return client.post(f"{url}/finish", timeout=120).raise_for_status().json()
+                    failures += 1
+                    if failures > 8:
+                        raise
+                    time.sleep(min(30, 2 ** failures))
+                    try:
+                        offset = client.get(url, timeout=30).raise_for_status().json()["received"]
+                    except httpx.HTTPError:
+                        pass
+            r = client.post(f"{url}/finish", timeout=120)
+            if r.status_code != 409:
+                return r.raise_for_status().json()
+            detail = r.json().get("detail")
+            offset = detail.get("received", 0) if isinstance(detail, dict) else 0
+            time.sleep(1)
+        return r.raise_for_status().json()
+
+
+def plain_error(e: BaseException) -> str:
+    """What a person reads on the service page when a try fails: what went wrong in words, not an HTTP library's text
+    (which ends with a link to Mozilla's docs)."""
+    if isinstance(e, httpx.HTTPStatusError):
+        d = None
+        try:
+            d = e.response.json().get("detail")
+        except ValueError:
+            pass
+        why = d.get("message") if isinstance(d, dict) else d if isinstance(d, str) else ""
+        path = e.request.url.path
+        what = "the finished video" if "/uploads" in path or "/derived" in path else "the video's hand-back" if "cinematic-video" in path \
+            else "the recording" if "/file" in path else "a request"
+        return f"urPost turned down {what} ({e.response.status_code}{': ' + why if why else ''}). Try again; if it happens again, tell your admin."
+    if isinstance(e, httpx.TimeoutException):
+        return "urPost took too long to answer. Try again."
+    if isinstance(e, httpx.HTTPError):
+        return "Couldn't reach urPost from the cinematic add-on. Try again in a few minutes."
+    return f"{type(e).__name__}: {e}"
 
 
 def _writer(client: httpx.Client, writer_for):  # noqa: ANN001
@@ -334,7 +362,7 @@ def work_once(client: httpx.Client, writer_for=None, workers: int | None = None)
         except CinematicError as e:
             client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": str(e)[:900], "retry": e.retry})
         except Exception as e:  # noqa: BLE001
-            client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": f"{type(e).__name__}: {e}"[:300]})
+            client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": plain_error(e)[:300]})
         else:
             client.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": result}).raise_for_status()
         return True
@@ -350,7 +378,7 @@ def work_once(client: httpx.Client, writer_for=None, workers: int | None = None)
             client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": str(e)[:900], "retry": e.retry})
         except Exception as e:  # noqa: BLE001  report it; core decides whether to retry
             print(f"[cinematic] job {job['id']} failed: {type(e).__name__}: {e}", flush=True)
-            client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": f"{type(e).__name__}: {e}"[:300]})
+            client.post(f"/api/addon/jobs/{job['id']}/fail", json={"error": plain_error(e)[:300]})
         else:
             print(f"[cinematic] job {job['id']} done: {result}", flush=True)
             client.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": result}).raise_for_status()

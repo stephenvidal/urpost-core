@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { aiOf, api, can, type Content, type Platform } from '../api'
+import { aiOf, api, can, plainJobError, type Content, type Platform } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
 import { Card, ChannelTag, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Prose, Skeleton, Tabs, dateLong, timeOf, useDo, useLoad } from '../ui'
 import { AIDetails, ApproveHint, ArchiveZone, History, ServiceWhen } from './Content'
@@ -145,7 +145,7 @@ function CinematicStatus({ c, onTab, onReview }: { c: Content; onTab: (t: SvcPag
     title = job!.kind === 'transcribe' ? 'Transcribing for the cinematic version' : job!.kind === 'proofread' ? 'Checking the transcript' : 'Making the cinematic version'
     detail = `${job!.stage || (job!.status === 'queued' ? 'Waiting its turn.' : 'Under way.')} It comes back as a new revision to approve. ${follows}`
   } else if (job?.status === 'failed') {
-    tone = 'bad'; title = "The cinematic version didn't work"; detail = job.error || 'Try again on What airs.'
+    tone = 'bad'; title = "The cinematic version didn't work"; detail = plainJobError(job.error) || 'Try again on What airs.'; action = 'Try again on What airs'
   } else if (newest) {
     title = 'A cinematic version is ready'
     detail = 'This service airs its original recording. Choose Air the cinematic version on What airs, then approve the new revision.'

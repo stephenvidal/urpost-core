@@ -759,3 +759,15 @@ export type OffsiteState = {
   enabled: boolean; r2_ready: boolean; last_ok_at: string | null; last_name: string | null; last_error: string | null
   last_verified_at: string | null; local_age_h: number | null; local_count: number
 }
+
+/** A failed job's reason in words a person can act on. Older add-ons reported the HTTP library's own text, which names
+ *  an internal address and ends with a link to Mozilla's docs; that is turned into one plain sentence. */
+export function plainJobError(error: string | null | undefined): string {
+  if (!error) return ''
+  const http = /HTTPStatusError: (?:Client|Server) error '(\d{3})[^']*' for url '[^']*?(\/api\/[^']*)'/.exec(error)
+  if (http) {
+    const what = /uploads|derived/.test(http[2]) ? 'the finished video' : /cinematic-video/.test(http[2]) ? "the video's hand-back" : 'a request'
+    return `urPost turned down ${what} (${http[1]}). Try again; if it happens again, tell your admin.`
+  }
+  return error.replace(/\s*For more information check: \S+/g, '').trim()
+}
