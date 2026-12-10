@@ -36,7 +36,7 @@ export function WhatAirsEditor({ c, onReview }: { c: Content; onReview: () => vo
   const seekTo = useRef<(sourceS: number) => void>(() => undefined)
   const sourceNow = useRef<() => number>(() => 0)
   const last = c.revisions[c.revisions.length - 1]
-  useEffect(() => { void st.reload() }, [last.rev]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void st.reload() }, [last.rev, last.approved])  // eslint-disable-line react-hooks/exhaustive-deps
   const v = st.data
   if (!v) return <Skeleton rows={3} />
   if (!v.possible) {
