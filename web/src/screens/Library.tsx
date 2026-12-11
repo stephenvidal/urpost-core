@@ -399,7 +399,7 @@ function LimitSheet({ limits, onClose, onSaved }: { limits: UploadLimits; onClos
   )
 }
 
-/** One plain-words status for a queued or running job: the stage, who has it, and why an earlier try stopped. */
+/** One plain-words status for a queued or running job: the stage, who has it, why it is still waiting, and why an earlier try stopped. */
 export function JobStatus({ job, what, verb }: { job: Job; what: string; verb: string }) {
   const running = job.status === 'leased'
   const pct = Math.round(job.progress * 100)
@@ -413,7 +413,7 @@ export function JobStatus({ job, what, verb }: { job: Job; what: string; verb: s
         </div>
       )}
       {running && <p className="muted" style={{ margin: 0 }}>{job.stage || 'Starting'}{job.worker ? ` · on ${job.worker}` : ''}</p>}
-      {!running && job.attempts === 0 && <p className="muted" style={{ margin: 0 }}>It starts when an add-on that does this asks for work.</p>}
+      {!running && <p className="muted" style={{ margin: 0 }} data-testid="job-waiting">{job.waiting ? `${job.waiting}.` : 'It starts when an add-on that does this asks for work.'}</p>}
       {job.attempts > 0 && job.error && <p className="muted" style={{ margin: 0 }}>{running ? `Try ${job.attempts - 1} stopped: ` : 'The last try stopped: '}{job.error}</p>}
     </div>
   )

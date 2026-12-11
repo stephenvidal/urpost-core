@@ -185,6 +185,62 @@ def broadcast_near(db: Session) -> str | None:
     return quiet_reason(db, now(), YIELD_MIN)
 
 
+SEEN_RECENTLY_S = 180  # an add-on that is running asks for work every few seconds
+
+
+def _local(scope: Scope, at) -> str:  # noqa: ANN001
+    from .series import org_tz
+
+    tz = org_tz(scope.db, scope.org_id)
+    here, today = at.astimezone(tz), now().astimezone(tz).date()
+    clock = here.strftime("%I:%M %p").lstrip("0")
+    if here.date() == today:
+        return clock
+    return f"{here.strftime('%a')} {clock}"
+
+
+def yield_words(scope: Scope) -> str | None:
+    """Why heavy work is held right now, in words a person can use, or None when it isn't."""
+    from .healthcheck import busy
+
+    if not broadcast_near(scope.db):  # the same question lease() asks
+        return None
+    found = busy(scope.db, now(), YIELD_MIN)
+    _, what, at = found or ("", "on_air", None)
+    if what == "feed":
+        return "Waiting while a feed comes in from the streambox, so its recording gets the computer to itself"
+    if what == "starts" and at is not None and at > now():
+        return (f"Waiting for the service at {_local(scope, at)} to finish: heavy work pauses from {YIELD_MIN} minutes "
+                "before a service until it is over, so the broadcast keeps the computer to itself")
+    return "Waiting until the live service is over, so the broadcast keeps the computer to itself"
+
+
+def why_waiting(scope: Scope, j: Job, ai_ready: bool | None = None) -> str:
+    """Why a queued job hasn't started, in plain words, so nothing ever just sits at "queued" with no reason."""
+    t = now()
+    if j.not_before is not None and as_utc(j.not_before) > t:
+        return f"Waiting until {_local(scope, as_utc(j.not_before))} before trying again"
+    takers = [x for x in scope.all(AddonToken, AddonToken.revoked_at.is_(None)) if j.kind in (x.kinds or [])]
+    if not takers:
+        return "No add-on that does this is turned on. Turn it on in Settings › Add-ons"
+    if j.kind == "draft" and ai_ready is False:
+        return "Waiting for an AI key. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost"
+    seen = [as_utc(x.last_used_at) for x in takers if x.last_used_at]
+    if not seen:
+        return "The add-on hasn't started yet. If this stays, check that it is running"
+    if (t - max(seen)).total_seconds() > SEEN_RECENTLY_S:
+        return "The add-on hasn't asked for work recently. It may be stopped"
+    if j.kind not in LIGHT_KINDS:
+        held = yield_words(scope)
+        if held:
+            return held
+    m = scope.get(MediaItem, j.subject.get("media_id") or j.subject.get("recording_id") or 0)
+    if j.kind not in ("offload", "restore") and m is not None and m.offloaded_at:
+        return "Its file is being brought back from the NAS first"
+    ahead = sum(1 for o in scope.all(Job, Job.kind == j.kind, Job.status.in_(("queued", "leased"))) if o.id < j.id)
+    return f"In line behind {ahead} other job{'s' if ahead != 1 else ''}" if ahead else "Starting in a moment"
+
+
 def lease(scope: Scope, token: AddonToken, kinds: list[str] | None = None) -> Job | None:
     """The oldest queued job this token takes. The claim is a conditional UPDATE, so two workers never get one."""
     requeue_expired(scope)

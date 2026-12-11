@@ -36,7 +36,7 @@ def _state(request: Request, auth: Auth, m: MediaItem) -> dict:
     return {"transcript_id": tr.id if tr else None, "addon": proofread.KIND in addons.registered_kinds(auth.scope),
             "ai": _ai_ready(request, auth.scope),
             "review": proofread.view(shown, proofread.read_doc(settings, tr) if shown else None),
-            "job": cinematic._job_view(job) if job else None,
+            "job": cinematic._job_view(job, auth.scope) if job else None,
             "can": {"ask": security.can(auth.role, "jobs.create"), "save": security.can(auth.role, "library.write"),
                     "teach": security.can(auth.role, "brand.write")}}
 

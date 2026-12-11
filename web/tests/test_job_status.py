@@ -16,7 +16,10 @@ JOB = {'id': 1, 'kind': 'transcribe', 'subject': {'media_id': 7}, 'payload': {},
        'stage': 'Transcribing, 31:12 of 1:18:00 heard', 'worker': 'church-pc', 'result': {}, 'error': 'church-pc stopped answering while it was downloading the recording (1.1 GB of 2.7 GB) (no sign of life for 120 seconds).',
        'created_at': now, 'updated_at': now, 'not_before': None}
 STATES = {'running': JOB, 'download': {**JOB, 'progress': 0.04, 'stage': 'Downloading the recording (310 MB of 2.7 GB)'},
-          'waiting': {**JOB, 'status': 'queued', 'progress': 0, 'stage': None, 'worker': None}}
+          'waiting': {**JOB, 'status': 'queued', 'progress': 0, 'stage': None, 'worker': None},
+          # Dec 11, 2026: a queued job says why it hasn't started (addons.why_waiting) instead of just sitting there
+          'held': {**JOB, 'status': 'queued', 'attempts': 0, 'progress': 0, 'stage': None, 'worker': None, 'error': None,
+                   'waiting': 'Waiting for the service at 11:00 AM to finish: heavy work pauses from 20 minutes before a service until it is over, so the broadcast keeps the computer to itself'}}
 state = {'job': 'running'}
 
 def handle(route):
@@ -42,8 +45,8 @@ try:
             ctx = browser.new_context(viewport=vp, device_scale_factor=2 if name == 'phone' else 1)
             page = ctx.new_page(); page.set_default_timeout(6000); page.route('**/api/**', handle); page.on('pageerror', lambda e: print('ERR', e.stack[:600]))
             page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_timeout(1200)
-            page.locator('nav').get_by_text('Studio').first.click(); page.wait_for_timeout(800)
-            page.get_by_role('button', name='Files', exact=True).click(); page.wait_for_timeout(400)
+            page.locator('nav.nav').get_by_role('button', name='Studio').first.click(force=True); page.wait_for_timeout(800)
+            page.locator('main').get_by_text('Files', exact=True).first.click(); page.wait_for_timeout(400)
             page.get_by_text('11_21_2026_Saturday_Service').first.click(); page.wait_for_selector('[data-testid=job-status]')
             box = page.locator('[data-testid=job-status]')
             text = box.inner_text()
@@ -51,6 +54,20 @@ try:
             assert page.locator('[role=progressbar]').get_attribute('aria-valuenow') == '41'
             box.scroll_into_view_if_needed()
             if SHOTS: page.wait_for_timeout(500); page.screenshot(path=str(SHOTS / f'1-running-retry-{name}.png'))
+            ctx.close()
+        # A queued transcript says why it waits, light and dark.
+        state['job'] = 'held'
+        for name, vp, scheme in (('phone', {'width': 390, 'height': 844}, 'light'), ('phone-dark', {'width': 390, 'height': 844}, 'dark'), ('desktop', {'width': 1280, 'height': 800}, 'light')):
+            ctx = browser.new_context(viewport=vp, device_scale_factor=2 if 'phone' in name else 1, color_scheme=scheme)
+            page = ctx.new_page(); page.set_default_timeout(6000); page.route('**/api/**', handle); page.on('pageerror', lambda e: print('ERR', e.stack[:600]))
+            page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_timeout(1200)
+            page.locator('nav.nav').get_by_role('button', name='Studio').first.click(force=True); page.wait_for_timeout(800)
+            page.locator('main').get_by_text('Files', exact=True).first.click(); page.wait_for_timeout(400)
+            page.get_by_text('11_21_2026_Saturday_Service').first.click(); page.wait_for_selector('[data-testid=job-waiting]')
+            text = page.locator('[data-testid=job-status]').inner_text()
+            assert 'Waiting to be transcribed' in text and 'Waiting for the service at 11:00 AM to finish' in text, text
+            page.locator('[data-testid=job-status]').scroll_into_view_if_needed()
+            if SHOTS: page.wait_for_timeout(500); page.screenshot(path=str(SHOTS / f'2-queued-says-why-{name}.png'))
             ctx.close()
         browser.close()
     print('ok')

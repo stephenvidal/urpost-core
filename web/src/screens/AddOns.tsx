@@ -85,7 +85,7 @@ export function AddOnsScreen() {
               <div className="row" key={j.id}>
                 <span className="row-main">
                   <span className="row-title">{JOB_LABEL[j.kind] ?? j.kind}</span>
-                  <span className="faint">{dateShort(j.created_at, tz)}, {timeOf(j.created_at, tz)}{j.error ? ` · ${j.error}` : ''}</span>
+                  <span className="faint">{dateShort(j.created_at, tz)}, {timeOf(j.created_at, tz)}{j.status === 'queued' && j.waiting ? ` · ${j.waiting}` : j.error ? ` · ${j.error}` : ''}</span>
                 </span>
                 <Pill tone={JOB_TONE[j.status]}>{j.status === 'leased' ? `Working ${Math.round(j.progress * 100)}%` : j.status}</Pill>
               </div>

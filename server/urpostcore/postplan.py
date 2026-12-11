@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from . import addons, series as series_svc
-from .models import AddonToken, Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, Slot, as_utc, now
+from .models import Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, Slot, as_utc, now
 from .scope import Scope
 
 # The video's title and description, a clip caption, the study notes, a quote post, a midweek reminder.
@@ -277,7 +277,6 @@ def suggest(scope: Scope, s: Series, plan: dict, bc: Broadcast, content_ids: lis
 
 
 # ---- Where a service's posts are, in words a person can act on ---------------------------------------------
-SEEN_RECENTLY_S = 180  # an add-on that is running asks for work every few seconds
 STEP = {"transcribe": "transcript", "draft": "drafts"}
 KIND_WORDS = {"video": "video title", "clip": "clip", "article": "study notes", "quote": "quote post", "reminder": "reminder"}
 
@@ -288,23 +287,7 @@ def plan_jobs(scope: Scope, bc_id: int) -> list[Job]:
 
 
 def _why_waiting(scope: Scope, j: Job, ai_ready: bool) -> str:
-    t = now()
-    if j.not_before is not None and as_utc(j.not_before) > t:
-        return "Waiting a moment before trying again"
-    takers = [x for x in scope.all(AddonToken, AddonToken.revoked_at.is_(None)) if j.kind in (x.kinds or [])]
-    if not takers:
-        return "No add-on that does this is turned on. Turn it on in Settings › Add-ons"
-    if j.kind == "draft" and not ai_ready:
-        return "Waiting for an AI key. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost"
-    seen = [as_utc(x.last_used_at) for x in takers if x.last_used_at]
-    if not seen:
-        return "The add-on hasn't started yet. If this stays, check that it is running"
-    if (t - max(seen)).total_seconds() > SEEN_RECENTLY_S:
-        return "The add-on hasn't asked for work recently. It may be stopped"
-    if j.kind not in addons.LIGHT_KINDS and addons.broadcast_near(scope.db):
-        return "Waiting until the live service is over, so the broadcast keeps the computer to itself"
-    ahead = sum(1 for o in scope.all(Job, Job.kind == j.kind, Job.status.in_(("queued", "leased"))) if o.id < j.id)
-    return f"In line behind {ahead} other job{'s' if ahead != 1 else ''}" if ahead else "Starting in a moment"
+    return addons.why_waiting(scope, j, ai_ready)
 
 
 def _made(scope: Scope, ids: list[int]) -> list[dict]:

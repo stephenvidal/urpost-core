@@ -301,7 +301,9 @@ export type Provider = { key: string; label: string; posts: boolean; live: boole
 export type Person = { user_id: number; email: string; name: string; role: string; active: boolean; emailed?: string }
 
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
-export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; max_attempts?: number; progress: number; stage?: string | null; worker?: string | null; updated_at?: string; not_before?: string | null; error: string | null; created_at: string; result?: Record<string, unknown> }
+export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; max_attempts?: number; progress: number; stage?: string | null; worker?: string | null; updated_at?: string; not_before?: string | null; error: string | null; created_at: string; result?: Record<string, unknown>
+  /** A queued job: why it hasn't started, in plain words (addons.why_waiting). */
+  waiting?: string | null }
 /** Blackouts (blackout.py): stretches of a live service hidden on air, faded to black or a card, sound muted. */
 export type BlackoutPreset = { id: string; name: string; fade_s: number; look: 'black' | 'picture'; media_id: number | null; mute: boolean; message: string; media?: Media | null }
 export type BlackoutSettings = { presets: BlackoutPreset[]; default: string; can_edit: boolean }
