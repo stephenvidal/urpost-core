@@ -226,20 +226,23 @@ def state(scope: Scope, settings: Settings, c: ContentItem) -> dict:
         "sound_only": Broadcaster.sound_only(m),
         "transcript": None if tr is None else {"id": tr.id, "words": has_words(settings, tr)},
         "addon": KIND in kinds, "transcribe_addon": "transcribe" in kinds,
-        "job": _job_view(jobs[-1]) if jobs else None,
-        "transcribe_job": _job_view(tjobs[-1]) if tjobs and (not jobs or tjobs[-1].id > jobs[-1].id) else None,
+        "job": _job_view(jobs[-1], scope) if jobs else None,
+        "transcribe_job": _job_view(tjobs[-1], scope) if tjobs and (not jobs or tjobs[-1].id > jobs[-1].id) else None,
         "versions": [{"id": v.id, "title": v.title, "size": v.size, "created_at": as_utc(v.created_at).isoformat()}
                      for v in versions_of(scope, m) if is_cinematic(v)],
         "using": using,
         "auto": applies(scope, c, s["kinds"]) and s["auto_recreate"],
         "check": s["check_transcript"], "proofread_addon": proofread.KIND in kinds,
         "review": proofread.view(rv, proofread.read_doc(settings, tr) if rv and rv.status == "open" else None) if rv and rv.status != "stale" else None,
-        "proofread_job": _job_view(pjob) if pjob else None,
+        "proofread_job": _job_view(pjob, scope) if pjob else None,
     }
 
 
-def _job_view(j: Job) -> dict:
-    return {"id": j.id, "kind": j.kind, "subject": j.subject, "status": j.status, "progress": j.progress, "stage": j.stage, "worker": j.worker,
+def _job_view(j: Job, scope: Scope | None = None) -> dict:
+    """A job as the app shows it; with the scope, a queued one also says why it hasn't started (addons.why_waiting)."""
+    waiting = addons.why_waiting(scope, j) if scope is not None and j.status == "queued" else None
+    held = addons.held(scope, j) if scope is not None else False
+    return {"waiting": waiting, "held": held, "forced": j.forced_at is not None, "id": j.id, "kind": j.kind, "subject": j.subject, "status": j.status, "progress": j.progress, "stage": j.stage, "worker": j.worker,
             "error": j.error, "attempts": j.attempts, "max_attempts": j.max_attempts, "result": j.result, "created_at": as_utc(j.created_at).isoformat()}
 
 

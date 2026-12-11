@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, type AddonToken, type Bundled, type Job } from '../api'
+import { api, can, type AddonToken, type Bundled, type Job } from '../api'
 import { useStore } from '../store'
 import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, Skeleton, timeOf, useDo, useLoad, useToast, type IconName, type Tone } from '../ui'
 
@@ -85,8 +85,9 @@ export function AddOnsScreen() {
               <div className="row" key={j.id}>
                 <span className="row-main">
                   <span className="row-title">{JOB_LABEL[j.kind] ?? j.kind}</span>
-                  <span className="faint">{dateShort(j.created_at, tz)}, {timeOf(j.created_at, tz)}{j.error ? ` · ${j.error}` : ''}</span>
+                  <span className="faint">{dateShort(j.created_at, tz)}, {timeOf(j.created_at, tz)}{j.status === 'queued' && j.waiting ? ` · ${j.waiting}` : j.error ? ` · ${j.error}` : ''}</span>
                 </span>
+                {j.held && can(me, 'jobs.force') && <button className="btn sm" disabled={busy} onClick={() => { if (window.confirm(`Start this now? It is waiting because: ${(j.waiting ?? '').charAt(0).toLowerCase()}${(j.waiting ?? '').slice(1)}. Heavy work during a service shares the server with the live broadcast.`)) void run(async () => { await api.forceJob(j.id); await jobs.reload() }, 'Starting now') }}>Start now</button>}
                 <Pill tone={JOB_TONE[j.status]}>{j.status === 'leased' ? `Working ${Math.round(j.progress * 100)}%` : j.status}</Pill>
               </div>
             ))}

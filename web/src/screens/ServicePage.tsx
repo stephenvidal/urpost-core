@@ -143,7 +143,7 @@ function CinematicStatus({ c, onTab, onReview }: { c: Content; onTab: (t: SvcPag
     action = 'Check the transcript'
   } else if (working) {
     title = job!.kind === 'transcribe' ? 'Transcribing for the cinematic version' : job!.kind === 'proofread' ? 'Checking the transcript' : 'Making the cinematic version'
-    detail = `${job!.stage || (job!.status === 'queued' ? 'Waiting its turn.' : 'Under way.')} It comes back as a new revision to approve. ${follows}`
+    detail = `${job!.stage || (job!.status === 'queued' ? `${job!.waiting || 'Waiting its turn'}.` : 'Under way.')} It comes back as a new revision to approve. ${follows}`
   } else if (job?.status === 'failed') {
     tone = 'bad'; title = "The cinematic version didn't work"; detail = plainJobError(job.error) || 'Try again on What airs.'; action = 'Try again on What airs'
   } else if (newest) {

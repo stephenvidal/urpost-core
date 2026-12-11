@@ -499,7 +499,7 @@ export function CinematicPanel({ c }: { c: Content }) {
       ) : newest ? <span className="faint">A cinematic version was made, but this service airs its original recording.</span>
         : <span className="faint">The teacher's voice with each scripture on screen as it is read, key lines and study notes, in your colours. It comes back as a new revision for an Admin to approve.</span>}
       {job && (working || job.status === 'failed') && (
-        working ? <JobStatus job={job} what={job.kind === 'transcribe' ? 'transcribed' : job.kind === 'proofread' ? 'checked' : 'made'} verb={job.kind === 'transcribe' ? 'Transcribing first' : job.kind === 'proofread' ? 'Checking the transcript' : 'Making the cinematic version'} />
+        working ? <JobStatus job={job} what={job.kind === 'transcribe' ? 'transcribed' : job.kind === 'proofread' ? 'checked' : 'made'} verb={job.kind === 'transcribe' ? 'Transcribing first' : job.kind === 'proofread' ? 'Checking the transcript' : 'Making the cinematic version'} onChanged={reload} />
           : <Notice tone="bad">The last try didn't work{job.error ? `: ${plainJobError(job.error).replace(/\.$/, '')}` : ''}.</Notice>
       )}
       {review && review.status === 'open' && !working && (

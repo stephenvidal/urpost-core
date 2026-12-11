@@ -2,6 +2,10 @@
 
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
+## Dec 11, 2026
+- Admins can "Start now" on work held by the app's own rules (a service near, a retry wait) ([addons](modules/addons.md#start-now-an-admin-overrides-a-hold-built-dec-11-2026))
+- Transcripts, clips and NAS copies no longer wait all day before a service (a primed broadcast counted as on air); a queued job says why it waits ([addons](modules/addons.md#work-held-the-day-before-every-service-fixed-dec-11-2026))
+
 ## Dec 10, 2026
 - Approving from the Review sheet closes it (or moves to the next) and the service page shows the approval at once ([content](modules/content.md#approve-closes-the-review-sheet-fixed-dec-10-2026))
 - Cinematic render lost at the end to "409 Conflict": upload pieces are committed before they are answered; plain words for a failed try ([intelligence](modules/intelligence.md#the-finished-video-refused-409-fixed-dec-10-2026))

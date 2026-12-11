@@ -180,9 +180,19 @@ def job_kinds(auth: Auth = Depends(require("jobs.read"))):
     return sorted(addons.registered_kinds(auth.scope))
 
 
+def _job_for_people(scope: Scope, j: Job) -> dict:
+    """A job as the app shows it: a queued one also says, in plain words, why it hasn't started."""
+    row = _job_row(j)
+    if j.status == "queued":
+        row["waiting"] = addons.why_waiting(scope, j)
+        row["held"] = addons.held(scope, j)  # held by the app's own rules: an owner or admin may "Start now"
+    row["forced"] = j.forced_at is not None
+    return row
+
+
 @router.get("/api/jobs")
 def list_jobs(auth: Auth = Depends(require("jobs.read"))):
-    return [_job_row(j) for j in auth.scope.all(Job, order_by=Job.id.desc())][:200]
+    return [_job_for_people(auth.scope, j) for j in auth.scope.all(Job, order_by=Job.id.desc())[:200]]
 
 
 @router.post("/api/jobs", status_code=201)
@@ -206,7 +216,24 @@ def create_job(body: JobIn, auth: Auth = Depends(require("jobs.create"))):
     if j is None:
         raise HTTPException(409, "That work is already queued")
     auth.scope.audit("job.create", str(j.id), kind=j.kind)
-    return _job_row(j)
+    return _job_for_people(auth.scope, j)
+
+
+@router.post("/api/jobs/{job_id}/force")
+def force_job(job_id: int, auth: Auth = Depends(require("jobs.force"))):
+    """Start held work now: past the pause for a service and the wait before a retry. Owners and admins only, and
+    recorded, because heavy work during a service shares the server's one CPU with the live push."""
+    j = auth.scope.get(Job, job_id)
+    if not j:
+        raise HTTPException(404, "Not found")
+    if j.status != "queued":
+        raise HTTPException(409, "Only work that is waiting can be started now")
+    if not addons.held(auth.scope, j):
+        raise HTTPException(409, addons.why_waiting(auth.scope, j) + ". Starting it now wouldn't change that")
+    why = addons.why_waiting(auth.scope, j)
+    addons.force(auth.scope, j)
+    auth.scope.audit("job.force", str(j.id), kind=j.kind, was=why)
+    return _job_for_people(auth.scope, j)
 
 
 @router.post("/api/jobs/{job_id}/cancel")

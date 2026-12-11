@@ -21,28 +21,40 @@ from .config import Settings
 from .db import make_engine
 from .models import Broadcast, CalendarEntry, ContentItem, StreamboxFeed, as_utc
 
-BUSY = ("priming", "primed", "starting", "live", "finalizing", "recovery_required")
+# On air, being set up right now, or waiting for a person: busy whatever the clock says.
+BUSY = ("priming", "starting", "live", "finalizing", "recovery_required")
+# Not started yet: busy only once its start time is inside the window. A broadcast is "primed" (its platform events set up)
+# a whole day ahead (Settings.prime_lead_s), so counting "primed" as busy held every transcript, clip, NAS copy and deploy
+# for the 24 hours before each service (found Dec 11, 2026: a transcript sat queued the day before a Saturday service).
+WAITING = ("scheduled", "primed")
 
 
 def quiet_reason(db: Session, now: datetime, minutes: int) -> str | None:
     """Why it is not a good time to restart the app, or None when it is. A deploy interrupts nothing on air."""
+    found = busy(db, now, minutes)
+    return found[0] if found else None
+
+
+def busy(db: Session, now: datetime, minutes: int) -> tuple[str, str, datetime | None] | None:
+    """What makes the server busy: (why, in technical words; what: "on_air" | "starts" | "feed"; when it starts), or None."""
     soon = now + timedelta(minutes=minutes)
     for bc in db.scalars(select(Broadcast).where(Broadcast.status.in_(BUSY))):
-        return f"a broadcast is {bc.status.replace('_', ' ')} (#{bc.id})"
-    for bc in db.scalars(select(Broadcast).where(Broadcast.status == "scheduled")):
+        return f"a broadcast is {bc.status.replace('_', ' ')} (#{bc.id})", "on_air", None
+    for bc in db.scalars(select(Broadcast).where(Broadcast.status.in_(WAITING))):
         if as_utc(bc.publish_at) <= soon:
-            return f"a broadcast starts at {as_utc(bc.publish_at).isoformat()} (#{bc.id})"
+            ready = "is primed and " if bc.status == "primed" else ""
+            return f"a broadcast {ready}starts at {as_utc(bc.publish_at).isoformat()} (#{bc.id})", "starts", as_utc(bc.publish_at)
     entries = db.scalars(
         select(CalendarEntry).join(ContentItem, ContentItem.id == CalendarEntry.content_id)
         .where(ContentItem.kind == "broadcast", CalendarEntry.status.in_(("scheduled", "publishing")))
     )
     for e in entries:
         if as_utc(e.scheduled_at) <= soon:
-            return f"a broadcast is scheduled for {as_utc(e.scheduled_at).isoformat()} (entry #{e.id})"
+            return f"a broadcast is scheduled for {as_utc(e.scheduled_at).isoformat()} (entry #{e.id})", "starts", as_utc(e.scheduled_at)
     # A feed coming in from the streambox: heavy work (NAS copies, transcripts, renders) and a deploy wait too, so
     # the box's push and its recording get the server's full attention (Dec 7, 2026).
     for f in db.scalars(select(StreamboxFeed).where(StreamboxFeed.status.in_(("receiving", "finishing")))):
-        return f"a streambox feed is coming in (#{f.id})"
+        return f"a streambox feed is coming in (#{f.id})", "feed", None
     return None
 
 

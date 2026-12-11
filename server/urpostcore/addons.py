@@ -185,20 +185,98 @@ def broadcast_near(db: Session) -> str | None:
     return quiet_reason(db, now(), YIELD_MIN)
 
 
+SEEN_RECENTLY_S = 180  # an add-on that is running asks for work every few seconds
+
+
+def _local(scope: Scope, at) -> str:  # noqa: ANN001
+    from .series import org_tz
+
+    tz = org_tz(scope.db, scope.org_id)
+    here, today = at.astimezone(tz), now().astimezone(tz).date()
+    clock = here.strftime("%I:%M %p").lstrip("0")
+    if here.date() == today:
+        return clock
+    return f"{here.strftime('%a')} {clock}"
+
+
+def yield_words(scope: Scope) -> str | None:
+    """Why heavy work is held right now, in words a person can use, or None when it isn't."""
+    from .healthcheck import busy
+
+    if not broadcast_near(scope.db):  # the same question lease() asks
+        return None
+    found = busy(scope.db, now(), YIELD_MIN)
+    _, what, at = found or ("", "on_air", None)
+    if what == "feed":
+        return "Waiting while a feed comes in from the streambox, so its recording gets the computer to itself"
+    if what == "starts" and at is not None and at > now():
+        return (f"Waiting for the service at {_local(scope, at)} to finish: heavy work pauses from {YIELD_MIN} minutes "
+                "before a service until it is over, so the broadcast keeps the computer to itself")
+    return "Waiting until the live service is over, so the broadcast keeps the computer to itself"
+
+
+def held(scope: Scope, j: Job) -> bool:
+    """Whether a queued job is held only by the app's own rules, which an owner or admin may override with "Start now":
+    the wait before a retry, or heavy work pausing for a service. (A missing add-on or a file on the NAS can't be skipped.)"""
+    if j.status != "queued" or j.forced_at is not None:
+        return False
+    if j.not_before is not None and as_utc(j.not_before) > now():
+        return True
+    return j.kind not in LIGHT_KINDS and bool(broadcast_near(scope.db))
+
+
+def force(scope: Scope, j: Job) -> None:
+    j.forced_at, j.forced_by, j.not_before, j.updated_at = now(), scope.actor_id, None, now()
+
+
+def why_waiting(scope: Scope, j: Job, ai_ready: bool | None = None) -> str:
+    """Why a queued job hasn't started, in plain words, so nothing ever just sits at "queued" with no reason."""
+    t = now()
+    if j.not_before is not None and as_utc(j.not_before) > t:
+        return f"Waiting until {_local(scope, as_utc(j.not_before))} before trying again"
+    takers = [x for x in scope.all(AddonToken, AddonToken.revoked_at.is_(None)) if j.kind in (x.kinds or [])]
+    if not takers:
+        return "No add-on that does this is turned on. Turn it on in Settings › Add-ons"
+    if j.kind == "draft" and ai_ready is False:
+        return "Waiting for an AI key. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost"
+    seen = [as_utc(x.last_used_at) for x in takers if x.last_used_at]
+    if not seen:
+        return "The add-on hasn't started yet. If this stays, check that it is running"
+    if (t - max(seen)).total_seconds() > SEEN_RECENTLY_S:
+        return "The add-on hasn't asked for work recently. It may be stopped"
+    if j.forced_at is not None:
+        ahead = sum(1 for o in scope.all(Job, Job.kind == j.kind, Job.status == "leased"))
+        return ("Started now by an admin; it goes next, after the one being made" if ahead
+                else "Started now by an admin; the add-on picks it up in a moment")
+    if j.kind not in LIGHT_KINDS:
+        held = yield_words(scope)
+        if held:
+            return held
+    m = scope.get(MediaItem, j.subject.get("media_id") or j.subject.get("recording_id") or 0)
+    if j.kind not in ("offload", "restore") and m is not None and m.offloaded_at:
+        return "Its file is being brought back from the NAS first"
+    ahead = sum(1 for o in scope.all(Job, Job.kind == j.kind, Job.status.in_(("queued", "leased"))) if o.id < j.id)
+    return f"In line behind {ahead} other job{'s' if ahead != 1 else ''}" if ahead else "Starting in a moment"
+
+
 def lease(scope: Scope, token: AddonToken, kinds: list[str] | None = None) -> Job | None:
     """The oldest queued job this token takes. The claim is a conditional UPDATE, so two workers never get one."""
     requeue_expired(scope)
     allowed = set(token.kinds or [])
     if kinds:
         allowed &= set(kinds)
-    if allowed - LIGHT_KINDS and broadcast_near(scope.db):
-        allowed &= LIGHT_KINDS
     if not allowed:
         return None
+    hold = bool(allowed - LIGHT_KINDS) and bool(broadcast_near(scope.db))
     t = now()
-    for j in scope.all(Job, Job.status == "queued", Job.kind.in_(allowed), order_by=Job.id):
-        if j.not_before and as_utc(j.not_before) > t:
-            continue
+    queued = scope.all(Job, Job.status == "queued", Job.kind.in_(allowed), order_by=Job.id)
+    # A job an admin started now goes first, past the service hold and any wait before a retry.
+    for j in sorted(queued, key=lambda x: (x.forced_at is None, x.id)):
+        if j.forced_at is None:
+            if j.not_before and as_utc(j.not_before) > t:
+                continue
+            if hold and j.kind not in LIGHT_KINDS:
+                continue
         if j.kind not in ("offload", "restore") and _on_the_nas(scope, j):
             continue  # its file is on the NAS: it is being brought back, and the job is handed out once it is here
         won = scope.db.execute(

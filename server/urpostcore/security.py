@@ -24,6 +24,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "channels.manage": {"owner", "admin"},
     "addons.manage": {"owner", "admin"},
     "jobs.create": {"owner", "admin", "producer"},
+    "jobs.force": {"owner", "admin"},  # Stephen, Dec 11 2026: only an admin starts held work now (past a service hold or a retry wait)
     "brand.write": {"owner", "admin", "producer"},
     "brand.approve": {"owner", "admin"},
     "alerts.manage": {"owner", "admin"},
