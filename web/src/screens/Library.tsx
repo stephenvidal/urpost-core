@@ -400,7 +400,13 @@ function LimitSheet({ limits, onClose, onSaved }: { limits: UploadLimits; onClos
 }
 
 /** One plain-words status for a queued or running job: the stage, who has it, why it is still waiting, and why an earlier try stopped. */
-export function JobStatus({ job, what, verb }: { job: Job; what: string; verb: string }) {
+export function JobStatus({ job, what, verb, onChanged }: { job: Job; what: string; verb: string; onChanged?: () => void | Promise<unknown> }) {
+  const { me } = useStore()
+  const { busy, run } = useDo()
+  const startNow = () => {
+    if (!window.confirm(`Start this now? ${job.waiting ? `It is waiting because: ${job.waiting.charAt(0).toLowerCase()}${job.waiting.slice(1)}. ` : ''}Heavy work during a service shares the server with the live broadcast.`)) return
+    void run(async () => { await api.forceJob(job.id); await onChanged?.() }, 'Starting now')
+  }
   const running = job.status === 'leased'
   const pct = Math.round(job.progress * 100)
   const tries = job.max_attempts ? ` of ${job.max_attempts}` : ''
@@ -414,6 +420,7 @@ export function JobStatus({ job, what, verb }: { job: Job; what: string; verb: s
       )}
       {running && <p className="muted" style={{ margin: 0 }}>{job.stage || 'Starting'}{job.worker ? ` · on ${job.worker}` : ''}</p>}
       {!running && <p className="muted" style={{ margin: 0 }} data-testid="job-waiting">{job.waiting ? `${job.waiting}.` : 'It starts when an add-on that does this asks for work.'}</p>}
+      {!running && job.held && can(me, 'jobs.force') && <div><button className="btn sm" disabled={busy} onClick={startNow} data-testid="job-start-now">Start now</button></div>}
       {job.attempts > 0 && job.error && <p className="muted" style={{ margin: 0 }}>{running ? `Try ${job.attempts - 1} stopped: ` : 'The last try stopped: '}{job.error}</p>}
     </div>
   )
@@ -443,7 +450,7 @@ function TranscriptPanel({ media, files, job, canQueue, onChanged }: { media: Me
         </div>
       ) : open ? (
         <div className="stack-s">
-          <JobStatus job={job} what="transcribed" verb="Transcribing" />
+          <JobStatus job={job} what="transcribed" verb="Transcribing" onChanged={onChanged} />
         </div>
       ) : (
         <div className="stack-s">

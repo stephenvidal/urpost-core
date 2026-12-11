@@ -303,7 +303,9 @@ export type Person = { user_id: number; email: string; name: string; role: strin
 export type AddonToken = { id: number; name: string; scopes: string[]; kinds: string[]; created_at: string; last_used_at: string | null; revoked: boolean; bundle?: string | null; token?: string }
 export type Job = { id: number; kind: string; subject: Record<string, unknown>; status: 'queued' | 'leased' | 'succeeded' | 'failed' | 'canceled'; attempts: number; max_attempts?: number; progress: number; stage?: string | null; worker?: string | null; updated_at?: string; not_before?: string | null; error: string | null; created_at: string; result?: Record<string, unknown>
   /** A queued job: why it hasn't started, in plain words (addons.why_waiting). */
-  waiting?: string | null }
+  waiting?: string | null
+  /** Held only by the app's own rules (a service near, the wait before a retry): an owner or admin may start it now. */
+  held?: boolean; forced?: boolean }
 /** Blackouts (blackout.py): stretches of a live service hidden on air, faded to black or a card, sound muted. */
 export type BlackoutPreset = { id: string; name: string; fade_s: number; look: 'black' | 'picture'; media_id: number | null; mute: boolean; message: string; media?: Media | null }
 export type BlackoutSettings = { presets: BlackoutPreset[]; default: string; can_edit: boolean }
@@ -697,6 +699,7 @@ export const api = {
   jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
   makeClip: (contentId: number, b: { start: number; end: number; format: string; captions: boolean }) =>
     call<{ job_id: number; status: string }>('POST', `/api/content/${contentId}/clip`, b),
+  forceJob: (id: number) => call<Job>('POST', `/api/jobs/${id}/force`),
   createJob: (kind: string, subject: Record<string, unknown>, payload?: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject, ...(payload ? { payload } : {}) }),
   jobs: () => call<Job[]>('GET', '/api/jobs'),
   brand: () => call<BrandState>('GET', '/api/brand'),

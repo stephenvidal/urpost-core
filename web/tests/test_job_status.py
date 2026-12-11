@@ -19,12 +19,17 @@ STATES = {'running': JOB, 'download': {**JOB, 'progress': 0.04, 'stage': 'Downlo
           'waiting': {**JOB, 'status': 'queued', 'progress': 0, 'stage': None, 'worker': None},
           # Dec 11, 2026: a queued job says why it hasn't started (addons.why_waiting) instead of just sitting there
           'held': {**JOB, 'status': 'queued', 'attempts': 0, 'progress': 0, 'stage': None, 'worker': None, 'error': None,
-                   'waiting': 'Waiting for the service at 11:00 AM to finish: heavy work pauses from 20 minutes before a service until it is over, so the broadcast keeps the computer to itself'}}
+                   'held': True, 'waiting': 'Waiting for the service at 11:00 AM to finish: heavy work pauses from 20 minutes before a service until it is over, so the broadcast keeps the computer to itself'}}
+STATES['forced'] = {**STATES['held'], 'held': False, 'forced': True, 'waiting': 'Started now by an admin; the add-on picks it up in a moment'}
+FORCED = []
 state = {'job': 'running'}
 
 def handle(route):
     path = route.request.url.split('?')[0]
-    if path.endswith('/api/auth/me'): body = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug': 'o', 'name': 'Grace Chapel', 'timezone': 'America/New_York', 'church': {'service_name': 'Weekly service', 'service_day': 6, 'service_time': '11:00', 'study_name': 'Study', 'study_day': 2, 'study_time': '19:00', 'speaker': '', 'default_privacy': 'public', 'saved': False}}, 'permissions': ['library.write', 'jobs.create', 'jobs.read', 'library.settings', 'content.approve', 'schedule.edit']}
+    if path.endswith('/force'):
+        FORCED.append(path); state['job'] = 'forced'
+        return route.fulfill(status=200, content_type='application/json', body=json.dumps(STATES['forced']))
+    if path.endswith('/api/auth/me'): body = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug': 'o', 'name': 'Grace Chapel', 'timezone': 'America/New_York', 'church': {'service_name': 'Weekly service', 'service_day': 6, 'service_time': '11:00', 'study_name': 'Study', 'study_day': 2, 'study_time': '19:00', 'speaker': '', 'default_privacy': 'public', 'saved': False}}, 'permissions': ['library.write', 'jobs.create', 'jobs.read', 'library.settings', 'content.approve', 'schedule.edit', 'jobs.force']}
     elif path.endswith('/api/library'): body = [MEDIA]
     elif path.endswith('/api/jobs'): body = [STATES[state['job']]]
     elif path.endswith('/api/jobs/kinds'): body = ['transcribe', 'draft']
@@ -68,6 +73,13 @@ try:
             assert 'Waiting to be transcribed' in text and 'Waiting for the service at 11:00 AM to finish' in text, text
             page.locator('[data-testid=job-status]').scroll_into_view_if_needed()
             if SHOTS: page.wait_for_timeout(500); page.screenshot(path=str(SHOTS / f'2-queued-says-why-{name}.png'))
+            # An admin can start it now (with a confirm); afterwards it says who started it.
+            page.once('dialog', lambda d: d.accept())
+            page.locator('[data-testid=job-start-now]').click()
+            page.wait_for_selector('text=Started now by an admin')
+            assert FORCED and page.locator('[data-testid=job-start-now]').count() == 0
+            if SHOTS: page.wait_for_timeout(500); page.screenshot(path=str(SHOTS / f'3-started-now-{name}.png'))
+            FORCED.clear(); state['job'] = 'held'
             ctx.close()
         browser.close()
     print('ok')

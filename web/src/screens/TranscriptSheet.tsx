@@ -81,7 +81,7 @@ export function CheckSection({ recordingId, onChanged }: { recordingId: number; 
   return (
     <div className="stack-s" data-testid="check-section">
       <span className="eyebrow">Check for misheard words</span>
-      {working ? <JobStatus job={v.job!} what="checked" verb="Checking the transcript" />
+      {working ? <JobStatus job={v.job!} what="checked" verb="Checking the transcript" onChanged={reload} />
         : v.job?.status === 'failed' ? <Notice tone="bad">The check didn't work{v.job.error ? `: ${v.job.error}` : ''}.</Notice> : null}
       {rv?.status === 'open' && !working
         ? <TranscriptCheck key={rv.id} review={rv} recordingId={recordingId} canSave={v.can.save} canTeach={v.can.teach} onSaved={async () => { await reload(); onChanged?.() }} />

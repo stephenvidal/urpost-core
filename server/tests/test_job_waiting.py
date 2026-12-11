@@ -74,3 +74,41 @@ def test_deploy_still_waits_for_a_primed_service_inside_its_window(app):
         db.flush()
         assert healthcheck.quiet_reason(db, NOW, 120) is None  # a day out: deploys may go ahead
         assert "primed" in healthcheck.quiet_reason(db, NOW, 24 * 60)
+
+
+def test_an_admin_can_start_held_work_now_and_a_producer_cannot(owner, app):
+    """Stephen, Dec 11 2026: anything held by the app's own rules can be forced to go on, by an admin only."""
+    from conftest import add_person, signed_in
+
+    rec = upload(owner)
+    k = _transcripts(owner, app)
+    _broadcast(app, rec["id"], now() + timedelta(minutes=10), "primed")
+    job = owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": rec["id"]}}).json()
+    assert job["held"] is True and job["forced"] is False
+    add_person(owner, "producer@example.org", "producer")
+    producer = signed_in(app, "producer@example.org")
+    assert producer.post(f"/api/jobs/{job['id']}/force").status_code == 403
+    r = owner.post(f"/api/jobs/{job['id']}/force")
+    assert r.status_code == 200 and r.json()["forced"] is True and r.json()["held"] is False
+    assert "Started now by an admin" in r.json()["waiting"]
+    got = k.post("/api/addon/jobs/lease", json={"kinds": ["transcribe"]}).json()["job"]
+    assert got and got["id"] == job["id"]  # past the service hold
+    assert owner.post(f"/api/jobs/{job['id']}/force").status_code == 409  # no longer waiting
+
+
+def test_starting_now_skips_the_wait_before_a_retry_but_not_a_missing_addon(owner, app):
+    from urpostcore.models import Job
+
+    rec = upload(owner)
+    make_token(owner, scopes=["jobs.work"], kinds=("transcribe",), name="Transcripts")  # never ran
+    job = owner.post("/api/jobs", json={"kind": "transcribe", "subject": {"media_id": rec["id"]}}).json()
+    assert job["held"] is False
+    assert owner.post(f"/api/jobs/{job['id']}/force").status_code == 409  # forcing can't start an add-on
+    with app.state.session_factory() as db:
+        j = db.get(Job, job["id"])
+        j.not_before = now() + timedelta(minutes=5)
+        db.commit()
+    row = next(x for x in owner.get("/api/jobs").json() if x["id"] == job["id"])
+    assert row["held"] is True and row["waiting"].startswith("Waiting until ")
+    r = owner.post(f"/api/jobs/{job['id']}/force")
+    assert r.status_code == 200 and r.json()["not_before"] is None

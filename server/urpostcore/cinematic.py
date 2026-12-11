@@ -241,7 +241,8 @@ def state(scope: Scope, settings: Settings, c: ContentItem) -> dict:
 def _job_view(j: Job, scope: Scope | None = None) -> dict:
     """A job as the app shows it; with the scope, a queued one also says why it hasn't started (addons.why_waiting)."""
     waiting = addons.why_waiting(scope, j) if scope is not None and j.status == "queued" else None
-    return {"waiting": waiting, "id": j.id, "kind": j.kind, "subject": j.subject, "status": j.status, "progress": j.progress, "stage": j.stage, "worker": j.worker,
+    held = addons.held(scope, j) if scope is not None else False
+    return {"waiting": waiting, "held": held, "forced": j.forced_at is not None, "id": j.id, "kind": j.kind, "subject": j.subject, "status": j.status, "progress": j.progress, "stage": j.stage, "worker": j.worker,
             "error": j.error, "attempts": j.attempts, "max_attempts": j.max_attempts, "result": j.result, "created_at": as_utc(j.created_at).isoformat()}
 
 

@@ -215,6 +215,20 @@ def yield_words(scope: Scope) -> str | None:
     return "Waiting until the live service is over, so the broadcast keeps the computer to itself"
 
 
+def held(scope: Scope, j: Job) -> bool:
+    """Whether a queued job is held only by the app's own rules, which an owner or admin may override with "Start now":
+    the wait before a retry, or heavy work pausing for a service. (A missing add-on or a file on the NAS can't be skipped.)"""
+    if j.status != "queued" or j.forced_at is not None:
+        return False
+    if j.not_before is not None and as_utc(j.not_before) > now():
+        return True
+    return j.kind not in LIGHT_KINDS and bool(broadcast_near(scope.db))
+
+
+def force(scope: Scope, j: Job) -> None:
+    j.forced_at, j.forced_by, j.not_before, j.updated_at = now(), scope.actor_id, None, now()
+
+
 def why_waiting(scope: Scope, j: Job, ai_ready: bool | None = None) -> str:
     """Why a queued job hasn't started, in plain words, so nothing ever just sits at "queued" with no reason."""
     t = now()
@@ -230,6 +244,10 @@ def why_waiting(scope: Scope, j: Job, ai_ready: bool | None = None) -> str:
         return "The add-on hasn't started yet. If this stays, check that it is running"
     if (t - max(seen)).total_seconds() > SEEN_RECENTLY_S:
         return "The add-on hasn't asked for work recently. It may be stopped"
+    if j.forced_at is not None:
+        ahead = sum(1 for o in scope.all(Job, Job.kind == j.kind, Job.status == "leased"))
+        return ("Started now by an admin; it goes next, after the one being made" if ahead
+                else "Started now by an admin; the add-on picks it up in a moment")
     if j.kind not in LIGHT_KINDS:
         held = yield_words(scope)
         if held:
@@ -247,14 +265,18 @@ def lease(scope: Scope, token: AddonToken, kinds: list[str] | None = None) -> Jo
     allowed = set(token.kinds or [])
     if kinds:
         allowed &= set(kinds)
-    if allowed - LIGHT_KINDS and broadcast_near(scope.db):
-        allowed &= LIGHT_KINDS
     if not allowed:
         return None
+    hold = bool(allowed - LIGHT_KINDS) and bool(broadcast_near(scope.db))
     t = now()
-    for j in scope.all(Job, Job.status == "queued", Job.kind.in_(allowed), order_by=Job.id):
-        if j.not_before and as_utc(j.not_before) > t:
-            continue
+    queued = scope.all(Job, Job.status == "queued", Job.kind.in_(allowed), order_by=Job.id)
+    # A job an admin started now goes first, past the service hold and any wait before a retry.
+    for j in sorted(queued, key=lambda x: (x.forced_at is None, x.id)):
+        if j.forced_at is None:
+            if j.not_before and as_utc(j.not_before) > t:
+                continue
+            if hold and j.kind not in LIGHT_KINDS:
+                continue
         if j.kind not in ("offload", "restore") and _on_the_nas(scope, j):
             continue  # its file is on the NAS: it is being brought back, and the job is handed out once it is here
         won = scope.db.execute(

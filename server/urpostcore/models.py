@@ -531,6 +531,9 @@ class Job(Base):
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # An owner or admin said "Start now": the job skips the app's own holds (a service near, the wait before a retry).
+    forced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    forced_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Event(Base):
