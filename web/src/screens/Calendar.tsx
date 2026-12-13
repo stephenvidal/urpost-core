@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, can, type Entry, type Series, type Slot } from '../api'
-import { useStore } from '../store'
+import { deliveryStage, deliverySummary, STAGE_LABEL, STAGE_TONE, useStore } from '../store'
 import { SlotDetails } from './SlotDetails'
 import { OpenSlot, SchedulesPanel } from './Services'
 import { ScheduleWizard } from './ScheduleWizard'
@@ -9,8 +9,12 @@ import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, No
 
 type View = 'upcoming' | 'past' | 'month' | 'schedules'
 const VIEWS: { id: View; label: string }[] = [{ id: 'upcoming', label: 'Upcoming' }, { id: 'past', label: 'Past' }, { id: 'month', label: 'Calendar' }, { id: 'schedules', label: 'Schedules' }]
-const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'gold', published: 'ok', partial: 'warn', failed: 'bad', held: 'warn', cancelled: '' }
-const LABEL: Record<Entry['status'], string> = { scheduled: 'Scheduled', publishing: 'Sending', published: 'Sent', partial: 'Partly sent', failed: 'Failed', held: 'Held', cancelled: 'Cancelled' }
+function entryTone(e: Entry): Tone {
+  return e.status === 'cancelled' ? '' : e.live && e.status === 'publishing' ? 'live' : STAGE_TONE[deliveryStage(e)]
+}
+function entryLabel(e: Entry) {
+  return e.status === 'cancelled' ? 'Cancelled' : e.live && e.status === 'publishing' ? 'On air' : STAGE_LABEL[deliveryStage(e)]
+}
 
 type Upcoming = Entry | { s: Series; slot: Slot; scheduled_at: string }
 
@@ -86,9 +90,10 @@ export function ServicesScreen() {
                   <span className="row-main">
                     <span className={e.live ? 'slot-title' : 'row-title'}>{title(e)}</span>
                     {e.live && e.rev && <span className="faint">Revision {e.rev}{(byId.get(e.content_id)?.latest_rev ?? 0) > e.rev && e.status === 'scheduled'  ? ' airs unless a newer version is approved' : ''}</span>}
+                    {e.status !== 'cancelled' && deliverySummary(e) && <span className="faint">{deliverySummary(e)}</span>}
                     <span className="faint ctags">{e.destinations.length ? e.destinations.map(tag) : 'No channel'}</span>
                   </span>
-                  <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && e.status !== 'publishing' && <Pill>Service</Pill>}<Pill tone={e.live && e.status === 'publishing' ? 'live' : TONE[e.status]}>{e.live && e.status === 'publishing' ? 'On air' : LABEL[e.status]}</Pill></span>
+                  <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && e.status !== 'publishing' && <Pill>Service</Pill>}<Pill tone={entryTone(e)}>{entryLabel(e)}</Pill></span>
                 </button>
               )}
             </div>
@@ -109,14 +114,20 @@ export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
   const [changing, setChanging] = useState(false)
-  const t = content.find((c) => c.id === e.content_id)?.title || `Content ${e.content_id}`
+  const [confirmChannel, setConfirmChannel] = useState<number | null>(null)
+  const c = content.find((x) => x.id === e.content_id)
+  const t = c?.revisions.find((r) => r.rev === e.rev)?.title || c?.title || `Content ${e.content_id}`
+  const receiptIds = [...new Set([...e.destinations, ...e.deliveries.map((d) => d.channel_id)])]
+  const failed = e.deliveries.filter((d) => d.status === 'failed').length
+  const finished = e.status === 'partial' || e.status === 'failed'
+
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const edit = can(me, 'schedule.edit')
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await refresh() }, msg)
-  const c = content.find((x) => x.id === e.content_id)
   return (
     <Sheet title={t} eyebrow={`${dateLong(e.scheduled_at, tz)} · ${timeOf(e.scheduled_at, tz)}`} onClose={onClose}>
-      <div className="cluster">{!e.live && <Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill>}<span className="faint">Revision {e.rev} · {tz}</span></div>
+      <div className="cluster">{!e.live && <Pill tone={entryTone(e)}>{entryLabel(e)}</Pill>}<span className="faint">Revision {e.rev} · {tz}</span></div>
+      {e.status !== 'cancelled' && deliverySummary(e) && <strong>{deliverySummary(e)}</strong>}
       {e.note && <div className="notice warn"><Icon name="alert" size={18} /><div>{e.note}</div></div>}
       {e.live && c && (
         <div className="stack-s">
@@ -129,17 +140,26 @@ export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
       {!e.live && <div className="stack">
         <p className="eyebrow">Channels</p>
         <div className="list">
-          {(e.deliveries.length ? e.deliveries.map((d) => ({ id: d.channel_id, d })) : e.destinations.map((id) => ({ id, d: null }))).map(({ id, d }) => (
+          {receiptIds.map((id) => ({ id, d: e.deliveries.find((x) => x.channel_id === id) })).map(({ id, d }) => (
             <div className="row" key={id} style={{ alignItems: 'flex-start' }}>
               <Glyph name="send" tone={d?.status === 'sent' ? 'ok' : d?.status === 'failed' || d?.status === 'unknown' ? 'bad' : ''} />
               <span className="row-main">
                 <span className="row-title"><ChannelTag provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} label /></span>
-                <span className="muted">{d ? d.status[0].toUpperCase() + d.status.slice(1) : 'Waiting'}{d?.error ? ` · ${d.error}` : ''}</span>
+                <span className="muted">{d?.status === 'unknown' ? 'Check whether this post appeared' : d ? d.status[0].toUpperCase() + d.status.slice(1) : finished || e.status === 'published' ? 'No receipt' : 'Waiting'}{d?.error ? ` · ${d.error}` : ''}</span>
                 {d?.url && <a href={d.url} target="_blank" rel="noreferrer">Open the post</a>}
-                {edit && d && (d.status === 'unknown' || d.status === 'failed') && (
+                {edit && finished && d && (d.status === 'unknown' || d.status === 'failed') && (
                   <span className="cluster" style={{ marginTop: 6 }}>
                     {d.status === 'unknown' && <button className="btn sm" disabled={busy} onClick={() => void act(() => api.resolve(e.id, id, 'sent'), 'Marked as posted')}>It was posted</button>}
-                    <button className="btn sm" disabled={busy} onClick={() => void act(() => api.resolve(e.id, id, 'resend'), 'Will send again')}>Send again</button>
+                    {d.status === 'unknown' && confirmChannel !== id
+                      ? <button className="btn sm" disabled={busy} onClick={() => setConfirmChannel(id)}>It was missing</button>
+                      : <>
+                        {d.status === 'unknown' && <span className="faint">You checked {channelName(id)}. Sending again could create a duplicate.</span>}
+                        <button className="btn sm" disabled={busy} onClick={async () => {
+                          await act(() => api.resolve(e.id, id, 'resend'), `Retrying only ${channelName(id)}`)
+                          setConfirmChannel(null)
+                        }}>Retry this channel</button>
+                        {d.status === 'unknown' && <button className="btn sm quiet" disabled={busy} onClick={() => setConfirmChannel(null)}>Cancel</button>}
+                      </>}
                   </span>
                 )}
               </span>
@@ -147,7 +167,7 @@ export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
           ))}
         </div>
       </div>}
-      {edit && !e.live && (e.status === 'partial' || e.status === 'failed') && <button className="btn primary" disabled={busy} onClick={() => void act(() => api.retryEntry(e.id), 'Trying again')}>Try the failed ones again</button>}
+      {edit && !e.live && finished && failed > 1 && <button className="btn primary" disabled={busy} onClick={() => void act(() => api.retryEntry(e.id), 'Trying failed channels again')}>Retry {failed} failed channels</button>}
       {edit && (e.status === 'partial' || e.status === 'failed') && !e.deliveries.some((d) => d.status === 'unknown') && (e.acknowledged_at
         ? <div className="cluster"><span className="faint">Reviewed. It no longer shows on Home.</span><button className="btn sm quiet" disabled={busy} onClick={() => void act(() => api.acknowledgeEntry(e.id, true), 'Back on Home')}>Undo</button></div>
         : <button className="btn" disabled={busy} onClick={async () => { await act(() => api.acknowledgeEntry(e.id), 'Marked as reviewed'); onClose() }}><Icon name="check" size={18} />Mark as reviewed</button>)}
@@ -276,7 +296,7 @@ function MonthView({ dates, title, onOpen }: { dates: ReturnType<typeof useLoad<
   const byDay = new Map<string, Cell[]>()
   const push = (k: string, v: Cell) => byDay.set(k, [...(byDay.get(k) ?? []), v])
   for (const e of entries.filter((x) => x.status !== 'cancelled')) {
-    push(dayKey(e.scheduled_at, tz), { open: () => onOpen(e.id), label: title(e), tone: e.live && e.status === 'publishing' ? 'live' : TONE[e.status] || 'ok' })
+    push(dayKey(e.scheduled_at, tz), { open: () => onOpen(e.id), label: title(e), tone: entryTone(e) || 'ok' })
   }
   for (const series of dates.data ?? []) for (const slot of series.slots.filter((q) => q.status === 'open')) {
     const open = slot.chosen ? () => go('service', { content: slot.chosen!.content_id })

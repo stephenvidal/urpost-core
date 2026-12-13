@@ -15,3 +15,4 @@
 @media (max-width: 720px) {
   .slot-row .slot-actions, .slot-row > .row-main { flex-basis: 100%; }
 }
+.slot-saved { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9rem; overflow-y: auto; }

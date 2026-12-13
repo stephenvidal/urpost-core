@@ -45,21 +45,45 @@ def run(browser, width, mode, size, change):
     if change:
         btn("Add details").click()
         page.get_by_label("Title", exact=True).fill("A Faith That Listens")
-        page.get_by_label("Description", exact=True).fill("What changes when we listen first? Join us for a study of James 1 and a conversation about making room for each other.")
+        page.get_by_role("textbox", name="Description", exact=True).fill("What changes when we listen first? Join us for a study of James 1 and a conversation about making room for each other.")
         check("prepare")
         btn("Save for this date").click()
         expect(page.locator(".slot-row .slot-title").first).to_have_text("A Faith That Listens")
         page.reload()
         expect(page.locator(".slot-row .slot-title").first).to_have_text("A Faith That Listens")
         assert not any(e["title"] == "A Faith That Listens" for e in request.get(BASE + "/api/content").json())
+        # Another editor saves a description and changes the title while this scheduler has the date open.
+        row = page.locator(".slot-row").filter(has_text="A Faith That Listens")
+        row.get_by_role("button", name="Edit details").click()
+        current, = [x for s in request.get(BASE + "/api/series").json() for x in s["slots"] if x["prefill_title"] == "A Faith That Listens"]
+        page.get_by_label("Title", exact=True).fill("A Faith That Listens · Part 2")
+        fresh = "What changes when we listen to one another? Bring your notes on James 1."
+        assert request.patch(BASE + f"/api/series/slots/{current['id']}/details", data={
+            "expected_key": current["details_key"], "title": "Making time to listen", "description": fresh}).ok
+        btn("Save for this date").click()
+        btn("Keep my edits").wait_for()
+        expect(page.locator(".sheet")).to_contain_text("Making time to listen")
+        expect(btn("Save for this date")).to_be_disabled()
+        check("compare")
+        btn("Keep my edits").click()
+        expect(page.get_by_role("textbox", name="Description", exact=True)).to_have_value(fresh)
+        expect(page.get_by_label("Title", exact=True)).to_have_value("A Faith That Listens · Part 2")
+        page.get_by_label("Title", exact=True).fill("A Faith That Listens")
+        btn("Save for this date").click()
+        page.locator(".sheet").wait_for(state="detached")
+        expect(row).to_contain_text(fresh)
     check("upcoming")
     if width < 560:
         assert page.locator(".calendar-entry .row-main").first.bounding_box()["width"] >= width - 80
     btn("Add details").click()
     page.get_by_label("Title", exact=True).fill("Making room for each other")
-    page.get_by_label("Description", exact=True).fill("Join us for worship, prayer and a message about the people we make time for.")
+    page.get_by_role("textbox", name="Description", exact=True).fill("Join us for worship, prayer and a message about the people we make time for.")
     check("details")
     btn("Cancel").click()
+    btn("Keep editing").click()
+    expect(page.get_by_label("Title", exact=True)).to_have_value("Making room for each other")
+    page.keyboard.press("Escape")
+    btn("Discard changes").click()
     page.get_by_role("tab", name="Schedules", exact=True).click()
     btn("Add details").wait_for()
     check("schedules")
@@ -116,6 +140,49 @@ def run(browser, width, mode, size, change):
     print(f"OK {width} {mode} {size}%", flush=True)
 
 
+def from_home(browser):
+    """When there are only open slots and posts, a producer can prepare directly from Home."""
+    page = browser.new_page(viewport={"width": 390, "height": 880})
+    page.set_default_timeout(10000)
+    req = page.request
+    assert req.post(BASE + "/api/auth/login", data={"email": "producer@example.org", "password": "correct horse battery"}).ok
+    assert req.put(BASE + "/api/appearance/me", data={"mode": "light", "text_size": 100}).ok
+    entries = req.get(BASE + "/api/calendar").json()
+    first = next(e for e in entries if e["live"] and e["status"] == "scheduled")
+    page.goto(BASE + "/api/health")
+    page.evaluate("""id => {
+        localStorage.setItem('tab','service')
+        localStorage.setItem('service-id',String(id))
+        localStorage.setItem('getstarted-hidden:1','1')
+    }""", first["content_id"])
+    page.goto(BASE)
+    page.get_by_role("button", name="Change date or channels", exact=True).first.click()
+    expect(page.locator(".sheet")).to_contain_text("Revision")
+    page.keyboard.press("Escape")
+    page.locator(".sheet").wait_for(state="detached")
+    for entry in entries:
+        if entry["status"] == "scheduled" and entry["live"]:
+            assert req.patch(BASE + f"/api/calendar/{entry['id']}", data={"status": "cancelled"}).ok
+    page.goto(BASE + "/api/health")
+    page.evaluate("localStorage.setItem('tab','today')")
+    page.goto(BASE)
+    row = page.locator(".slot-row").first
+    row.get_by_role("button", name="Add details").click()
+    page.get_by_role("textbox", name="Title", exact=True).fill("A place at the table")
+    page.get_by_role("textbox", name="Description", exact=True).fill("A message on hospitality and belonging.")
+    page.get_by_role("button", name="Save for this date").click()
+    expect(row).to_contain_text("A place at the table")
+    expect(row.get_by_role("button", name="Choose a video")).to_be_visible()
+    expect(row.get_by_role("button", name="Skip this date")).to_have_count(0)
+    if SHOTS:
+        page.locator(".toast").first.wait_for(state="hidden", timeout=7000)
+        page.screenshot(path=str(SHOTS / "prepare-from-home-390-light.png"))
+    assert not page.evaluate(AUDIT, None)
+    assert not any(c["title"] == "A place at the table" for c in req.get(BASE + "/api/content").json())
+    page.close()
+    print("OK date controls and preparing directly from Home", flush=True)
+
+
 def main():
     if SHOTS:
         SHOTS.mkdir(exist_ok=True, parents=True)
@@ -130,6 +197,7 @@ def main():
                     for mode in ("light", "dark"):
                         for size in (100, 140):
                             run(browser, width, mode, size, (width, mode, size) == (390, "light", 100))
+                from_home(browser)
                 browser.close()
         finally:
             proc.terminate()

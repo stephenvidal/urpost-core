@@ -564,6 +564,8 @@ body:has(.studio) .build-badge { display: none; }
 .board { display: grid; gap: 20px; }
 @media (min-width: 960px) { .board { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; } }
 .board-col > header { display: grid; gap: 2px; }
+.board-search, .board-checks, .board-checks > header { grid-column: 1 / -1; }
+.board .board-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 252px), 1fr)); align-items: start; }
 .board-empty { padding: 14px; border: 1px dashed var(--line); border-radius: var(--r-m); }
 .card-post { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow-1); padding: 14px; }
 .card-open { all: unset; display: grid; gap: 6px; cursor: pointer; }

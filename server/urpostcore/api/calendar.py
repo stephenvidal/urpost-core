@@ -258,10 +258,9 @@ def resolve(entry_id: int, channel_id: int, body: Decision, request: Request, au
     """A person checked the channel for a delivery nobody could confirm: it was sent, or send it again."""
     pub = request.app.state.publisher
     try:
-        outcome = pub.resolve(auth.scope, entry_id, channel_id, body.decision)
+        pub.resolve(auth.scope, entry_id, channel_id, body.decision)
     except ValueError as err:
         raise HTTPException(409, str(err)) from err
     auth.scope.db.commit()
-    if outcome == "resend":
-        pub.start(entry_id, retry=True)
+    auth.scope.db.expire_all()
     return _row(auth, auth.scope.get(CalendarEntry, entry_id))

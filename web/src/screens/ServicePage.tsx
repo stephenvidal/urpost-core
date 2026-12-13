@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { aiOf, api, can, plainJobError, type Content, type Platform } from '../api'
-import { STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
+import { deliverySummary, STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
 import { Card, ChannelTag, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Prose, Skeleton, Tabs, dateLong, timeOf, useDo, useLoad } from '../ui'
 import { AIDetails, ApproveHint, ArchiveZone, History, ServiceWhen } from './Content'
 import { CoverPanel } from './CoverPanel'
@@ -240,16 +240,18 @@ function GoLive({ c, entryId, b, loaded, reload }: { c: Content; entryId: number
           <span className="go">Open<Icon name="chevron" size={16} /></span>
         </button>
       )}
-      <Card title="Where it goes" flush>
+      {deliverySummary(e) && <b>Revision {e.rev} · {deliverySummary(e)}</b>}
+      <Card title={ended ? 'Channel receipts' : 'Where it goes'} flush>
         <div className="list">
           {e.destinations.length === 0 && <div className="row"><span className="row-main"><span className="faint">No channel yet.</span></span></div>}
           {e.destinations.map((id) => {
             const ch = channels.find((x) => x.id === id)
-            const ok = ch?.status === 'connected'
+            const delivery = e.deliveries.find((d) => d.channel_id === id)
+            const ok = ended ? delivery?.status === 'sent' : ch?.status === 'connected'
             return (
               <div className="row" key={id}>
                 <Glyph name="channels" tone={ok ? 'ok' : 'warn'} />
-                <span className="row-main"><span className="row-title"><ChannelTag provider={ch?.provider} name={ch?.name ?? `Channel ${id}`} label /></span><span className="faint">{ok ? 'Login checked' : ch?.status === 'error' ? 'Login stopped working' : 'Login not checked yet'}</span></span>
+                <span className="row-main"><span className="row-title"><ChannelTag provider={ch?.provider} name={ch?.name ?? `Channel ${id}`} label /></span><span className="faint">{ended ? (delivery ? delivery.status === 'unknown' ? 'Check the channel' : delivery.status[0].toUpperCase() + delivery.status.slice(1) : 'No receipt') : ok ? 'Login checked' : ch?.status === 'error' ? 'Login stopped working' : 'Login not checked yet'}</span></span>
               </div>
             )
           })}

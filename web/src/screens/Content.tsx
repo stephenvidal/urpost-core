@@ -1,7 +1,8 @@
 import { ReviewSheet } from './Review'
+import { EntrySheet } from './Calendar'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, plainJobError, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
-import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
+import { deliveryStage, deliverySummary, entriesByContent, entryFor, previousEntry, STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, Tabs, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { Designer, JobStatus } from './Library'
@@ -44,11 +45,12 @@ export function ContentScreen() {
   }, [open, clearOpen])
 
   const archived = content.filter((c) => c.archived_at)
-  const shown = content.filter((c) => {
+  const grouped = entriesByContent(entries)
+  const shown = view === 'list' ? content.filter((c) => {
     if (filter === 'archived' || c.archived_at) return filter === 'archived' && !!c.archived_at
-    const st = stageOf(c, entries)
+    const st = stageOf(c, grouped.get(c.id) ?? [])
     return filter === 'all' || (filter === 'needs' ? st === 'needs' || st === 'edited' : st !== 'needs' && st !== 'edited')
-  })
+  }) : []
   const current = content.find((c) => c.id === selected)
 
   return (
@@ -77,7 +79,9 @@ export function ContentScreen() {
       ) : (
         <div className="list">
           {shown.map((c) => {
-            const st = stageOf(c, entries)
+            const mine = grouped.get(c.id) ?? []
+            const st = stageOf(c, mine)
+            const receipt = entryFor(c, mine) ?? previousEntry(c, mine)
             const last = c.revisions[c.revisions.length - 1]
             return (
               <button className="row" key={c.id} onClick={() => openItem(c.id)}>
@@ -86,6 +90,7 @@ export function ContentScreen() {
                   <span className="row-title">{c.title || `Content ${c.id}`}</span>
                   <span className="muted clip">{last.body}</span>
                   <span className="faint">Revision {last.rev} · {dateShort(last.created_at, tz)}</span>
+                  {receipt && (deliverySummary(receipt) || receipt.rev !== last.rev) && <span className="faint">Revision {receipt.rev} · {deliverySummary(receipt) || STAGE_LABEL[deliveryStage(receipt)]}</span>}
                 </span>
                 {c.archived_at ? <Pill>Archived</Pill> : <Pill tone={STAGE_TONE[st]}>{STAGE_LABEL[st]}</Pill>}
               </button>
@@ -128,12 +133,13 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   ] : [
     { label: 'Written', done: true },
     { label: 'Approved', done: last.approved },
-    { label: 'Scheduled', done: st === 'scheduled' || st === 'sent' },
+    { label: 'Scheduled', done: !!entryFor(c, entries) && st !== 'held' },
     { label: 'Sent', done: st === 'sent' },
   ]
   const wentOut = entries.some((e) => e.content_id === c.id && (e.deliveries.length > 0 || ['published', 'partial'].includes(e.status)))
   // When it goes out (its scheduled time, else the plan's suggestion) and the platforms it is meant for, for the preview.
-  const when = entries.find((e) => e.content_id === c.id && e.status !== 'cancelled')
+  const when = entryFor(c, entries)
+  const receipt = when ?? previousEntry(c, entries)
   const previewOn = [...new Set([...(c.content_plan?.channels ?? []), ...(when?.destinations ?? c.plan?.channels ?? []).map((id) => channels.find((x) => x.id === id)?.provider)])]
     .filter((p): p is Platform => p === 'facebook' || p === 'instagram' || p === 'youtube')
   if (review) return <ReviewSheet startId={c.id} onClose={() => setReview(false)} />
@@ -153,6 +159,13 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
       {svcEntry && <ServiceTabBar tab={tab} onTab={setTab} b={bc} />}
       {svcEntry && tab !== 'details' ? (tab === 'preflight' ? <PreflightTab entryId={svcEntry.id} b={bc} reload={reloadBc} /> : <ReceiptTab entryId={svcEntry.id} b={bc} reload={reloadBc} />) : <>
       <Path steps={steps} />
+      {!service && receipt && <div className="cluster">
+        <Pill tone={STAGE_TONE[deliveryStage(receipt)]}>Revision {receipt.rev} · {STAGE_LABEL[deliveryStage(receipt)]}</Pill>
+        {deliverySummary(receipt) && <span className="faint">{deliverySummary(receipt)}</span>}
+        <button type="button" className="btn sm" onClick={() => go('services', { entry: receipt.id })}>
+          {receipt.status === 'held' || receipt.status === 'scheduled' ? 'Open date' : 'View receipt'}
+        </button>
+      </div>}
       {editing ? (
         <form className="stack" onSubmit={async (ev) => {
           ev.preventDefault()
@@ -210,10 +223,10 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
             {can(me, 'content.approve') && !last.approved && (
               <button className="btn primary" disabled={busy} onClick={() => setReview(true)}><Icon name="check" size={18} />Review and approve</button>
             )}
-            {can(me, 'schedule.edit') && last.approved && !onCalendar && airs?.state !== 'waiting' && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
+            {can(me, 'schedule.edit') && last.approved && !onCalendar && (!when || st === 'sent') && airs?.state !== 'waiting' && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
             {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditRev(last.rev); setEditing(true) }}><Icon name="edit" size={18} />Edit with AI help</button>}
             <ShareButton target={service ? { kind: 'service', content_id: c.id } : { kind: 'post', content_id: c.id }} title={c.title || `Content ${c.id}`}
-              label={service ? 'Share the whole service' : 'Share'} />
+              label={service ? 'Share a service preview' : 'Share'} />
           </div>
         </div>
       )}
@@ -292,11 +305,13 @@ function RevisionList({ c }: { c: Content }) {
 /** One line on where a live service stands: on the calendar (and with which version), the weekly date it takes once
  *  approved, or not dated yet. Moving it is done on its calendar entry, so it is never scheduled a second time. */
 export function ServiceWhen({ c, airs, onSchedule }: { c: Content; airs: Airs | null; onSchedule: () => void }) {
-  const { me, go } = useStore()
+  const { me, go, entries } = useStore()
+  const [change, setChange] = useState(false)
   const tz = me.org.timezone
   const last = c.revisions[c.revisions.length - 1]
   const edit = can(me, 'schedule.edit')
   if (!airs) return null
+  const entry = 'entry_id' in airs ? entries.find((e) => e.id === airs.entry_id) : undefined
   const at = 'at' in airs ? `${dateLong(airs.at, tz)} · ${timeOf(airs.at, tz)}` : ''
   const series = 'series' in airs && airs.series ? ` · ${airs.series}` : ''
   if (airs.state === 'scheduled' || airs.state === 'held' || airs.state === 'publishing') {
@@ -308,19 +323,22 @@ export function ServiceWhen({ c, airs, onSchedule }: { c: Content; airs: Airs | 
           <strong>{airs.state === 'held' ? 'Held: pick a new time' : airs.state === 'publishing' ? 'On air now' : 'On the calendar'}</strong>
           <span>{at}{series}</span>
           {behind && <span>It airs revision {airs.rev}, the last one approved. {last.approved ? '' : `Approve revision ${last.rev} and the service uses your latest changes.`}</span>}
-          {edit && airs.state !== 'publishing' && <span><button className="btn sm" onClick={() => go('calendar', { entry: airs.entry_id })}>{airs.state === 'held' ? 'Pick a new time' : 'Change date or channels'}</button></span>}
+          {change && entry && <EntrySheet e={entry} onClose={() => setChange(false)} />}
+          {edit && airs.state !== 'publishing' && <span><button className="btn sm" onClick={() => entry ? setChange(true) : go('service', { content: c.id, svc: 'golive' })}>{airs.state === 'held' ? 'Pick a new time' : 'Change date or channels'}</button></span>}
         </div>
       </div>
     )
   }
   if (airs.state === 'aired') {
-    const ok = airs.status === 'published' || airs.status === 'partial'
+    const outcome = entry ? deliveryStage(entry) : airs.status === 'published' ? 'sent' : airs.status
+    const ok = outcome === 'sent'
     return (
       <div className={`notice ${ok ? 'ok' : 'warn'}`} role="status">
         <Icon name="calendar" size={18} />
         <div className="stack-s">
-          <strong>{airs.status === 'published' ? 'Aired' : airs.status === 'partial' ? 'Aired on some channels' : "Didn't go out"}</strong>
+          <strong>{ok ? 'Aired' : outcome === 'verify' ? 'Check delivery' : outcome === 'partial' ? 'Aired on some channels' : "Didn’t go out"}</strong>
           <span>{at}{series}{airs.rev !== null ? ` · revision ${airs.rev}` : ''}</span>
+          {entry && deliverySummary(entry) && <span>{deliverySummary(entry)}</span>}
           <span><button className="btn sm" onClick={() => go('calendar', { entry: airs.entry_id })}>See what happened</button></span>
         </div>
       </div>

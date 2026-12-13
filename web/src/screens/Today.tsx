@@ -4,11 +4,41 @@ import { OnAirBar } from './LiveRoom'
 import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
 import { useReadiness } from './Readiness'
+import { OpenSlot } from './Services'
 import { LimitsNote } from './Limits'
-import { needsPerson, useStore, type Open, type SvcPage, type Tab } from '../store'
+import { deliverySummary, needsPerson, useStore, type Open, type SvcPage, type Tab } from '../store'
 import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
 
 type Need = { dismiss?: () => void; key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
+
+function Idle() {
+  const { me, go } = useStore()
+  return (
+    <section className="hero idle" aria-label="Next up">
+      <p className="eyebrow">Next up</p>
+      <h2>Nothing is scheduled</h2>
+      <p className="when">Approved content you schedule will count down here.</p>
+      {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('services', { schedule: true })}><Icon name="plus" size={18} />Schedule a service</button></div>}
+    </section>
+  )
+}
+
+/** An empty calendar can already have a date to prepare. Keep the same edit and upload paths as Services. */
+function NextDate({ empty = false }: { empty?: boolean }) {
+  const { me } = useStore()
+  const dates = useLoad(() => api.series())
+  if (!dates.data && !dates.error) return empty ? <Skeleton rows={2} /> : null
+  const first = (dates.data ?? []).filter((s) => s.active)
+    .flatMap((s) => s.slots.filter((x) => x.status === 'open' && !x.chosen && +new Date(x.scheduled_at) > Date.now()).map((x) => ({ x, s })))
+    .sort((a, b) => a.x.scheduled_at.localeCompare(b.x.scheduled_at))[0]
+  if (!first) return empty ? <Idle /> : null
+  return (
+    <Section title="Prepare a service">
+      <span className="faint">{dateLong(first.x.scheduled_at, me.org.timezone)} · Waiting for a recording</span>
+      <div className="list"><OpenSlot {...first} reload={dates.reload} compact /></div>
+    </Section>
+  )
+}
 
 export function TodayScreen() {
   const { me, content, entries, channels, ready, go, refresh } = useStore()
@@ -17,7 +47,11 @@ export function TodayScreen() {
   const [planB, setPlanB] = useState<number | null>(null)
   const now = useNow()
   const tz = me.org.timezone
-  const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
+  const byId = new Map(content.map((c) => [c.id, c]))
+  const title = (e: typeof entries[number]) => {
+    const c = byId.get(e.content_id)
+    return c?.revisions.find((r) => r.rev === e.rev)?.title || c?.title || `Content ${e.content_id}`
+  }
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const tag = (id: number, size = 20) => <ChannelTag provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={size} />
   const sb = useLoad(() => (can(me, 'schedule.edit') ? api.streambox().catch(() => null) : Promise.resolve(null)))
@@ -31,26 +65,40 @@ export function TodayScreen() {
   const nextContent = next ? content.find((c) => c.id === next.content_id) : undefined
   const week = upcoming.filter((e) => +new Date(e.scheduled_at) - now < 7 * 86_400_000)
   const cd = next ? countdown(+new Date(next.scheduled_at), now) : null
-  const ready2 = useReadiness(next?.live ? next : null, next?.live ? nextContent : undefined, setReviewing)
+  const ready2 = useReadiness(next?.live ? next : null, next?.live ? nextContent : undefined, setReviewing, true)
   const openService = (id: number, svc?: SvcPage) => go('service', { content: id, svc })
 
   // Needs you: one inbox for everything waiting on this person. Each approval opens the exact revision to approve.
   const needs: Need[] = []
-  if (next?.live && nextContent && ready2.missing.length) {
-    const todo = ready2.missing.filter((m) => m.key !== 'approved')
-    if (todo.length) needs.push({ key: 'ready', tone: 'warn', icon: 'clock', label: `Not ready to air: ${todo.length} to do`, title: title(next.content_id), detail: todo.map((m) => m.label).join(' · '), onClick: () => openService(nextContent.id) })
-  }
-  if (can(me, 'content.approve')) {
-    for (const c of content.filter((x) => !x.archived_at)) {
-      const last = c.revisions[c.revisions.length - 1]
-      if (!last.approved) needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: c.latest_approved_rev ? `Edited, approve revision ${last.rev} again` : `Approve revision ${last.rev}`, title: c.title || `Content ${c.id}`, detail: last.body.slice(0, 90), onClick: () => setReviewing(c.id) })
-    }
+  const attention = new Set(entries.filter((e) => needsPerson(e, now)).map((e) => e.content_id))
+  const blockers = ready2.missing.filter((m) => ['video', 'channels', 'logins', 'approved'].includes(m.key))
+  if (next?.live && nextContent && blockers.length && !attention.has(next.content_id)) {
+    attention.add(next.content_id)
+    needs.push({ key: 'ready', tone: 'warn', icon: 'clock', label: 'Check the scheduled service', title: title(next),
+      detail: blockers.map((m) => m.label).join(' · '), onClick: () => openService(nextContent.id) })
   }
   for (const e of entries) {
     const unknown = e.deliveries.filter((d) => d.status === 'unknown')
-    if (unknown.length) needs.push({ key: `u${e.id}`, tone: 'bad', icon: 'alert', label: 'Check the channel', title: title(e.content_id), detail: `Unsure if it posted to ${unknown.map((d) => channelName(d.channel_id)).join(', ')}.`, onClick: () => go('services', { entry: e.id }) })
-    else if (e.status === 'held') needs.push({ key: `h${e.id}`, tone: 'warn', icon: 'clock', label: 'Held, pick a new time', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('services', { entry: e.id }) })
-    else if ((e.status === 'failed' || e.status === 'partial') && needsPerson(e, now)) needs.push({ dismiss: can(me, 'schedule.edit') ? () => void dismiss(e.id) : undefined, key: `f${e.id}`, tone: 'bad', icon: 'alert', label: e.status === 'partial' ? 'Partly sent' : 'Did not send', title: title(e.content_id), detail: e.note ?? '', onClick: () => go('services', { entry: e.id }) })
+    const summary = deliverySummary(e)
+    const open = () => go('services', { entry: e.id })
+    if (unknown.length) needs.push({ key: `u${e.id}`, tone: 'bad', icon: 'alert', label: 'Check the channel', title: title(e),
+      detail: `${summary} · ${unknown.map((d) => channelName(d.channel_id)).join(', ')}`, onClick: open })
+    else if (e.status === 'held') needs.push({ key: `h${e.id}`, tone: 'warn', icon: 'clock', label: 'Held, pick a new time', title: title(e), detail: e.note ?? '', onClick: open })
+    else if ((e.status === 'failed' || e.status === 'partial') && needsPerson(e, now)) needs.push({ dismiss: can(me, 'schedule.edit') ? () => void dismiss(e.id) : undefined,
+      key: `f${e.id}`, tone: 'bad', icon: 'alert', label: e.status === 'partial' ? 'Partly sent' : 'Did not send', title: title(e),
+      detail: summary || e.note || '', onClick: open })
+  }
+  if (can(me, 'content.approve')) {
+    const candidates = content.filter((x) => !x.archived_at && (!attention.has(x.id) || x.kind !== 'broadcast'))
+    candidates.sort((a, b) => Number(b.id === next?.content_id) - Number(a.id === next?.content_id))
+    for (const c of candidates) {
+      const last = c.revisions[c.revisions.length - 1]
+      if (last.approved) continue
+      const booked = c.airs?.state === 'scheduled' ? c.airs : undefined
+      needs.push({ key: `a${c.id}`, tone: 'warn', icon: 'check', label: `Review revision ${last.rev}`, title: c.title || `Content ${c.id}`,
+        detail: booked ? `Revision ${booked.rev} stays scheduled for ${dateShort(booked.at, tz)}, ${timeOf(booked.at, tz)}.` : last.body.slice(0, 90),
+        onClick: () => setReviewing(c.id) })
+    }
   }
   if (can(me, 'channels.manage')) {
     for (const ch of channels) if (ch.status === 'error') needs.push({ key: `c${ch.id}`, tone: 'bad', icon: 'channels', label: 'Login needs attention', title: ch.name, detail: ch.last_error ?? '', onClick: () => go('channels') })
@@ -78,8 +126,11 @@ export function TodayScreen() {
 
       {!ready ? <Skeleton rows={1} height={190} /> : next && cd ? (
         <section className="hero" aria-label="Next up">
-          <p className="eyebrow"><Icon name="clock" size={15} />{cd.past ? 'Sending now' : 'Next up'}</p>
-          <h2>{title(next.content_id)}</h2>
+          <p className="eyebrow"><Icon name="clock" size={15} />{cd.past ? 'Due now' : 'Next up'}</p>
+          <h2>{title(next)}</h2>
+          {next.rev && nextContent && nextContent.latest_rev > next.rev && (
+            <p className="when">Revision {next.rev} is scheduled. Revision {nextContent.latest_rev} {nextContent.latest_approved_rev === nextContent.latest_rev ? 'is a separate version.' : 'is waiting for approval.'}</p>
+          )}
           <div className="countdown" role="timer" aria-label={`In ${cd.days} days ${cd.hours} hours ${cd.minutes} minutes`}>
             {cd.past ? <div className="unit"><b>Due</b></div> : <>
               {cd.days > 0 && <div className="unit"><b>{cd.days}</b><i>{cd.days === 1 ? 'day' : 'days'}</i></div>}
@@ -91,7 +142,7 @@ export function TodayScreen() {
           <div className="dests">{next.destinations.map((id) => <span className="chip" key={id}>{tag(id, 18)}</span>)}</div>
           {next.live && nextContent && (
             <ul className="hero-checks" aria-label="Ready to air">
-              {ready2.checks.map((c) => <li key={c.key} className={c.ok ? 'ok' : 'todo'}><Icon name={c.ok ? 'check' : 'alert'} size={14} />{c.short ?? c.label}</li>)}
+              {ready2.checks.filter((c) => c.ok || !['words', 'thumb'].includes(c.key)).map((c) => <li key={c.key} className={c.ok ? 'ok' : 'todo'}><Icon name={c.ok ? 'check' : 'alert'} size={14} />{c.short ?? c.label}</li>)}
             </ul>
           )}
           <div className="cluster">
@@ -100,14 +151,11 @@ export function TodayScreen() {
           </div>
         </section>
       ) : (
-        <section className="hero idle" aria-label="Next up">
-          <p className="eyebrow">Next up</p>
-          <h2>Nothing is scheduled</h2>
-          <p className="when">Approved content you schedule will count down here.</p>
-          {can(me, 'schedule.edit') && <div><button className="btn primary" onClick={() => go('services', { schedule: true })}><Icon name="plus" size={18} />Schedule a service</button></div>}
-        </section>
+        can(me, 'schedule.edit') ? <NextDate empty /> : <Idle />
+
       )}
 
+      {ready && next && !next.live && can(me, 'schedule.edit') && <NextDate />}
       <Section title="Needs you" count={needs.length || undefined}>
         {!ready ? <Skeleton rows={2} /> : needs.length === 0 ? (
           <Empty icon="check" title="You're all caught up">Nothing is waiting on you. New approvals and problems show up here.</Empty>
@@ -138,7 +186,7 @@ export function TodayScreen() {
             {week.map((e) => (
               <button className="row" key={e.id} onClick={() => go('services', { entry: e.id })}>
                 <span className="time">{dateShort(e.scheduled_at, tz)}<br />{timeOf(e.scheduled_at, tz)}</span>
-                <span className="row-main"><span className="row-title">{title(e.content_id)}</span><span className="faint ctags">{e.destinations.map((id) => tag(id, 18))}</span></span>
+                <span className="row-main"><span className="row-title">{title(e)}</span><span className="faint ctags">{e.destinations.map((id) => tag(id, 18))}</span></span>
                 {e.live ? <Pill tone="gold">Live</Pill> : <Pill>Post</Pill>}
               </button>
             ))}
@@ -162,7 +210,7 @@ export function TodayScreen() {
                 <div className="row" key={`${e.id}-${d.channel_id}`}>
                   <Glyph name="send" tone="ok" />
                   <span className="row-main">
-                    <span className="row-title">{title(e.content_id)}</span>
+                    <span className="row-title">{title(e)}</span>
                     <span className="muted ctags">{tag(d.channel_id, 18)} · {dateShort(d.sent_at!, tz)}, {timeOf(d.sent_at!, tz)}</span>
                   </span>
                   {d.url ? <a className="btn sm quiet" href={d.url} target="_blank" rel="noreferrer">Open<Icon name="chevron" size={16} /></a> : <Pill tone="ok">Sent</Pill>}

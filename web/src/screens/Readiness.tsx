@@ -9,13 +9,13 @@ type Check = { key: string; label: string; short?: string; ok: boolean; detail?:
 
 /** Is the next service ready to air? Each line is true or false from what the server holds; missing ones are listed, not
  *  hidden, and each has the one-tap fix for it right there (a person still approves: nothing here approves by itself). */
-export function useReadiness(entry: Entry | null, content: Content | undefined, onReview: (id: number) => void) {
+export function useReadiness(entry: Entry | null, content: Content | undefined, onReview: (id: number) => void, scheduled = false) {
   const { me, go, channels, content: all, refresh } = useStore()
   const [building, setBuilding] = useState(false)
   const { busy, run } = useDo()
-  // The newest revision is what will air once approved (approving moves the calendar entry to it), so it is the one checked.
+  // Home names what will air if nobody acts. The service checklist helps finish the latest draft.
   const last = content?.revisions[content.revisions.length - 1]
-  const rev = last
+  const rev = scheduled && entry?.rev ? content?.revisions.find((r) => r.rev === entry.rev) : last
   const open = (svc: SvcPage) => content && go('service', { content: content.id, svc })
   const mayWrite = can(me, 'content.write') && !!content && !content.archived_at
   const before = content ? lastThumbnail(content, all) : null
@@ -26,15 +26,15 @@ export function useReadiness(entry: Entry | null, content: Content | undefined, 
   const broken = dests.filter((c) => c.status !== 'connected' || endsFirst(c))
   const checks: Check[] = [
     { key: 'video', short: 'Recording', label: 'Video in the library', ok: !!(rev?.media_id ?? content?.media_id), fixes: mayWrite ? [{ label: 'Choose a video', primary: true, run: () => open('airs') }] : [] },
-    { key: 'words', short: 'Words', label: 'Title and description', ok: !!content?.title && !!rev?.body.trim(), fixes: mayWrite ? [{ label: 'Write them', primary: true, run: () => open('words') }] : [] },
-    { key: 'thumb', short: 'Thumbnail', label: 'Thumbnail chosen', ok: !!rev?.thumbnail_id, fixes: mayWrite ? [
+    { key: 'words', short: 'Words', label: 'Title and description', ok: !!(rev?.title || content?.title) && !!rev?.body.trim(), fixes: mayWrite ? [{ label: 'Write them', primary: true, run: () => open('words') }] : [] },
+    { key: 'thumb', short: 'Thumbnail', label: 'Thumbnail (optional)', ok: !!rev?.thumbnail_id, fixes: mayWrite ? [
       ...(thumbnailBuilderAvailable && can(me, 'library.write') ? [{ label: 'Auto-design', primary: true, run: () => setBuilding(true) }] : []),
       ...(before ? [{ label: `Use ${before.label}`, run: () => setThumb(before.id) }] : []),
     ] : [] },
-    { key: 'channels', short: 'Channels', label: 'Channels picked', ok: dests.length > 0, fixes: can(me, 'schedule.edit') ? [{ label: 'Pick channels', primary: true, run: () => (entry ? go('services', { entry: entry.id }) : content && go('service', { content: content.id, svc: 'golive' })) }] : [] },
+    { key: 'channels', short: 'Channels', label: 'Channels picked', ok: dests.length > 0 && dests.length === entry?.destinations.length, fixes: can(me, 'schedule.edit') ? [{ label: 'Pick channels', primary: true, run: () => (entry ? go('services', { entry: entry.id }) : content && go('service', { content: content.id, svc: 'golive' })) }] : [] },
     { key: 'logins', short: 'Logins', label: 'Channel logins working', ok: dests.length > 0 && broken.length === 0, detail: broken.length ? broken.map((c) => `${c.name}: ${c.status === 'error' ? 'login stopped working' : c.status === 'connected' ? 'login expires before the service' : 'not checked yet'}`).join(' · ') : undefined,
       fixes: dests.length && can(me, 'channels.manage') ? [{ label: broken.some((c) => c.status === 'error' || endsFirst(c)) ? 'Reconnect' : 'Check login', primary: true, run: () => go('channels') }] : [] },
-    { key: 'approved', short: 'Approved', label: 'Approved by an Admin', ok: !!rev?.approved, detail: !rev?.approved && content?.latest_approved_rev ? 'An earlier version was approved; the newest edit needs approving again.' : undefined,
+    { key: 'approved', short: 'Approved', label: 'Approved by an Admin', ok: !!rev?.approved, detail: !rev?.approved && entry?.rev && rev?.rev !== entry.rev ? `Revision ${entry.rev} stays scheduled until an Admin approves this edit.` : undefined,
       fixes: content && can(me, 'content.approve') ? [{ label: 'Review and approve', primary: true, run: () => onReview(content.id) }] : [], waiting: can(me, 'content.approve') ? undefined : 'Waiting on an Admin' },
   ]
   const missing = checks.filter((c) => !c.ok)
@@ -48,7 +48,8 @@ export function useReadiness(entry: Entry | null, content: Content | undefined, 
 export function Readiness({ entry, content, onReview }: { entry: Entry | null; content?: Content; onReview: (id: number) => void }) {
   const { checks, missing, busy, builder } = useReadiness(entry, content, onReview)
   return (
-    <Section title={missing.length ? `Ready to air: ${checks.length - missing.length} of ${checks.length}` : 'Ready to air'}>
+    <Section title={missing.length ? `Preparation · ${checks.length - missing.length} of ${checks.length}` : 'Preparation complete'}>
+      {content && entry?.rev && content.latest_rev !== entry.rev && <span className="faint">Checking revision {content.latest_rev}. Revision {entry.rev} is {entry.status === 'held' ? 'on hold' : 'on the calendar'}.</span>}
       <div className="list">
         {checks.map((c) => (
           <div className={`row ready-row${c.ok ? '' : ' todo'}`} key={c.key}>

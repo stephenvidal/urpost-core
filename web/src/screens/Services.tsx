@@ -20,7 +20,7 @@ const clock = (hhmm: string) => {
 }
 
 /** Plan individual services before a recording exists. Prepared words stay with the date. */
-export function OpenSlot({ s, x, reload }: { s: Series; x: Slot; reload: () => Promise<void> }) {
+export function OpenSlot({ s, x, reload, compact }: { s: Series; x: Slot; reload: () => Promise<void>; compact?: boolean }) {
   const { me, refresh, go } = useStore()
   const [choosing, setChoosing] = useState<{ s: Series; x: Slot } | null>(null)
   const [editing, setEditing] = useState<Slot | null>(null)
@@ -46,10 +46,10 @@ export function OpenSlot({ s, x, reload }: { s: Series; x: Slot; reload: () => P
           {edit && <>
             {!x.chosen && <button className="btn sm" disabled={busy} onClick={() => setEditing(x)}><Icon name="edit" size={16} />{prepared(x) || s.one_date ? 'Edit details' : 'Add details'}</button>}
             <button className={`btn sm${x.chosen ? '' : ' primary'}`} disabled={busy} onClick={() => setChoosing({ s, x })}><Icon name="video" size={16} />{x.chosen ? 'Change video' : 'Choose a video'}</button>
-            <button className="btn sm quiet" disabled={busy} onClick={() => void run(async () => {
+            {!compact && <button className="btn sm quiet" disabled={busy} onClick={() => void run(async () => {
               await api.skipSlot(x.id); await refresh(); await reload()
               toast('Date skipped', undefined, { label: 'Undo', run: async () => { await api.reopenSlot(x.id); await refresh(); await reload() } })
-            })}>Skip this date</button>
+            })}>Skip this date</button>}
           </>}
         </div>
       </div>

@@ -76,3 +76,11 @@ Local checks use the Test provider, two browser sizes, light and dark at 100% an
 The first read of a newly uploaded service creates its service record if needed. Two browsers could both find no record and try to insert it. The second now rechecks under the content write lock. Existing records keep the read-only path. In `test_service_details.py` a barrier forces both initial reads to see the gap. Both must receive the same service and only one row may be created.
 
 Check on an isolated upload by opening the service in two tabs as soon as the upload completes.
+
+## Prepare from Home and reconcile edits (Dec 13, 2026)
+
+When a scheduler has no upcoming live service booked, Home offers the earliest active open date without a chosen recording. The same details editor and upload panel work there and in Services. Closing the editor with unsaved changes requires a choice. When the date has changed under another editor, compare the saved title and description. Keeping edits preserves the fields changed locally and takes the latest values in the others. It still takes Save to change the date. A date with a recording already chosen is edited on its service.
+
+Home shows the title and readiness of the scheduled version. A newer edit names what stays scheduled. Missing optional words or a thumbnail do not create a blocking task. The preparation checklist on the service shows the latest revision. A date change opens its controls directly.
+
+Check with two producer sessions. Have one editor change the description while another changes the title. Keep the local title, confirm the other description is present, then save and reopen. Attach a recording and check that approval is still separate. See `web/tests/test_service_details.py` and `web/tests/test_review_flow.py`.
