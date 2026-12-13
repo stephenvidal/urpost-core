@@ -70,3 +70,9 @@ Home, the service page, What airs, Posts and the final wizard step use one revie
 The wizard sends both the date key and the revision and programme it showed. An Admin can approve and place in a single transaction. If placement fails, the approval rolls back. An existing one-date schedule can be reused after a failed placement. A Producer can reserve a date, including for a sound recording pending its cinematic version. A date with no usable channels must be completed before it can air.
 
 Local checks use the Test provider, two browser sizes, light and dark at 100% and 140% text, a real upload, a concurrent recording replacement, a stale decision and a successful review. After rollout, check the time zone, proposed visibility and revision on a test-only date. Leave any real service unchanged.
+
+## Concurrent first views (Dec 13, 2026)
+
+The first read of a newly uploaded service creates its service record if needed. Two browsers could both find no record and try to insert it. The second now rechecks under the content write lock. Existing records keep the read-only path. In `test_service_details.py` a barrier forces both initial reads to see the gap. Both must receive the same service and only one row may be created.
+
+Check on an isolated upload by opening the service in two tabs as soon as the upload completes.

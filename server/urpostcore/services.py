@@ -45,7 +45,12 @@ def ensure(scope: Scope, c: ContentItem) -> Service | None:
     if not is_service(c):
         return None
     s = scope.one(Service, Service.content_id == c.id)
-    return s if s is not None else scope.add(Service(content_id=c.id))
+    if s is not None:
+        return s
+    # Newly created items may be opened simultaneously before the next startup backfill.
+    # Serialize only the first creation, then read again under the same write lock as approval.
+    scope.lock_content(c.id)
+    return scope.one(Service, Service.content_id == c.id) or scope.add(Service(content_id=c.id))
 
 
 def working_revisions(scope: Scope) -> list[Revision]:

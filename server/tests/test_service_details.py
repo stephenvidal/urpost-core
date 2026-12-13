@@ -133,3 +133,37 @@ def test_streambox_uses_the_air_dates_words_not_the_recording_date(box, tmp_path
     assert c["title"] == "With patience" and c["revisions"][0]["body"] == "Two weeks later."
     assert c["airs"]["slot_id"] == target["id"] and c["latest_approved_rev"] is None
     assert box.get("/api/calendar").json() == []
+
+
+@needs_ffmpeg
+def test_simultaneous_first_views_share_one_service(live, short_video, monkeypatch):
+    """The first view of a newly uploaded service may arrive from two browser tabs at the same time."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from fastapi.testclient import TestClient
+    from urpostcore.models import Service
+
+    cid = broadcast(live, short_video, "First view", approve=False)
+    with live.app.state.session_factory() as db:
+        assert not Scope(db, 1).all(Service, Service.content_id == cid)
+    other = TestClient(live.app)
+    other.cookies.update(live.cookies)
+    wait_for_both = Barrier(2)
+    first_read = Scope.one
+    seen = set()
+
+    def concurrent(scope, model, *where):
+        row = first_read(scope, model, *where)
+        if model is Service and row is None and id(scope) not in seen:
+            seen.add(id(scope))
+            wait_for_both.wait(timeout=10)
+        return row
+
+    monkeypatch.setattr(Scope, "one", concurrent)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda c: c.get(f"/api/services/{cid}"), [live, other]))
+    assert all(r.status_code == 200 for r in results)
+    assert results[0].json() == results[1].json()
+    with live.app.state.session_factory() as db:
+        assert len(Scope(db, 1).all(Service, Service.content_id == cid)) == 1
