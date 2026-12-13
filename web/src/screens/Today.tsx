@@ -1,15 +1,16 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { api, can, expiringSoon, expiryWords } from '../api'
 import { LearningReminder } from '../workspace/Learning'
 import { TeamWork } from '../workspace/Team'
-import { OnAirBar } from './LiveRoom'
-import { PlanBSheet } from './PlanB'
-import { ReviewSheet } from './Review'
+import { OnAirBar } from './LiveStatus'
 import { useReadiness } from './Readiness'
-import { OpenSlot } from './Services'
 import { LimitsNote } from './Limits'
 import { deliverySummary, needsPerson, useStore, type Open, type SvcPage, type Tab } from '../store'
 import { TitleHelp, ChannelTag, countdown, dateLong, dateShort, Empty, Glyph, Icon, Pill, Section, Skeleton, timeOf, useLoad, useNow, type IconName, type Tone } from '../ui'
+
+const ReviewSheet = lazy(() => import('./Review').then(m => ({ default: m.ReviewSheet })))
+const OpenSlot = lazy(() => import('./Services').then(m => ({ default: m.OpenSlot })))
+const PlanBSheet = lazy(() => import('./PlanB').then(m => ({ default: m.PlanBSheet })))
 
 type Need = { dismiss?: () => void; key: string; tone: Tone; icon: IconName; label: string; title: string; detail: string; onClick: () => void }
 
@@ -37,7 +38,7 @@ function NextDate({ empty = false }: { empty?: boolean }) {
   return (
     <Section title="Prepare a service">
       <span className="faint">{dateLong(first.x.scheduled_at, me.org.timezone)} · Waiting for a recording</span>
-      <div className="list"><OpenSlot {...first} reload={dates.reload} compact /></div>
+      <div className="list"><Suspense fallback={<Skeleton rows={1} />}><OpenSlot {...first} reload={dates.reload} compact /></Suspense></div>
     </Section>
   )
 }
@@ -174,7 +175,7 @@ export function TodayScreen() {
                   <span className="row-main">
                     <span className="row-kicker">{n.label}</span>
                     <span className="row-title">{n.title}</span>
-                    {n.detail && <span className="muted clip">{n.detail}</span>}
+                    {n.detail && <span className="muted need-detail">{n.detail}</span>}
                   </span>
                   {!n.dismiss && <span className="chev"><Icon name="chevron" size={20} /></span>}
                 </button>
@@ -242,8 +243,10 @@ export function TodayScreen() {
           )}
         </Section>
       )}
-      {planB !== null && <PlanBSheet entryId={planB} onClose={() => setPlanB(null)} />}
-      {reviewing !== null && <ReviewSheet startId={reviewing} onClose={() => setReviewing(null)} />}
+      <Suspense fallback={<Skeleton rows={1} />}>
+        {planB !== null && <PlanBSheet entryId={planB} onClose={() => setPlanB(null)} />}
+        {reviewing !== null && <ReviewSheet startId={reviewing} onClose={() => setReviewing(null)} />}
+      </Suspense>
     </>
   )
 }

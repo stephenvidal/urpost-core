@@ -31,3 +31,7 @@ Create → Teaching archive is available to Owners and Admins. It requires an ap
 The archive at /teaching/{organization slug} supports search across transcripts, topics, series, article text and named references. Visitors can seek to the matching passage, use transcript links, download WebVTT or SRT and subscribe to /feed.xml under the same path if an episode has been released. RSS needs URPOST_PUBLIC_URL on HTTPS. One low-priority encoder creates private previews under the data directory in episodes. It gives way to live work. The web player and feed recheck permission against the recording and transcript on each request. A changed source hides the release until re-reviewed. Withdraw invalidates the release key and removes its episode. Previously downloaded copies and independently posted material remain outside this control.
 
 Weekly studio offers an approved newsletter as a recipient-free, unsent EML draft. Load it into a mail client and check it before sending.
+
+## Check original tracks before releasing a teaching (Dec 13, 2026)
+
+Only share an original file after checking its metadata. Public release requires exactly one audio track and, for video, one video track. Additional tracks, subtitles and attachments require a clean export. Withdrawing a lesson invalidates its links and removes the generated episode unless it was released again. In staging try a cleared sample with an extra audio track and verify that the release is refused.

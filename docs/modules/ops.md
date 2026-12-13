@@ -58,3 +58,7 @@ Build the app first. With Python Playwright, Chromium, ffmpeg and the server env
 ## Rehearsal evidence (Dec 13, 2026)
 
 [VERIFY](../VERIFY.md#service-preparation-and-approval-local-rehearsal-on-dec-13-2026) separates the local browser, media, timing, restore and notification checks from the checks still needed on staging. Compare the next approved services before and after an upgrade. Capture a backup first and use only isolated test destinations for a rehearsal.
+
+## Verify downloads and expedite the workspace rollout (Dec 13, 2026)
+
+The image build retries interrupted reference downloads and requires the pinned SHA-256 before adding the file to the production image. The Cinematic asset downloader retries truncated transfers as well. Hermes task 017 describes a single promotion for the workspace squash commit, only after a successful release job and staging checks. It makes no persistent timer changes. Compare the exact deployment SHA with both health endpoints and check the backup, rollback state and upcoming services after the switch.

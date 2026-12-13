@@ -127,21 +127,19 @@ def studio(content_id: int, request: Request, rev: int | None = None, auth: Auth
 def suggest(content_id: int, body: Pin, request: Request, auth: Auth = Depends(require("jobs.create"))):
     _, _, info, lines = _get(auth, request, content_id, body.rev, body.fingerprint)
     cfg, system, user, voice, key = _context(auth, request, info, lines)
-    previous = read(auth, "moments", key)
-    if previous:
-        return {**previous.value, "reused": True}
-    text, usage = writing.chat(auth, request, cfg, system, user, 1200, key=key)
-    lock(auth)
-    _get(auth, request, content_id, body.rev, body.fingerprint)
-    rules = service_source.for_recording(auth.scope, info["recording_id"], request.app.state.settings)
-    try:
-        moments = creative.selections(askai.parse_json(text), lines, rules)
-    except askai.AIError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    if not moments:
-        raise HTTPException(422, "No safe, matching moments came back. Select a passage by hand.")
-    auth.scope.audit("studio.suggest", str(content_id), rev=body.rev, voice=voice, count=len(moments))
-    return write(auth, "moments", {"moments": moments, "usage": {**usage, "voice": voice}}, 0, key).value
+    def checked(text, usage):
+        _get(auth, request, content_id, body.rev, body.fingerprint)
+        rules = service_source.for_recording(auth.scope, info["recording_id"], request.app.state.settings)
+        try:
+            moments = creative.selections(askai.parse_json(text), lines, rules)
+        except askai.AIError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if not moments:
+            raise HTTPException(422, "No safe, matching moments came back. Select a passage by hand.")
+        auth.scope.audit("studio.suggest", str(content_id), rev=body.rev, voice=voice, count=len(moments))
+        return {"moments": moments, "usage": {**usage, "voice": voice}}
+
+    return writing.suggestions(auth, request, cfg, system, user, 1200, topic="moments", key=key, validate=checked)
 
 
 @router.post("/{content_id}/draft", status_code=201)

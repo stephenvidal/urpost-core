@@ -17,7 +17,7 @@ import { ReviewSheet } from './Review'
 import { PlanBSheet } from './PlanB'
 import { MakePostsSheet } from './Board'
 import { EntrySheet } from './Calendar'
-import { useLiveRoom } from './LiveRoom'
+import { useLiveRoom } from './LiveStatus'
 
 const TABS: { id: SvcPage; label: string }[] = [
   { id: 'overview', label: 'Overview' }, { id: 'airs', label: 'What airs' }, { id: 'words', label: 'Words and thumbnail' },

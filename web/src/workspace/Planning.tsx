@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { call, type Series } from '../api'
 import { useStore } from '../store'
 import { dateLong, Field, Icon, Notice, Pill, Sheet, timeOf, useDo } from '../ui'
@@ -29,6 +29,14 @@ export function Planning({ schedule, reload }: { schedule: Series; reload: () =>
 }
 
 type Idea = { title: string; description: string }
+type Estimate = { model: string; configured: boolean; voice: number | null; reusable: boolean; estimate: number; remaining: number }
+function price(d: Estimate) {
+  if (d.reusable) return 'Saved suggestions · No new request'
+  if (!d.configured) return 'Set up writing in AI providers, or plan these dates manually.'
+  if (d.estimate > d.remaining) return 'This request exceeds your remaining writing budget. You can still prepare the dates.'
+  const prefix = window.__URPOST_DEMO__ ? 'Demo · No charge' : d.model + ' · Up to $' + d.estimate.toFixed(4) + ' of $' + d.remaining.toFixed(4) + ' remaining'
+  return prefix + (d.voice ? ' · Voice v' + d.voice : '')
+}
 function Batch({ schedule, close }: { schedule: Series; close: () => void }) {
   const { me } = useStore()
   const tz = me.org.timezone
@@ -38,6 +46,23 @@ function Batch({ schedule, close }: { schedule: Series; close: () => void }) {
   const [check, setCheck] = useState(false)
   const [weeks, setWeeks] = useState(() => schedule.slots.filter(x => x.status === 'open' && !x.chosen && +new Date(x.scheduled_at) > Date.now())
     .map(slot => ({ slot, title: slot.prefill_title ?? '', description: slot.prefill_description ?? '', speaker: slot.prefill_speaker ?? '' })))
+  const [estimate, setEstimate] = useState<Estimate | null>(null)
+  const [failed, setFailed] = useState(false)
+  const count = weeks.length
+  const subject = theme.trim()
+  useEffect(() => {
+    setEstimate(null)
+    setFailed(false)
+    setIdeas([])
+    if (subject.length < 3) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void call<Estimate>('POST', '/api/workspace/topics/estimate', { theme: subject, count })
+        .then(data => { if (current) setEstimate(data) })
+        .catch(() => { if (current) setFailed(true) })
+    }, 300)
+    return () => { current = false; window.clearTimeout(timer) }
+  }, [subject, count])
   const change = (i: number, patch: Partial<Idea & { speaker: string }>) => setWeeks(weeks.map((w,j) => i === j ? { ...w, ...patch } : w))
   const changed = weeks.filter(w => w.title !== (w.slot.prefill_title ?? '') || w.speaker !== (w.slot.prefill_speaker ?? '') || w.description !== (w.slot.prefill_description ?? ''))
   const submit = async () => {
@@ -45,17 +70,22 @@ function Batch({ schedule, close }: { schedule: Series; close: () => void }) {
     if (await run(() => call<unknown[]>('PUT', '/api/series/' + schedule.id + '/weeks', body), 'Dates updated together')) close()
   }
   const inspire = async () => {
-    const result = await run(() => call<{ weeks: Idea[] }>('POST', '/api/workspace/topics', { theme, count: weeks.length }))
-    if (result) setIdeas(result.weeks)
+    const result = await run(() => call<{ weeks: Idea[] }>('POST', '/api/workspace/topics', { theme: subject, count }))
+    if (result) {
+      setIdeas(result.weeks)
+      setEstimate(d => d && { ...d, reusable: true, estimate: 0 })
+    }
   }
   return <Sheet title={check ? 'Review exceptions' : 'Plan several dates'} eyebrow={schedule.name} onClose={close}>
     <p className="muted">Only these open dates change. Blank fields follow the schedule. No recording or approval is created.</p>
     {!check && <details className="workspace-fold">
       <summary><Icon name="spark" size={18} />Suggest a series with AI</summary>
       <div className="stack-s">
-        <Field label="Theme"><input className="input" value={theme} maxLength={300} placeholder="Making room for each other" onChange={e => setTheme(e.target.value)} /></Field>
-        <p className="faint">Uses the church’s writing provider and monthly allowance. Only your theme, number of dates and approved voice are shared. Choose which ideas to keep.</p>
-        <button className="btn sm" disabled={busy || theme.trim().length < 3} onClick={() => void inspire()}>Suggest topics</button>
+        <Field label="Theme"><input className="input" value={theme} maxLength={300} disabled={busy} placeholder="Making room for each other" onChange={e => setTheme(e.target.value)} /></Field>
+        <p className="faint">If you ask for suggestions, only the theme, date count and approved voice go to the writing provider. Choose which ideas to keep.</p>
+        {subject.length >= 3 && <p className="faint" role="status">{estimate ? price(estimate) : failed ? 'Couldn’t check the cost. Edit the theme to try again.' : 'Checking cost…'}</p>}
+        {ideas.length > 0 ? <p className="muted">{ideas.length} suggestions below. Apply any you want to use.</p> :
+          <button className="btn sm" disabled={busy || !estimate || (!estimate.reusable && (!estimate.configured || estimate.estimate > estimate.remaining))} onClick={() => void inspire()}>{busy ? 'Preparing…' : estimate?.reusable ? 'Show saved suggestions' : 'Suggest topics'}</button>}
       </div>
     </details>}
     {(check ? changed : weeks).map((w,i) => <section key={w.slot.id} className="card stack-s">

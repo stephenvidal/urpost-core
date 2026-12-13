@@ -14,7 +14,7 @@ from .api import blackouts as blackouts_api, cinematic as cinematic_api, program
 from .config import Settings
 from .crypto import SecretBox
 from .db import init_db, make_engine, make_session_factory
-from . import approved_program, services as services_mod, share
+from . import approved_program, services as services_mod, share, writing
 from .broadcast.engine import Broadcaster
 from .publisher import Publisher
 from .offload import OffloadRunner
@@ -38,6 +38,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         services_mod.backfill(db)
         approved_program.backfill(db, settings)
         share.backfill(db)
+        writing.reconcile(db)
     box = SecretBox(settings.key_file, settings.secret_key)
     publisher = Publisher(settings, factory, box)
     broadcaster = Broadcaster(settings, factory, box)

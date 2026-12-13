@@ -160,7 +160,7 @@ function Review({ id, rev, done, feed }: { id: number; rev: number; done: (row: 
             <button className="btn" disabled={busy || data.audio === 'working'} onClick={() => void prepare()}><Icon name="mic" size={17} />{data.audio === 'working' ? 'Preparing audio…' : 'Prepare audio preview'}</button>
           </>}
         </div>
-        <Notice tone="warn">{window.__URPOST_DEMO__ ? 'Practice release inside this demo only.' : 'This makes the full recording public, even if the broadcast was private or unlisted.'} Downloads can be kept after withdrawal.</Notice>
+        <Notice tone="warn">{window.__URPOST_DEMO__ ? 'Practice release inside this demo only.' : 'This makes the original file and its metadata public, even if the broadcast was private or unlisted.'} Downloads can be kept after withdrawal.</Notice>
         <label className="check"><input type="checkbox" checked={confirm === current} onChange={e => setConfirm(e.target.checked ? current : '')} />I reviewed the recording, transcript and selected extras and have permission to share them.</label>
         <button className="btn primary" disabled={busy || confirm !== current || tags.length > 8 || (audio && !ready)} onClick={() => void release()}>
           {window.__URPOST_DEMO__ ? 'Release to demo archive' : 'Release publicly'}</button>

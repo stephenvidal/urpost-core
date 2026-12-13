@@ -108,6 +108,8 @@ def publish(cid: int, body: Release, request: Request, auth: Auth = Depends(requ
     org = auth.scope.db.get(Organization, auth.org_id)
     lock(auth)
     auth.scope.db.expire_all()
+    if body.audio and not teaching.episode(settings, auth.org_id, row["fingerprint"]).is_file():
+        raise HTTPException(409, "The audio preview is no longer available. Prepare it again.")
     key = secrets.token_hex(12)
     if any(note.value["id"] == cid for note in teaching.notes(auth.scope)):
         raise HTTPException(409, "Withdraw the existing release for this service first.")
@@ -121,7 +123,7 @@ def publish(cid: int, body: Release, request: Request, auth: Auth = Depends(requ
 
 
 @router.delete("/api/teaching/releases/{key}")
-def withdraw(key: str, request: Request, background: BackgroundTasks, auth: Auth = Depends(require("content.approve"))):
+def withdraw(key: str, request: Request, auth: Auth = Depends(require("content.approve"))):
     lock(auth)
     note = read(auth, teaching.TOPIC, key)
     if not note or not note.value.get("key"):
@@ -131,7 +133,13 @@ def withdraw(key: str, request: Request, background: BackgroundTasks, auth: Auth
     auth.scope.audit("teaching.withdraw", key, content=row["id"], rev=row["rev"])
     auth.scope.db.commit()
     if row["audio"]:
-        background.add_task(teaching.episode(request.app.state.settings, auth.org_id, row["fingerprint"]).unlink, missing_ok=True)
+        # A prompt re-release can reuse this file. Check under the same lock as publication.
+        lock(auth)
+        if not any(n.value.get("audio") and n.value.get("fingerprint") == row["fingerprint"] for n in teaching.notes(auth.scope)):
+            try:
+                teaching.episode(request.app.state.settings, auth.org_id, row["fingerprint"]).unlink(missing_ok=True)
+            except OSError:
+                auth.scope.audit("teaching.audio_cleanup_failed", key)
     return {"withdrawn": True}
 
 

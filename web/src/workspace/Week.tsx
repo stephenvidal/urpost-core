@@ -209,6 +209,14 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
   const [confirm, setConfirm] = useState(false)
   const { run, busy } = useDo()
   const tz = me.org.timezone
+  // A teammate can create drafts while this tab is already open. Refresh both
+  // the list used by the review sheet and the exact revisions in the studio.
+  useEffect(() => {
+    const sync = () => { if (!document.hidden) void Promise.all([refresh(), reload()]) }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => document.removeEventListener('visibilitychange', sync)
+  }, [refresh, reload])
   const isScheduler = can(me,'schedule.edit')
   const canReview = can(me,'content.approve')
   const current = (v: Pick) => d.items.some(x => x.id === v.id && x.rev === v.rev && canPlan(x))
@@ -235,7 +243,7 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
       {invalid && <p className="muted">Check each selected revision, time and channel.</p>}
     </div>}
     <div className="week-grid">{d.items.map(x => {
-      const post = content.find(c => c.id === x.id)
+      const post = content.find(c => c.id === x.id && c.latest_rev === x.rev)
       const v = selected.find(s => s.id === x.id)
       const clip = ['clip','highlight'].includes(x.kind)
       const incomplete = clip && !x.media_id

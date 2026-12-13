@@ -1,35 +1,52 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, can, roleLabel, type Channel, type Content, type Entry, type Me } from './api'
 import { Auth } from './screens/Auth'
-import { AddOnsScreen } from './screens/AddOns'
 import { BUILD } from './build'
 import { StagingRibbon } from './staging'
-import { AlertsScreen } from './screens/Alerts'
-import { ServicesScreen } from './screens/Calendar'
-import { AccountScreen, BinScreen, SettingsScreen } from './screens/Settings'
-import { SharesScreen } from './screens/Share'
-import { AppearanceScreen } from './screens/Appearance'
-import { ChannelsScreen, PagePickSheet } from './screens/Channels'
-import { ContentScreen } from './screens/Content'
-import { StudioScreen } from './screens/Studio'
-import { PeopleScreen } from './screens/People'
-import { InstallationScreen } from './workspace/Installation'
-import { TeachingScreen } from './workspace/Teaching'
-import { WeekScreen } from './workspace/Week'
-import { PracticeScreen } from "./workspace/Operations"
 import { CreateScreen, InsightsScreen, DemoTools } from './workspace/Workspace'
 import { TodayScreen } from './screens/Today'
-import { LiveRoomScreen } from './screens/LiveRoom'
-import { StreamboxScreen } from './screens/Streambox'
-import { AskSheet } from './screens/Ask'
-import { ChurchScreen } from './screens/Church'
 import { setStandIns } from './design/standins'
-import { ServicePage } from './screens/ServicePage'
-import { AIProvidersScreen, HealthScreen, PresetsScreen } from './screens/Hubs'
 import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
 import { StoreCtx, needsPerson, type Store, type Tab } from './store'
 import { applyLook, clearLegacy, DEFAULT_ORG, DEFAULT_PREFS, legacyChoice, loadLook, resolveMode, type Look, type OrgLook, type Prefs } from './theme'
-import { Avatar, Icon, type IconName, Logo, Notice, OrgMark, Toasts, useToast } from './ui'
+import { Avatar, Icon, type IconName, Logo, Notice, Skeleton, OrgMark, Toasts, useToast } from './ui'
+
+// Home and the on-air status are available immediately. The other screens load on demand.
+const AddOnsScreen = lazy(() => import('./screens/AddOns').then(m => ({ default: m.AddOnsScreen })))
+const AlertsScreen = lazy(() => import('./screens/Alerts').then(m => ({ default: m.AlertsScreen })))
+const ServicesScreen = lazy(() => import('./screens/Calendar').then(m => ({ default: m.ServicesScreen })))
+const AccountScreen = lazy(() => import('./screens/Settings').then(m => ({ default: m.AccountScreen })))
+const BinScreen = lazy(() => import('./screens/Settings').then(m => ({ default: m.BinScreen })))
+const SettingsScreen = lazy(() => import('./screens/Settings').then(m => ({ default: m.SettingsScreen })))
+const SharesScreen = lazy(() => import('./screens/Share').then(m => ({ default: m.SharesScreen })))
+const AppearanceScreen = lazy(() => import('./screens/Appearance').then(m => ({ default: m.AppearanceScreen })))
+const ChannelsScreen = lazy(() => import('./screens/Channels').then(m => ({ default: m.ChannelsScreen })))
+const PagePickSheet = lazy(() => import('./screens/Channels').then(m => ({ default: m.PagePickSheet })))
+const ContentScreen = lazy(() => import('./screens/Content').then(m => ({ default: m.ContentScreen })))
+const StudioScreen = lazy(() => import('./screens/Studio').then(m => ({ default: m.StudioScreen })))
+const PeopleScreen = lazy(() => import('./screens/People').then(m => ({ default: m.PeopleScreen })))
+const InstallationScreen = lazy(() => import('./workspace/Installation').then(m => ({ default: m.InstallationScreen })))
+const TeachingScreen = lazy(() => import('./workspace/Teaching').then(m => ({ default: m.TeachingScreen })))
+const WeekScreen = lazy(() => import('./workspace/Week').then(m => ({ default: m.WeekScreen })))
+const PracticeScreen = lazy(() => import('./workspace/Operations').then(m => ({ default: m.PracticeScreen })))
+const LiveRoomScreen = lazy(() => import('./screens/LiveRoom').then(m => ({ default: m.LiveRoomScreen })))
+const StreamboxScreen = lazy(() => import('./screens/Streambox').then(m => ({ default: m.StreamboxScreen })))
+const AskSheet = lazy(() => import('./screens/Ask').then(m => ({ default: m.AskSheet })))
+const ChurchScreen = lazy(() => import('./screens/Church').then(m => ({ default: m.ChurchScreen })))
+const ServicePage = lazy(() => import('./screens/ServicePage').then(m => ({ default: m.ServicePage })))
+const AIProvidersScreen = lazy(() => import('./screens/Hubs').then(m => ({ default: m.AIProvidersScreen })))
+const HealthScreen = lazy(() => import('./screens/Hubs').then(m => ({ default: m.HealthScreen })))
+const PresetsScreen = lazy(() => import('./screens/Hubs').then(m => ({ default: m.PresetsScreen })))
+
+// A deploy can retire a hashed asset while this tab is open. Keep navigation and local drafts intact.
+class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (this.state.failed) return <Notice tone="warn">This screen couldn’t open. Check the connection and refresh after saving your work. <button className="btn sm" onClick={() => window.location.reload()}>Refresh app</button></Notice>
+    return <Suspense fallback={<div role="status" aria-label="Loading screen"><Skeleton rows={3} /></div>}>{this.props.children}</Suspense>
+  }
+}
 
 /** The five spaces. Pages that belong to a space (the calendar, Channels, Team…) light their space in the bar. */
 const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
@@ -309,41 +326,43 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           {SPACES.find((sp) => sp.id === 'settings')!.pages.includes(active) && active !== 'settings' && (
             <button className="back" onClick={() => store.go('settings')}><Icon name="chevron" size={16} />Settings</button>
           )}
-          {active === 'today' && <TodayScreen />}
-          {active === 'create' && <CreateScreen />}
-          {active === 'pilot' && <InstallationScreen />}
-          {active === 'teaching' && <TeachingScreen />}
-          {active === 'week' && <WeekScreen />}
-          {active === 'insights' && <InsightsScreen />}
-          {active === 'practice' && <PracticeScreen />}
-          {(active === 'content' || active === 'library') && <button className="back" onClick={() => go('create')}><Icon name="chevron" size={16} />Create</button>}
-          {active === 'content' && <ContentScreen />}
-          {(active === 'services' || active === 'calendar') && <ServicesScreen calendar={active === 'calendar'} />}
-          {active === 'settings' && <SettingsScreen />}
-          {active === 'appearance' && <AppearanceScreen theme={theme} />}
-          {active === 'account' && <AccountScreen onSignOut={onSignOut} />}
-          {active === 'bin' && <BinScreen />}
-          {active === 'library' && <StudioScreen />}
-          {active === 'channels' && <ChannelsScreen />}
-          {active === 'addons' && <AddOnsScreen />}
-          {active === 'people' && <PeopleScreen />}
-          {active === 'alerts' && <AlertsScreen />}
-          {active === 'live' && <LiveRoomScreen />}
-          {active === 'streambox' && <StreamboxScreen />}
-          {active === 'church' && <ChurchScreen />}
-          {active === 'shares' && <SharesScreen />}
-          {active === 'service' && <ServicePage />}
-          {active === 'presets' && <PresetsScreen />}
-          {active === 'ai' && <AIProvidersScreen />}
-          {active === 'health' && <HealthScreen />}
+          <ScreenBoundary>
+            {active === 'today' && <TodayScreen />}
+            {active === 'create' && <CreateScreen />}
+            {active === 'pilot' && <InstallationScreen />}
+            {active === 'teaching' && <TeachingScreen />}
+            {active === 'week' && <WeekScreen />}
+            {active === 'insights' && <InsightsScreen />}
+            {active === 'practice' && <PracticeScreen />}
+            {(active === 'content' || active === 'library') && <button className="back" onClick={() => go('create')}><Icon name="chevron" size={16} />Create</button>}
+            {active === 'content' && <ContentScreen />}
+            {(active === 'services' || active === 'calendar') && <ServicesScreen calendar={active === 'calendar'} />}
+            {active === 'settings' && <SettingsScreen />}
+            {active === 'appearance' && <AppearanceScreen theme={theme} />}
+            {active === 'account' && <AccountScreen onSignOut={onSignOut} />}
+            {active === 'bin' && <BinScreen />}
+            {active === 'library' && <StudioScreen />}
+            {active === 'channels' && <ChannelsScreen />}
+            {active === 'addons' && <AddOnsScreen />}
+            {active === 'people' && <PeopleScreen />}
+            {active === 'alerts' && <AlertsScreen />}
+            {active === 'live' && <LiveRoomScreen />}
+            {active === 'streambox' && <StreamboxScreen />}
+            {active === 'church' && <ChurchScreen />}
+            {active === 'shares' && <SharesScreen />}
+            {active === 'service' && <ServicePage />}
+            {active === 'presets' && <PresetsScreen />}
+            {active === 'ai' && <AIProvidersScreen />}
+            {active === 'health' && <HealthScreen />}
+          </ScreenBoundary>
         </div></main>
         {prompt && <LeaveDialog kind={prompt} onStay={() => setPrompt(null)} onLeave={() => {
           const k = prompt
           setPrompt(null)
           if (k === 'exit') { exiting.current = true; back() } else { discard.current = true; back() }
         }} />}
-        {asking && <AskSheet onClose={() => setAsking(false)} />}
-        {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
+        {asking && <ScreenBoundary><AskSheet onClose={() => setAsking(false)} /></ScreenBoundary>}
+        {pick && <ScreenBoundary><PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} /></ScreenBoundary>}
         <nav className="nav" aria-label="Sections">
           <div className="rail-brand">
             <OrgMark size={39} logoId={(me.org.appearance ?? DEFAULT_ORG).logo_media_id} name={me.org.name} />

@@ -26,7 +26,7 @@ def probe_duration(ffprobe: str | None, path: Path) -> float | None:
         return None
 
 
-def probe_codecs(ffprobe: str | None, path: Path) -> dict[str, str | None] | None:
+def probe_codecs(ffprobe: str | None, path: Path, *, expected_tracks: tuple[str, ...] | None = None) -> dict[str, str | None] | None:
     """The video and audio codec names of a file, or None when it can't be read (no ffprobe, no file, unreadable)."""
     if not ffprobe or not path.is_file():
         return None
@@ -37,6 +37,8 @@ def probe_codecs(ffprobe: str | None, path: Path) -> dict[str, str | None] | Non
     except (subprocess.TimeoutExpired, ValueError, OSError):
         return None
     if r.returncode != 0:
+        return None
+    if expected_tracks and sorted(s.get("codec_type") or "" for s in streams) != sorted(expected_tracks):
         return None
     names = {s.get("codec_type"): s.get("codec_name") for s in streams}
     return {"video": names.get("video"), "audio": names.get("audio")}

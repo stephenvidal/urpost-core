@@ -3,6 +3,11 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- [Verify downloads and expedite the workspace rollout](modules/ops.md#verify-downloads-and-expedite-the-workspace-rollout-dec-13-2026).
+- [Refresh the weekly review across devices](modules/publishing.md#refresh-the-weekly-review-across-devices-dec-13-2026).
+- [Check original tracks before releasing a teaching](modules/library.md#check-original-tracks-before-releasing-a-teaching-dec-13-2026).
+- [Preview topic costs and reuse completed suggestions](modules/intelligence.md#preview-topic-costs-and-reuse-completed-suggestions-dec-13-2026).
+- [Load the workspace on demand](modules/org.md#load-the-workspace-on-demand-dec-13-2026).
 - [Prepare an isolated installation and manage its capacity](modules/org.md#prepare-an-isolated-installation-and-manage-its-capacity-dec-13-2026).
 - [Compare matching services and try one writing change](modules/intelligence.md#compare-matching-services-and-try-one-writing-change-dec-13-2026).
 - [Release and withdraw a searchable teaching](modules/library.md#release-and-withdraw-a-searchable-teaching-dec-13-2026).

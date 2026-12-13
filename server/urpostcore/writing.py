@@ -11,7 +11,8 @@ from fastapi import HTTPException
 
 from . import askai
 from .deps import Auth
-from .models import WorkspaceNote, now
+from .models import Organization, WorkspaceNote, now
+from .scope import Scope
 from .workspace import lock, read, write
 
 
@@ -55,23 +56,53 @@ def reserve(auth: Auth, cfg, system, user, limit, key=None):
     return key
 
 
-def complete(auth, key, cost, *, uncertain=False):
+def reconcile(db):
+    """At single-process startup a prior reservation has no worker left to settle it."""
+    from sqlalchemy import select
+    for org_id in db.scalars(select(Organization.id)):
+        scope = Scope(db, org_id)
+        for hold in scope.all(WorkspaceNote, WorkspaceNote.topic == "writing_hold"):
+            _settle(scope, hold, None, uncertain=True)
+    db.commit()
+
+
+def _settle(scope, hold, cost, *, uncertain):
+    amount = hold.value["maximum"] if uncertain else cost
+    if amount is not None and hold.value["month"] == askai._month():
+        askai.add_spent(scope.db, scope.org_id, amount)
+    scope.audit("writing.usage", hold.subject, model=hold.value["model"], reserved=hold.value["maximum"],
+                estimated=uncertain, charged=amount)
+    scope.db.delete(hold)
+
+
+def complete(auth, key, cost, *, uncertain=False, commit=True):
     lock(auth)
     db = auth.scope.db
     db.expire_all()
     hold = read(auth, "writing_hold", key)
     if hold is None:
         raise HTTPException(409, "The writing reservation has changed. Check activity before trying again.")
-    amount = hold.value["maximum"] if uncertain else cost
-    if amount is not None and hold.value["month"] == askai._month():
-        askai.add_spent(db, auth.org_id, amount)
-    auth.scope.audit("writing.usage", key, model=hold.value["model"], reserved=hold.value["maximum"],
-                     estimated=uncertain, charged=amount)
-    db.delete(hold)
-    db.commit()
+    _settle(auth.scope, hold, cost, uncertain=uncertain)
+    if commit:
+        db.commit()
 
 
-def chat(auth, request, cfg, system, user, limit=1500, *, key=None):
+def suggestions(auth, request, cfg, system, user, limit, *, topic, key, validate, private=False):
+    """Reuse checked suggestions, including when two tabs arrive together."""
+    lock(auth)
+    auth.scope.db.expire_all()
+    saved = read(auth, topic, key, private=private)
+    if saved:
+        return {**saved.value, "reused": True}
+
+    def save(text, usage):
+        value = validate(text, usage)
+        return write(auth, topic, value, 0, key, private=private).value
+
+    return chat(auth, request, cfg, system, user, limit, key=key, save=save)
+
+
+def chat(auth, request, cfg, system, user, limit=1500, *, key=None, save=None):
     key = reserve(auth, cfg, system, user, limit, key)
     try:
         text, tin, tout = askai.chat(cfg, system, user, getattr(request.app.state, "ai_transport", None), max_tokens=limit)
@@ -84,6 +115,16 @@ def chat(auth, request, cfg, system, user, limit=1500, *, key=None):
         raise HTTPException(502, "The provider returned an unreadable result. Check usage before retrying.") from exc
     cost = askai.cost(cfg, max(tin, 0), max(tout, 0))
     estimated = not tin or not tout or not math.isfinite(cost)
-    complete(auth, key, cost, uncertain=estimated)
-    return text, {"model": model(cfg), "provider": cfg["provider"], "at": now().isoformat(),
-                  "cost": maximum(cfg, system, user, limit) if estimated else cost, "estimated": estimated}
+    usage = {"model": model(cfg), "provider": cfg["provider"], "at": now().isoformat(),
+             "cost": maximum(cfg, system, user, limit) if estimated else cost, "estimated": estimated}
+    complete(auth, key, cost, uncertain=estimated, commit=save is None)
+    if save is None:
+        return text, usage
+    # Settle usage and replace the hold with safe suggestions in one commit.
+    # Even an invalid answer consumed tokens. Never cache the provider's raw response.
+    db = auth.scope.db
+    try:
+        with db.begin_nested():
+            return save(text, usage)
+    finally:
+        db.commit()

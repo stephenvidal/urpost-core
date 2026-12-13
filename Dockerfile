@@ -40,8 +40,29 @@ CMD ["python", "-m", "pytest", "-q", "tests"]
 
 # Same public-domain reference edition as Cinematic. Never fetch it during a service.
 FROM python:3.12-slim AS reference
-RUN python -c "from urllib.request import urlopen; from pathlib import Path; Path('/kjv.json').write_bytes(urlopen('https://raw.githubusercontent.com/thiagobodruk/bible/master/json/en_kjv.json', timeout=45).read())" \
-    && echo 'f627b3c24a617013a4514ab24b6dd1bb305b09af237994c018f74cb9c7e71f41  /kjv.json' | sha256sum -c -
+RUN python - <<'PY'
+import hashlib
+import time
+from http.client import HTTPException
+from pathlib import Path
+from urllib.request import urlopen
+
+url = 'https://raw.githubusercontent.com/thiagobodruk/bible/master/json/en_kjv.json'
+digest = 'f627b3c24a617013a4514ab24b6dd1bb305b09af237994c018f74cb9c7e71f41'
+for attempt in range(5):
+    try:
+        with urlopen(url, timeout=45) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError('Incomplete or changed reference text')
+    except (OSError, HTTPException, ValueError):
+        if attempt == 4:
+            raise
+        time.sleep(2 ** attempt)
+    else:
+        Path('/kjv.json').write_bytes(data)
+        break
+PY
 
 # Production is last so an untargeted build can never include pytest. No uv, no source tree, no tests.
 FROM base AS runtime

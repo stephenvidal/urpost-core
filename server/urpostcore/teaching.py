@@ -46,10 +46,13 @@ def review(scope, settings, cid, rev, *, inspect_file=False):
     if inspect_file:
         ffprobe = find_tool("ffprobe", settings.ffprobe)
         duration = probe_duration(ffprobe, file)
-        codecs = probe_codecs(ffprobe, file)
+        # The archive serves the entire original file. Never expose a second language,
+        # private audio track, attachment or embedded subtitle the player did not show.
+        tracks = ("audio", "video") if m.content_type.startswith("video/") else ("audio",)
+        codecs = probe_codecs(ffprobe, file, expected_tracks=tracks)
         if (not duration or not codecs or not codecs.get("audio") or
                 (m.content_type.startswith("video/") and not codecs.get("video"))):
-            raise HTTPException(409, "Verify the recording and its audio track before sharing.")
+            raise HTTPException(409, "Use a cleared recording with one audio track and no additional tracks or attachments.")
         if max(x["end"] for x in lines) > duration + 1 or any(a["start"] > b["start"] for a, b in zip(lines, lines[1:])):
             raise HTTPException(409, "Check the transcript timing against this recording.")
     series = scope.get(Series, c.series_id) if c.series_id else None
