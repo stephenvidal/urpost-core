@@ -159,7 +159,7 @@ def _service_facts(auth: Auth, c: ContentItem) -> list[str]:
 
 @router.get("/api/plans")
 def list_plans(auth: Auth = Depends(current)):
-    return [plans.row(auth.scope, p) for p in auth.scope.all(ContentPlan, order_by=ContentPlan.id.desc()) if not p.archived_at]
+    return plans.rows(auth.scope, auth.scope.all(ContentPlan, ContentPlan.archived_at.is_(None), order_by=ContentPlan.id.desc()))
 
 
 @router.get("/api/plans/{plan_id}")

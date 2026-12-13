@@ -257,6 +257,16 @@ export function ArchiveZone({ c, onDone }: { c: Content; onDone: () => void }) {
 
 /** Every revision, newest first, with who made it and whether it was approved. */
 export function History({ c }: { c: Content }) {
+  return c.more_history ? <LoadHistory key={`${c.id}-${c.latest_rev}`} id={c.id} /> : <RevisionList c={c} />
+}
+
+function LoadHistory({ id }: { id: number }) {
+  const history = useLoad(() => api.contentHistory(id))
+  if (history.error) return <Notice tone="warn">History could not load. <button className="link-btn" onClick={() => void history.reload()}>Try again</button></Notice>
+  return history.data ? <RevisionList c={history.data} /> : <Skeleton rows={2} />
+}
+
+function RevisionList({ c }: { c: Content }) {
   const { me } = useStore()
   const tz = me.org.timezone
   return (<>

@@ -172,6 +172,58 @@ def test_wizard(browser, tmp):
     print("OK upload, date switching, preparing and approving the chosen week", flush=True)
 
 
+def test_refresh(browser):
+    page, _ = load(browser, 390, "light", 100, "content")
+    req = page.request
+    item = ok(req.post(BASE + "/api/content", data={"title": "Earlier service", "body": "Beginning"}))
+    path = BASE + f"/api/content/{item['id']}"
+    for i in range(2, 8):
+        ok(req.post(path + "/revisions", data={"body": f"Draft number {i}"}))
+    page.add_init_script("""
+      window.count = 0; window.ticks = []; window.offscreen = false
+      Object.defineProperty(document, 'hidden', {get: () => window.offscreen})
+      const oldInterval = window.setInterval.bind(window)
+      window.setInterval = (fn, ms, ...other) => {
+        if (ms === 20000) window.ticks.push(fn)
+        return oldInterval(fn, ms, ...other)
+      }
+      const oldFetch = window.fetch.bind(window)
+      window.fetch = async (url, options) => {
+        if (String(url).startsWith('/api/content?compact=true')) {
+          window.count++
+          if (window.failNext) { window.failNext = false; return new Response('Offline', {status:503}) }
+          const response = await oldFetch(url, options)
+          if (window.hold) await new Promise(resolve => { window.release = resolve; window.hold = false })
+          return response
+        }
+        return oldFetch(url, options)
+      }
+      window.visibility = hidden => { window.offscreen = hidden; document.dispatchEvent(new Event('visibilitychange')) }
+    """)
+    page.reload()
+    page.get_by_role("button", name="Earlier service").first.wait_for()
+    assert page.evaluate("window.count") == 1
+    page.evaluate("visibility(true); ticks.forEach(fn => fn()); ticks.forEach(fn => fn())")
+    assert page.evaluate("window.count") == 1
+    page.evaluate("window.hold = true; visibility(false)")
+    page.wait_for_function("!!window.release")
+    ok(req.post(path + "/revisions", data={"body": "Save while refreshing", "title": "Latest service"}))
+    page.evaluate("visibility(false); dispatchEvent(new Event('online')); ticks.forEach(fn => fn()); window.release()")
+    latest = page.get_by_role("button", name="Latest service").first
+    latest.wait_for()
+    assert page.evaluate("window.count") == 3
+    page.evaluate("window.failNext = true; visibility(false)")
+    retry = page.get_by_role("button", name="Refresh now")
+    retry.click()
+    retry.wait_for(state="hidden")
+    with page.expect_response(path) as full:
+        latest.click()
+    assert len(full.value.json()["revisions"]) == 8
+    expect(page.locator(".sheet")).to_contain_text("Draft number 4")
+    page.close()
+    print("OK hidden tabs, overlapping refreshes, recovery and full revision history", flush=True)
+
+
 def main():
     if SHOTS:
         SHOTS.mkdir(exist_ok=True, parents=True)
@@ -188,6 +240,7 @@ def main():
                             test_release(browser, width, mode, size, (width, mode, size) == (1280, "dark", 140))
                             test_review(browser, width, mode, size, (width, mode, size) == (1280, "dark", 140))
                 test_wizard(browser, tmp)
+                test_refresh(browser)
                 browser.close()
         finally:
             proc.terminate()

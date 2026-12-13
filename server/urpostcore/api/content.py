@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import update
-from .. import addons, plans
+from .. import addons, plans, services
 from ..postai import LABEL as PLATFORM_LABEL, LIMITS as PLATFORM_LIMITS
 from ..deps import Auth, current, require
 from ..security import can as _can
@@ -102,9 +103,39 @@ def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, 
 
 
 def detail(auth: Auth, c: ContentItem) -> dict:
-    revs = auth.scope.all(Revision, Revision.content_id == c.id, order_by=Revision.rev)
-    approvals = {a.revision_id: a for a in auth.scope.all(Approval)}
-    names = {t.id: t.name for t in auth.scope.all(AddonToken)} if any(r.author_kind == "addon" for r in revs) else {}
+    return _rows(auth, [c])[0]
+
+
+def _rows(auth: Auth, items: list[ContentItem], *, all_items: bool = False, compact: bool = False) -> list[dict]:
+    """One serializer for the work list and an individual response. Never load program snapshots here."""
+    if not items:
+        return []
+    scope = auth.scope
+    where = () if all_items else (Revision.content_id.in_([c.id for c in items]),)
+    revs = services.working_revisions(scope) if compact and all_items else scope.all(Revision, *where, order_by=Revision.rev)
+    by_content = defaultdict(list)
+    for r in revs:
+        by_content[r.content_id].append(r)
+    where = () if all_items else (Approval.revision_id.in_([r.id for r in revs]),)
+    approvals = {a.revision_id: a for a in scope.columns(Approval, *where,
+                 fields=(Approval.revision_id, Approval.approved_at, Approval.approved_by))}
+    authors = {r.author_id for r in revs if r.author_kind == "addon"}
+    names = {t.id: t.name for t in scope.columns(AddonToken, AddonToken.id.in_(authors),
+             fields=(AddonToken.id, AddonToken.name))} if authors else {}
+    plan_ids = {c.plan_id for c in items if c.plan_id}
+    selected = scope.all(ContentPlan, ContentPlan.id.in_(plan_ids)) if plan_ids else []
+    plans_by_id = {p["id"]: p for p in plans.rows(scope, selected, items if all_items else None)}
+    placements = _placements(auth, items, {r.id: r.rev for r in revs})
+    rows = [_render(c, by_content[c.id], approvals, names, placements.get(c.id), plans_by_id.get(c.plan_id)) for c in items]
+    if compact:
+        for row in rows:
+            if len(row["revisions"]) < row["latest_rev"]:
+                row["more_history"] = True
+    return rows
+
+
+def _render(c: ContentItem, revs: list[Revision], approvals: dict[int, Approval], names: dict[int, str],
+            placement: dict | None, plan: dict | None) -> dict:
     rows = [revision_row(r, approvals.get(r.id), names) for r in revs]
     for row, r in zip(rows, revs):
         row["title"] = title_of(c, r)  # what this revision goes out with
@@ -114,11 +145,11 @@ def detail(auth: Auth, c: ContentItem) -> dict:
         "created_at": c.created_at.isoformat(), "archived_at": as_utc(c.archived_at).isoformat() if c.archived_at else None, "latest_rev": rows[-1]["rev"] if rows else 0,
         "latest_approved_rev": max(approved) if approved else None, "revisions": rows,
         # what the schedule's post plan suggests for this draft (a suggestion only; a person schedules it)
-        "airs": airs(auth, c),
+        "airs": placement,
         "plan": {"purpose": c.plan_purpose, "at": as_utc(c.suggest_at).isoformat() if c.suggest_at else None,
                  "channels": c.suggest_channels or []} if c.plan_purpose else None,
         # the content plan it belongs to: goal, brief and dates (a post written on its own has a one-item plan)
-        "content_plan": (lambda p: plans.row(auth.scope, p) if p else None)(auth.scope.get(ContentPlan, c.plan_id) if c.plan_id else None),
+        "content_plan": plan,
     }
 
 
@@ -128,45 +159,53 @@ OPEN_ENTRY = ("scheduled", "held", "publishing")
 def airs(auth: Auth, c: ContentItem) -> dict | None:
     """Where a live service stands on the calendar, in one answer the app can show: its one open calendar entry, or
     the weekly-service date it will take once approved, or nothing yet. Posts answer None."""
-    if c.kind != "broadcast" or not c.media_id:
-        return None
-    entries = [e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at)
-               if e.status in OPEN_ENTRY]
+    return _placements(auth, [c]).get(c.id)
+
+
+def _placements(auth: Auth, items: list[ContentItem], revnums: dict[int, int] | None = None) -> dict[int, dict]:
+    from ..series import reserved_for
+
+    scope = auth.scope
+    services = [c for c in items if c.kind == "broadcast" and c.media_id]
+    if not services:
+        return {}
+    entries = scope.all(CalendarEntry, CalendarEntry.content_id.in_([c.id for c in services]),
+                        CalendarEntry.status != "cancelled", order_by=CalendarEntry.scheduled_at)
+    by_content = defaultdict(list)
+    for e in entries:
+        by_content[e.content_id].append(e)
+    if revnums is None:
+        revnums = {r.id: r.rev for r in scope.columns(Revision, Revision.id.in_({e.revision_id for e in entries}),
+                                                  fields=(Revision.id, Revision.rev))} if entries else {}
+    ids = {c.series_id for c in services if c.series_id}
+    series = {s.id: s for s in scope.all(Series, Series.id.in_(ids))} if ids else {}
+    waiting = {c.series_id for c in services if c.series_id in series and not by_content[c.id]}
+    held = reserved_for(scope, waiting)
+    slots = defaultdict(list)
+    if waiting:
+        for x in scope.all(Slot, Slot.series_id.in_(waiting), Slot.status == "open", order_by=Slot.scheduled_at):
+            slots[x.series_id].append(x)
+    return {c.id: _placement(c, by_content[c.id], revnums, series.get(c.series_id), slots[c.series_id], held) for c in services}
+
+
+def _placement(c: ContentItem, entries: list[CalendarEntry], revnums: dict[int, int], s: Series | None,
+               slots: list[Slot], held: set[int]) -> dict:
     if entries:
-        e = entries[0]
-        r = auth.scope.get(Revision, e.revision_id)
-        return {"state": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id, "rev": r.rev if r else None,
-                "series": _series_name(auth, c.series_id), "destinations": e.destinations, "privacy": e.privacy}
-    # Already went out (or tried to): a service airs once, and `series.candidates` never gives it another weekly date,
-    # so say where it went instead of naming an open date it will never take.
-    done = [e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at)
-            if e.status != "cancelled"]
-    if done:
-        e = done[-1]
-        r = auth.scope.get(Revision, e.revision_id)
-        return {"state": "aired", "status": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id,
-                "rev": r.rev if r else None, "series": _series_name(auth, c.series_id), "destinations": e.destinations, "privacy": e.privacy}
-    if c.series_id is not None:
-        s = auth.scope.get(Series, c.series_id)
-        if s is not None and not s.removed_at:
-            floor = as_utc(c.not_before) if c.not_before else None
-            mine = auth.scope.get(Slot, c.slot_id) if c.slot_id else None
-            if mine is not None and mine.series_id == s.id and mine.status == "open":
-                return {"state": "waiting", "at": as_utc(mine.scheduled_at).isoformat(), "slot_id": mine.id, "series": s.name,
-                        "destinations": s.destinations or [], "privacy": s.privacy, "paused": not s.active}
-            from ..series import reserved
-            held = reserved(auth.scope, s)
-            for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "open", order_by=Slot.scheduled_at):
-                if not c.slot_id and x.id not in held and (floor is None or as_utc(x.scheduled_at) >= floor):
-                    return {"state": "waiting", "at": as_utc(x.scheduled_at).isoformat(), "slot_id": x.id, "series": s.name,
-                            "destinations": s.destinations or [], "privacy": s.privacy, "paused": not s.active}
-            return {"state": "no_date", "series": s.name}
-    return {"state": "none"}
-
-
-def _series_name(auth: Auth, series_id: int | None) -> str | None:
-    s = auth.scope.get(Series, series_id) if series_id else None
-    return s.name if s else None
+        # A waiting entry wins. Otherwise a service has already gone out (or tried to), so never project a second date.
+        e = next((x for x in entries if x.status in OPEN_ENTRY), entries[-1])
+        out = {"state": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id, "rev": revnums.get(e.revision_id),
+               "series": s.name if s else None, "destinations": e.destinations, "privacy": e.privacy}
+        if e.status not in OPEN_ENTRY:
+            out.update(state="aired", status=e.status)
+        return out
+    if not s or s.removed_at:
+        return {"state": "none"}
+    floor = as_utc(c.not_before) if c.not_before else None
+    for x in slots:
+        if c.slot_id == x.id or (not c.slot_id and x.id not in held and (floor is None or as_utc(x.scheduled_at) >= floor)):
+            return {"state": "waiting", "at": as_utc(x.scheduled_at).isoformat(), "slot_id": x.id, "series": s.name,
+                    "destinations": s.destinations or [], "privacy": s.privacy, "paused": not s.active}
+    return {"state": "no_date", "series": s.name}
 
 
 def _thumbnail(auth: Auth, media_id: int | None) -> int | None:
@@ -186,8 +225,8 @@ def find_revision(auth: Auth, content_id: int, rev: int) -> Revision:
 
 
 @router.get("")
-def list_content(auth: Auth = Depends(current)):
-    return [detail(auth, c) for c in auth.scope.all(ContentItem, order_by=ContentItem.id.desc())]
+def list_content(auth: Auth = Depends(current), compact: bool = False):
+    return _rows(auth, auth.scope.all(ContentItem, order_by=ContentItem.id.desc()), all_items=True, compact=compact)
 
 
 @router.post("", status_code=201)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -31,19 +32,32 @@ class EntryPatch(BaseModel):
 
 
 def _row(auth: Auth, e: CalendarEntry) -> dict:
-    r = auth.scope.get(Revision, e.revision_id)
-    return {
-        "id": e.id, "content_id": e.content_id, "rev": r.rev if r else None,
+    return _rows(auth, [e])[0]
+
+
+def _rows(auth: Auth, entries: list[CalendarEntry]) -> list[dict]:
+    if not entries:
+        return []
+    scope = auth.scope
+    ids = [e.id for e in entries]
+    revisions = {r.id: r.rev for r in scope.columns(Revision, Revision.id.in_({e.revision_id for e in entries}),
+                                               fields=(Revision.id, Revision.rev))}
+    live = {b.entry_id for b in scope.columns(Broadcast, Broadcast.entry_id.in_(ids), fields=(Broadcast.entry_id,))}
+    deliveries = defaultdict(list)
+    for d in scope.all(Delivery, Delivery.entry_id.in_(ids), order_by=Delivery.id):
+        deliveries[d.entry_id].append(d)
+    return [{
+        "id": e.id, "content_id": e.content_id, "rev": revisions.get(e.revision_id),
         "scheduled_at": as_utc(e.scheduled_at).isoformat(), "destinations": e.destinations, "status": e.status,
-        "note": e.note, "acknowledged_at": as_utc(e.acknowledged_at).isoformat() if e.acknowledged_at else None, "live": auth.scope.one(Broadcast, Broadcast.entry_id == e.id) is not None,
+        "note": e.note, "acknowledged_at": as_utc(e.acknowledged_at).isoformat() if e.acknowledged_at else None, "live": e.id in live,
         "deliveries": [
             {
                 "channel_id": d.channel_id, "status": d.status, "url": d.url, "error": d.error, "attempts": d.attempts,
                 "sent_at": as_utc(d.sent_at).isoformat() if d.sent_at else None,
             }
-            for d in auth.scope.all(Delivery, Delivery.entry_id == e.id, order_by=Delivery.id)
+            for d in deliveries[e.id]
         ],
-    }
+    } for e in entries]
 
 
 def _channels(auth: Auth, ids: list[int]) -> list[int]:
@@ -79,7 +93,7 @@ def list_entries(since: datetime | None = None, until: datetime | None = None, a
         where.append(CalendarEntry.scheduled_at >= _aware(since))
     if until:
         where.append(CalendarEntry.scheduled_at < _aware(until))
-    return [_row(auth, e) for e in auth.scope.all(CalendarEntry, *where, order_by=CalendarEntry.scheduled_at)]
+    return _rows(auth, auth.scope.all(CalendarEntry, *where, order_by=CalendarEntry.scheduled_at))
 
 
 def _live_channels(request: Request, auth: Auth, ids: list[int]) -> None:

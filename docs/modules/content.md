@@ -43,3 +43,11 @@ A new link selects the approved version when there is one. Choosing the current 
 Each open and new range request checks the selection against current restrictions. A missing, changed or restricted file suspends the preview. The original stays available inside the team library. A preview shows the recording without separate intros and closings. For a protected service use a checked Plan B copy. A post that references restricted source media fails before sending and the temporary provider URL also stops serving it. Completed deliveries and copies already downloaded cannot be recalled.
 
 Check on a test destination with a draft above a waiting approval. Share each version separately and change the draft again. Compare the words and permitted files. Add a hide and confirm old links stop playing, then revoke the links. Tests live in `test_fixed_preview.py`, `test_share.py` and `web/tests/test_review_flow.py`.
+
+## Bounded work list reads (Dec 13, 2026)
+
+Content, plans, calendar entries and schedules read related rows together inside the signed-in organization's Scope. Calendar rows include all receipts. A filled service shows its booked title and an open reservation shows the candidate title. The full content list keeps its existing API contract. The web app requests `?compact=true`, keeping the original, latest, approved and calendar versions. When a detail view needs intervening edits it loads the individual item. One in-flight refresh owns the list. A save during a read queues a fresh read, routine polling pauses in a hidden tab, and a visible tab catches up. A failed refresh shows a retry message.
+
+The synthetic 500-post test measured 13 SELECTs for the full list and calendar together compared with 2,508 in the previous branch state. This is a local SQLite result. `test_list_queries.py` also checks two organizations, content plans, delivery outcomes, detail parity, bounded series reads and revision history.
+
+Check after deployment with two tabs. Leave one in the background, save an edit in the other and return. Check the latest title, the earlier drafts in History and the booked version on the calendar.

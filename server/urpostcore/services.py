@@ -13,7 +13,7 @@ weekly-schedule slot, a broadcast), so nothing that airs moved. What is new:
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from . import airs as airs_mod
@@ -46,6 +46,18 @@ def ensure(scope: Scope, c: ContentItem) -> Service | None:
         return None
     s = scope.one(Service, Service.content_id == c.id)
     return s if s is not None else scope.add(Service(content_id=c.id))
+
+
+def working_revisions(scope: Scope) -> list[Revision]:
+    """Keep the original (source attribution), latest, every approval and any version named on the calendar.
+
+    Older unapproved intermediate edits are still returned by the full list and individual history endpoints.
+    """
+    latest = scope.select(Revision).with_only_columns(Revision.content_id, func.max(Revision.rev)).group_by(Revision.content_id)
+    approved = scope.select(Approval).with_only_columns(Approval.revision_id)
+    calendar = scope.select(CalendarEntry).with_only_columns(CalendarEntry.revision_id)
+    return scope.all(Revision, (Revision.rev == 1) | tuple_(Revision.content_id, Revision.rev).in_(latest) |
+                     Revision.id.in_(approved) | Revision.id.in_(calendar), order_by=Revision.rev)
 
 
 def revisions(scope: Scope, c: ContentItem) -> tuple[list[Revision], set[int]]:

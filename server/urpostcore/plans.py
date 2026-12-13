@@ -7,6 +7,7 @@ nothing: each item is still its own content with revisions an Admin approves.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
@@ -46,8 +47,8 @@ def _day(scope, v: str | None) -> datetime | None:  # noqa: ANN001
     return datetime.combine(d, time(0, 0), tzinfo=_tz(scope))
 
 
-def day_of(scope, d: datetime | None) -> str | None:  # noqa: ANN001
-    return as_utc(d).astimezone(_tz(scope)).date().isoformat() if d else None
+def day_of(scope, d: datetime | None, tz: ZoneInfo | None = None) -> str | None:  # noqa: ANN001
+    return as_utc(d).astimezone(tz or _tz(scope)).date().isoformat() if d else None
 
 
 def apply(scope, p: ContentPlan, body: PlanIn) -> None:  # noqa: ANN001
@@ -87,11 +88,21 @@ def dates_words(scope, p: ContentPlan) -> str:  # noqa: ANN001
     return f"from {fmt(a)}" if a else (f"until {fmt(b)}" if b else "")
 
 
+def rows(scope, plans: list[ContentPlan], items: list[ContentItem] | None = None) -> list[dict]:  # noqa: ANN001
+    if not plans:
+        return []
+    if items is None:
+        items = scope.columns(ContentItem, ContentItem.plan_id.in_([p.id for p in plans]),
+                          fields=(ContentItem.plan_id, ContentItem.archived_at))
+    counts = Counter(c.plan_id for c in items if not c.archived_at)
+    tz = _tz(scope)
+    return [{"id": p.id, "kind": p.kind, "name": p.name, "goal": p.goal, "brief": p.brief,
+             "starts_on": day_of(scope, p.starts_on, tz), "ends_on": day_of(scope, p.ends_on, tz), "channels": p.channels or [],
+             "items": counts[p.id], "archived": bool(p.archived_at)} for p in plans]
+
+
 def row(scope, p: ContentPlan) -> dict:  # noqa: ANN001
-    items = scope.all(ContentItem, ContentItem.plan_id == p.id)
-    return {"id": p.id, "kind": p.kind, "name": p.name, "goal": p.goal, "brief": p.brief,
-            "starts_on": day_of(scope, p.starts_on), "ends_on": day_of(scope, p.ends_on), "channels": p.channels or [],
-            "items": len([c for c in items if not c.archived_at]), "archived": bool(p.archived_at)}
+    return rows(scope, [p])[0]
 
 
 def for_ai(scope, p: ContentPlan | None) -> dict | None:  # noqa: ANN001

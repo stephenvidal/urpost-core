@@ -40,6 +40,7 @@ export type Content = {
   archived_at: string | null
   latest_rev: number
   latest_approved_rev: number | null
+  more_history?: boolean
   revisions: Revision[]
   airs?: Airs | null
   plan?: { purpose: PlanLine['purpose']; at: string | null; channels: number[] } | null
@@ -510,7 +511,8 @@ export const api = {
   setup: (b: Record<string, string>) => call('POST', '/api/setup', b),
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),
   logout: () => call('POST', '/api/auth/logout'),
-  content: () => call<Content[]>('GET', '/api/content'),
+  content: () => call<Content[]>('GET', '/api/content?compact=true'),
+  contentHistory: (id: number) => call<Content>('GET', `/api/content/${id}`),
   createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
   useAsService: (media_id: number, slot_id?: number, expected_key?: string) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id, expected_key } : {}) }),

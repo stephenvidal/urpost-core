@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -98,13 +100,13 @@ def _details_key(x: Slot, s: Series, words: tuple, chosen: dict | None) -> str:
 
 
 def _slot_row(auth: Auth, x: Slot) -> dict:
-    e = auth.scope.get(CalendarEntry, x.entry_id) if x.entry_id else None
-    c = auth.scope.get(ContentItem, e.content_id) if e else None
     sr = auth.scope.get(Series, x.series_id)
-    tz = svc.org_tz(auth.scope.db, auth.scope.org_id)
+    rows, _ = _slot_rows(auth, [x], {sr.id: sr} if sr else {})
+    return rows[x.id]
+
+
+def _slot_data(x: Slot, sr: Series | None, tz: ZoneInfo, title: str | None, chosen: dict | None) -> dict:
     words = svc.slot_words(sr, x, tz) if sr else (None, None)
-    chosen = _chosen(auth, x) if x.status == "open" else None
-    rev = auth.scope.get(Revision, e.revision_id) if e else None
     return {
         "default_title": words[0], "speaker": sr.default_speaker if sr else None, "description": words[1],
         "prefill_title": x.prefill_title, "prefill_description": x.prefill_description,
@@ -112,32 +114,77 @@ def _slot_row(auth: Auth, x: Slot) -> dict:
         "schedule_title": svc.fill_text(sr.default_title, as_utc(x.scheduled_at), tz) if sr else None,
         "schedule_description": svc.fill_text(sr.default_description, as_utc(x.scheduled_at), tz) if sr and x.prefill_description else None,
         "id": x.id, "series_id": x.series_id, "scheduled_at": as_utc(x.scheduled_at).isoformat(), "status": x.status,
-        "entry_id": x.entry_id, "note": x.note, "title": title_of(c, rev) if c else None, "chosen": chosen,
+        "entry_id": x.entry_id, "note": x.note, "title": title, "chosen": chosen,
     }
 
 
-def _chosen(auth: Auth, x: Slot) -> dict | None:
-    """The service a person chose for this open date, still waiting (usually for approval)."""
-    for c in auth.scope.all(ContentItem, ContentItem.slot_id == x.id, ContentItem.archived_at.is_(None)):
-        if c.series_id == x.series_id:
-            return {"content_id": c.id, "title": title_of(c, svc.latest(auth.scope, c.id))}
-    return None
+def _slot_rows(auth: Auth, slots: list[Slot], series: dict[int, Series]) -> tuple[dict[int, dict], dict[int, list[int]]]:
+    """Use the calendar version for a filled date and the latest words for a reserved, open date."""
+    scope = auth.scope
+    tz = svc.org_tz(scope.db, scope.org_id)
+    entry_ids = {x.entry_id for x in slots if x.entry_id}
+    entries = {e.id: e for e in scope.columns(CalendarEntry, CalendarEntry.id.in_(entry_ids),
+               fields=(CalendarEntry.id, CalendarEntry.content_id, CalendarEntry.revision_id))} if entry_ids else {}
+    condition = ContentItem.series_id.in_(series) & ContentItem.archived_at.is_(None)
+    if entries:
+        condition |= ContentItem.id.in_({e.content_id for e in entries.values()})
+    items = scope.columns(ContentItem, condition, order_by=ContentItem.id, fields=(
+        ContentItem.id, ContentItem.title, ContentItem.series_id, ContentItem.slot_id, ContentItem.archived_at))
+    by_id = {c.id: c for c in items}
+    tagged, reserved = defaultdict(list), {}
+    open_ids = {x.id for x in slots if x.status == "open"}
+    for c in items:
+        if c.archived_at is None and c.series_id in series:
+            tagged[c.series_id].append(c.id)
+            if c.slot_id in open_ids:
+                reserved.setdefault((c.series_id, c.slot_id), c)
+    latest, pinned = {}, {}
+    if entries or reserved:
+        where = (Revision.id.in_({e.revision_id for e in entries.values()}) |
+                 Revision.content_id.in_({c.id for c in reserved.values()}))
+        for r in scope.columns(Revision, where, order_by=Revision.rev, fields=(Revision.id, Revision.content_id, Revision.title)):
+            latest[r.content_id] = r
+            pinned[r.id] = r
+    rows = {}
+    for x in slots:
+        e = entries.get(x.entry_id)
+        c = by_id.get(e.content_id) if e else None
+        title = title_of(c, pinned.get(e.revision_id)) if c else None
+        waiting = reserved.get((x.series_id, x.id))
+        chosen = {"content_id": waiting.id, "title": title_of(waiting, latest.get(waiting.id))} if waiting else None
+        rows[x.id] = _slot_data(x, series.get(x.series_id), tz, title, chosen)
+    return rows, tagged
 
 
-def _row(auth: Auth, s: Series, with_slots: bool = True) -> dict:
-    slots = [x for x in auth.scope.all(Slot, Slot.series_id == s.id, order_by=Slot.scheduled_at)
-             if as_utc(x.scheduled_at) >= now()][:SHOW_SLOTS] if with_slots else []
-    tagged = auth.scope.all(ContentItem, ContentItem.series_id == s.id, ContentItem.archived_at.is_(None))
+def _row(auth: Auth, s: Series) -> dict:
+    return _rows(auth, [s])[0]
+
+
+def _rows(auth: Auth, series: list[Series]) -> list[dict]:
+    if not series:
+        return []
+    by_id = {s.id: s for s in series}
+    by_series = defaultdict(list)
+    for x in auth.scope.all(Slot, Slot.series_id.in_(by_id), Slot.scheduled_at >= now(), order_by=Slot.scheduled_at):
+        if len(by_series[x.series_id]) < SHOW_SLOTS:
+            by_series[x.series_id].append(x)
+    rows, tagged = _slot_rows(auth, [x for group in by_series.values() for x in group], by_id)
+    ids = {s.look_design_id for s in series if s.look_design_id}
+    designs = {d.id for d in auth.scope.columns(Design, Design.id.in_(ids), fields=(Design.id,))} if ids else set()
+    return [_series_data(s, tagged[s.id], [rows[x.id] for x in by_series[s.id]], designs) for s in series]
+
+
+def _series_data(s: Series, tagged: list[int], slots: list[dict], designs: set[int]) -> dict:
     return {
         "id": s.id, "name": s.name, "weekday": s.weekday, "time": s.time, "destinations": s.destinations,
         "privacy": s.privacy, "active": s.active, "kind": s.kind, "one_date": s.one_date,
         "default_title": s.default_title, "default_speaker": s.default_speaker, "default_description": s.default_description,
         "recording_cadence": s.recording_cadence or "off",
         # A look whose design was deleted is simply gone; nothing else changes.
-        "look_design_id": s.look_design_id if s.look_design_id and auth.scope.get(Design, s.look_design_id) else None,
+        "look_design_id": s.look_design_id if s.look_design_id in designs else None,
         "post_plan": s.post_plan,
-        "tagged": [c.id for c in tagged],
-        "slots": [_slot_row(auth, x) for x in slots],
+        "tagged": tagged,
+        "slots": slots,
     }
 
 
@@ -154,7 +201,7 @@ def _work(request: Request, auth: Auth) -> None:
 
 @router.get("")
 def list_series(auth: Auth = Depends(current)):
-    return [_row(auth, s) for s in svc.live_series(auth.scope)]
+    return _rows(auth, svc.live_series(auth.scope))
 
 
 @router.post("", status_code=201)

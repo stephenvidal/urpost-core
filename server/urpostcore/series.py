@@ -158,11 +158,17 @@ def adopt(scope: Scope, s: Series) -> None:
 
 def reserved(scope: Scope, s: Series) -> set[int]:
     """Open dates of this series a person chose for one particular service that isn't on the calendar yet."""
-    out = set()
-    for c in scope.all(ContentItem, ContentItem.series_id == s.id, ContentItem.slot_id.is_not(None), ContentItem.archived_at.is_(None)):
-        if not any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
-            out.add(c.slot_id)
-    return out
+    return reserved_for(scope, {s.id})
+
+
+def reserved_for(scope: Scope, series_ids: set[int]) -> set[int]:
+    """Find reservations without a query for every candidate or open date."""
+    if not series_ids:
+        return set()
+    scheduled = scope.select(CalendarEntry).with_only_columns(CalendarEntry.content_id).where(CalendarEntry.status != "cancelled")
+    items = scope.columns(ContentItem, ContentItem.series_id.in_(series_ids), ContentItem.slot_id.is_not(None),
+                      ContentItem.archived_at.is_(None), ContentItem.id.not_in(scheduled), fields=(ContentItem.slot_id,))
+    return {c.slot_id for c in items}
 
 
 def fill(scope: Scope, bcaster, now: datetime) -> int:  # noqa: ANN001
