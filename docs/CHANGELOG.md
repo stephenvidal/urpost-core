@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- Prepare a title and description for one upcoming date, even before the recording arrives ([services](modules/services.md#prepare-a-date-before-recording-dec-13-2026)).
 - A producer can open Services immediately after signing in, even during a slow database write ([org](modules/org.md#first-request-after-sign-in-dec-13-2026)).
 
 ## Dec 11, 2026

@@ -93,6 +93,11 @@ export type Slot = {
   default_title?: string | null
   speaker?: string | null
   description?: string | null
+  prefill_title?: string | null
+  prefill_description?: string | null
+  schedule_title?: string | null
+  schedule_description?: string | null
+  details_key: string
   chosen?: { content_id: number; title: string } | null
 }
 export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
@@ -499,7 +504,7 @@ export const api = {
   content: () => call<Content[]>('GET', '/api/content'),
   createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
-  useAsService: (media_id: number, slot_id?: number) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id } : {}) }),
+  useAsService: (media_id: number, slot_id?: number, expected_key?: string) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id, expected_key } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
   setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
   setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),
@@ -633,7 +638,10 @@ export const api = {
   removeFeed: (id: number) => call('DELETE', `/api/streambox/feeds/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
-  useSlot: (id: number, content_id: number) => call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id }),
+  saveSlotDetails: (slot: Slot, title: string | null, description: string | null) =>
+    call<Slot>('PATCH', `/api/series/slots/${slot.id}/details`, { expected_key: slot.details_key, title, description }),
+  useSlot: (id: number, content_id: number, review?: { expected_key: string; expected_rev: number; apply_details?: boolean }) =>
+    call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id, ...review }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),

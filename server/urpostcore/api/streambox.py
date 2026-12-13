@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .. import streambox as sb
 from ..deps import Auth, current, get_db, require
 from ..models import ContentItem, MediaItem, Revision, ServerState, Series, Slot, StreamboxFeed, StreamboxKey, as_utc, now
-from ..series import fill_text, org_tz
+from ..series import org_tz, slot_words
 
 router = APIRouter(prefix="/api/streambox", tags=["streambox"])
 
@@ -209,17 +209,22 @@ class EarlierIn(BaseModel):
 @router.post("/slots/{slot_id}/earlier", status_code=201)
 def use_earlier(slot_id: int, body: EarlierIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     """A missed week: air an earlier recording instead. It becomes a new draft (same video) that an admin approves."""
+    auth.scope.lock_slot(slot_id)
     x = auth.scope.get(Slot, slot_id)
     s = auth.scope.get(Series, x.series_id) if x else None
-    if x is None or s is None or x.status != "open" or as_utc(x.scheduled_at) <= now():
+    if x is None or s is None or s.removed_at or not s.active or x.status != "open" or as_utc(x.scheduled_at) <= now():
         raise HTTPException(409, "Only a coming date that is still waiting for a recording can take one")
     old = auth.scope.get(ContentItem, body.content_id)
     if old is None or old.kind != "broadcast" or old.media_id is None or old.archived_at:
         raise HTTPException(422, "Choose an earlier live recording")
     tz = org_tz(auth.scope.db, auth.org_id)
-    c = auth.scope.add(ContentItem(kind="broadcast", title=old.title, media_id=old.media_id, series_id=s.id,
-                                   not_before=as_utc(x.scheduled_at) - timedelta(minutes=1), created_by=auth.user.id))
-    auth.scope.add(Revision(content_id=c.id, rev=1, body=fill_text(s.default_description, as_utc(x.scheduled_at), tz) or "",
+    if auth.scope.one(ContentItem, ContentItem.slot_id == x.id, ContentItem.archived_at.is_(None)):
+        raise HTTPException(409, "A recording is already chosen for this date")
+    _, description = slot_words(s, x, tz)
+    c = auth.scope.add(ContentItem(kind="broadcast", title=x.prefill_title or old.title, media_id=old.media_id,
+                                   series_id=s.id, slot_id=x.id, not_before=as_utc(x.scheduled_at) - timedelta(minutes=1),
+                                   created_by=auth.user.id))
+    auth.scope.add(Revision(content_id=c.id, rev=1, body=description or "",
                             data={"speaker": s.default_speaker} if s.default_speaker else {}, author_id=auth.user.id))
     auth.scope.audit("streambox.earlier", str(c.id), slot_id=x.id, from_content=old.id)
     return {"content_id": c.id}

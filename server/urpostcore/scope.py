@@ -54,6 +54,11 @@ class Scope:
         self.db.execute(update(MediaItem).where(MediaItem.org_id == self.org_id, MediaItem.id == id_)
                         .values(id=MediaItem.id))
 
+    def lock_slot(self, id_: int) -> None:
+        """Read the date and its prepared words under the same SQLite write lock as the subsequent change."""
+        from .models import Slot
+        self.db.execute(update(Slot).where(Slot.org_id == self.org_id, Slot.id == id_).values(id=Slot.id))
+
     def add(self, obj: T) -> T:
         self._check(type(obj))
         obj.org_id = self.org_id  # type: ignore[attr-defined]

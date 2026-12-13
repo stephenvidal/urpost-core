@@ -81,15 +81,28 @@ def generate(scope: Scope, now: datetime) -> int:
 
 
 def reschedule(scope: Scope, s: Series, now: datetime) -> None:
-    """After the weekday or time changed: empty future slots are dropped and remade; filled ones stay as they are."""
+    """Remake empty weeks. Keep a prepared date's identity through a time change or pause. Never silently
+    move its words to another day. A date already reserved for a recording keeps its original time."""
+    tz = org_tz(scope.db, scope.org_id)
+    upcoming = {at.astimezone(tz).date(): at for at in occurrences(s, tz, now)}
+    occupied = {as_utc(x.scheduled_at) for x in scope.all(Slot, Slot.series_id == s.id)}
+    kept = reserved(scope, s)
     for slot in scope.all(Slot, Slot.series_id == s.id, Slot.status == "open"):
-        if as_utc(slot.scheduled_at) > now:
+        at = as_utc(slot.scheduled_at)
+        if at <= now or slot.id in kept:
+            continue
+        if slot.prefill_title or slot.prefill_description:
+            target = upcoming.get(at.astimezone(tz).date())
+            if target and target not in occupied:
+                slot.scheduled_at = target
+                occupied.add(target)
+        else:
             scope.db.delete(slot)
     scope.db.flush()
     generate(scope, now)
 
 
-def _latest(scope: Scope, content_id: int) -> Revision | None:
+def latest(scope: Scope, content_id: int) -> Revision | None:
     revs = scope.all(Revision, Revision.content_id == content_id)
     return max(revs, key=lambda r: r.rev) if revs else None
 
@@ -106,7 +119,7 @@ def candidates(scope: Scope, bcaster, series_id: int) -> list[tuple[ContentItem,
         # recording here would bring it back every minute while the storage rules send it away again (Dec 5-7, 2026).
         if any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
             continue
-        r = _latest(scope, c.id)
+        r = latest(scope, c.id)
         if r is None or scope.one(Approval, Approval.revision_id == r.id) is None:
             continue  # an edit in progress waits until a person approves it
         m = bcaster.live_media(scope.db, c, r)  # the file the approved revision airs (its own, e.g. a replacement)
@@ -252,3 +265,10 @@ def fill_text(text: str | None, at: datetime, tz: ZoneInfo) -> str | None:
         return text
     local = at.astimezone(tz)
     return text.replace("{date}", f"{local:%B} {local.day}, {local.year}")
+
+
+def slot_words(s: Series, slot: Slot, tz: ZoneInfo) -> tuple[str | None, str | None]:
+    """One date's words win field by field. The template date is always the *air* date in the church's zone."""
+    at = as_utc(slot.scheduled_at)
+    return (slot.prefill_title or fill_text(s.default_title, at, tz),
+            slot.prefill_description or fill_text(s.default_description, at, tz))

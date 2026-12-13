@@ -38,6 +38,7 @@ class ServiceIn(BaseModel):
     title: str = ""
     series_id: int | None = None  # a recurring service this recording is meant for
     slot_id: int | None = None  # one open date of that service: it airs on that date, not an earlier one
+    expected_key: str | None = None  # only use the date and words seen when choosing a recording
 
 
 class SeriesTag(BaseModel):
@@ -265,8 +266,10 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
         return {**detail(auth, c), "created": False}
     series = slot = None
     if body.slot_id is not None:
+        if not _can(auth.role, "schedule.edit"):
+            raise HTTPException(403, "Only owners, admins and producers can pick a service")
         slot = auth.scope.get(Slot, body.slot_id)
-        if slot is None or slot.status != "open":
+        if slot is None or slot.status != "open" or as_utc(slot.scheduled_at) <= now():
             raise HTTPException(409, "That date is no longer open")
         body.series_id = slot.series_id
     if body.series_id is not None:
@@ -274,26 +277,38 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
             raise HTTPException(403, "Only owners, admins and producers can pick a service")
         _series_for(auth, "broadcast", body.series_id)
         series = auth.scope.get(Series, body.series_id)
+        if slot:
+            from .series import _slot_row
+            row = _slot_row(auth, slot)
+            if not series.active or (body.expected_key is not None and row["details_key"] != body.expected_key):
+                raise HTTPException(409, "The date changed. Reopen it and choose the recording again.")
+            if row["chosen"] and body.expected_key is None:
+                raise HTTPException(409, "A recording is already chosen. Change the video from Services.")
+            if row["chosen"]:
+                auth.scope.get(ContentItem, row["chosen"]["content_id"]).slot_id = None
     if m.kind != "recording":
         m.kind = "recording"  # an upload whose type the browser didn't name
     tz = svc.org_tz(auth.scope.db, auth.scope.org_id)
+    prepared_title, description = svc.slot_words(series, slot, tz) if slot else (None, series.default_description if series else "")
     title = body.title.strip()
     if not title:
         from ..broadcast.engine import SOUND_EXT
         stem = m.title.rsplit(".", 1)[0] if m.title.lower().endswith(tuple("." + e for e in VIDEO_EXT + SOUND_EXT)) else m.title
-        title = (svc.fill_text(series.default_title, as_utc(slot.scheduled_at), tz) if series and slot and series.default_title else None) or stem
+        title = prepared_title or stem
     c = auth.scope.add(ContentItem(kind="broadcast", title=title[:300], media_id=m.id, series_id=series.id if series else None,
                                    not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None,
                                    slot_id=slot.id if slot else None, created_by=auth.user.id))
     speaker = series.default_speaker if series else None
-    auth.scope.add(Revision(content_id=c.id, rev=1, body=(svc.fill_text(series.default_description, as_utc(slot.scheduled_at), tz) if series and slot else series.default_description if series else "") or "",
+    auth.scope.add(Revision(content_id=c.id, rev=1, body=description or "",
                             data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
     auth.scope.audit("content.from_media", str(c.id), media_id=m.id, series=series.id if series else None, slot=slot.id if slot else None)
     problem = "Sound only: make its cinematic version and approve that to air it." if sound else \
         live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
     if series is not None:
         svc.tick_org(auth.scope, request.app.state.broadcaster)
-    return {**detail(auth, c), "created": True, "format_problem": problem or None}
+    result = {**detail(auth, c), "created": True, "format_problem": problem or None}
+    auth.scope.db.commit()
+    return result
 
 
 @router.put("/{content_id}/series")

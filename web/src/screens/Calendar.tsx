@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { api, can, type Entry } from '../api'
+import { api, can, type Entry, type Series, type Slot } from '../api'
 import { useStore } from '../store'
-import { OpenSlots, SchedulesPanel } from './Services'
+import { SlotDetails } from './SlotDetails'
+import { OpenSlot, SchedulesPanel } from './Services'
 import { ScheduleWizard } from './ScheduleWizard'
 import { StreamboxCard } from './Streambox'
 import { dateLong, dayKey, ChannelTag, Empty, Field, Glyph, Icon, isoToZoned, Notice, PageHead, Pill, Sheet, Skeleton, Tabs, timeOf, useDo, useLoad, useToast, zonedToIso, type Tone } from '../ui'
@@ -11,15 +12,20 @@ const VIEWS: { id: View; label: string }[] = [{ id: 'upcoming', label: 'Upcoming
 const TONE: Record<Entry['status'], Tone> = { scheduled: 'gold', publishing: 'gold', published: 'ok', partial: 'warn', failed: 'bad', held: 'warn', cancelled: '' }
 const LABEL: Record<Entry['status'], string> = { scheduled: 'Scheduled', publishing: 'Sending', published: 'Sent', partial: 'Partly sent', failed: 'Failed', held: 'Held', cancelled: 'Cancelled' }
 
-/** Older broadcasts stored times as "…+00:00Z", which Date can't read; drop the stray Z. */
+type Upcoming = Entry | { s: Series; slot: Slot; scheduled_at: string }
 
 export function ServicesScreen() {
   const { me, content, entries, channels, ready, open, clearOpen, go } = useStore()
   const [view, setView] = useState<View>('upcoming')
+  const dates = useLoad(() => api.series())
   const [entryId, setEntryId] = useState<number | null>(null)
   const [scheduling, setScheduling] = useState<boolean | number | 'classic'>(false)
   const tz = me.org.timezone
-  const title = (id: number) => content.find((c) => c.id === id)?.title || `Content ${id}`
+  const byId = new Map(content.map((c) => [c.id, c]))
+  const title = (e: Entry) => {
+    const c = byId.get(e.content_id)
+    return c?.revisions.find((r) => r.rev === e.rev)?.title || c?.title || `Content ${e.content_id}`
+  }
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
   const tag = (id: number) => <ChannelTag key={id} provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={18} />
 
@@ -31,11 +37,16 @@ export function ServicesScreen() {
 
   // Finished either way: a partly sent or failed entry is in the past and waits on Today, not in Upcoming.
   const done = (e: Entry) => ['published', 'partial', 'failed', 'cancelled'].includes(e.status)
-  const shown = entries.filter((e) => (view === 'upcoming' ? !done(e) : view === 'past' ? done(e) : false))
-    .sort((a, b) => (+new Date(a.scheduled_at) - +new Date(b.scheduled_at)) * (view === 'past' ? -1 : 1))
-  const days = shown.reduce<{ key: string; at: string; items: Entry[] }[]>((acc, e) => {
+  const shown: Upcoming[] = entries.filter((e) => view === 'upcoming' ? !done(e) : view === 'past' && done(e))
+  if (view === 'upcoming') for (const s of dates.data ?? []) {
+    if (s.active) for (const slot of s.slots) {
+      if (slot.status === 'open') shown.push({ s, slot, scheduled_at: slot.scheduled_at })
+    }
+  }
+  shown.sort((a, b) => (+new Date(a.scheduled_at) - +new Date(b.scheduled_at)) * (view === 'past' ? -1 : 1))
+  const days = shown.reduce<{ key: string; at: string; items: Upcoming[] }[]>((acc, e) => {
     const k = dayKey(e.scheduled_at, tz)
-    const g = acc.find((x) => x.key === k)
+    const g = acc[acc.length - 1]?.key === k ? acc[acc.length - 1] : undefined
     if (g) g.items.push(e); else acc.push({ key: k, at: e.scheduled_at, items: [e] })
     return acc
   }, [])
@@ -49,12 +60,12 @@ export function ServicesScreen() {
       </PageHead>
       <Tabs label="Services" tabs={VIEWS} value={view} onChange={setView} />
       {view === 'upcoming' && <StreamboxCard />}
-      {view === 'upcoming' && <OpenSlots />}
-      {view === 'schedules' && <SchedulesPanel />}
-      {view === 'month' && <MonthView onOpen={(id) => { const x = entries.find((v) => v.id === id); if (x?.live) go('service', { content: x.content_id }); else setEntryId(id) }} />}
+      {dates.error && view !== 'past' && <Notice tone="warn">{dates.error} <button className="btn sm" onClick={() => void dates.reload()}>Reload</button></Notice>}
+      {view === 'schedules' && <SchedulesPanel list={dates} />}
+      {view === 'month' && <MonthView dates={dates} title={title} onOpen={(id) => { const x = entries.find((v) => v.id === id); if (x?.live) go('service', { content: x.content_id }); else setEntryId(id) }} />}
 
       {view !== 'schedules' && view !== 'month' && (!ready ? <Skeleton rows={3} /> : days.length === 0 ? (
-        view === 'upcoming' ? (
+        view === 'upcoming' ? !dates.data ? null : (
           <Empty icon="calendar" title="No services coming up" action={can(me, 'schedule.edit') ? (
             <div className="cluster"><button className="btn primary" onClick={() => setView('schedules')}><Icon name="plus" size={18} />Add a weekly schedule</button>
               <button className="btn" onClick={() => setScheduling(true)}>Schedule one service</button></div>) : undefined}>
@@ -66,25 +77,27 @@ export function ServicesScreen() {
         const mon = new Date(Date.UTC(2000, Number(m) - 1, 1)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })
         return (
           <section key={d.key} className={`day ${d.key === todayKey ? 'today' : ''}`} aria-label={dateLong(d.at, tz)}>
-            <div className="date"><b>{Number(dd)}</b><span>{mon}</span></div>
+            <div className="date"><b>{Number(dd)}</b><span>{mon}</span><strong>{dateLong(d.at, tz)}</strong></div>
             <div className="list">
-              {d.items.map((e) => (
-                <button className="row" key={e.id} onClick={() => (e.live ? go('service', { content: e.content_id }) : setEntryId(e.id))}>
+              {d.items.map((e) => 'slot' in e
+                ? <OpenSlot key={`slot-${e.slot.id}`} x={e.slot} s={e.s} reload={dates.reload} />
+                : <button className="row calendar-entry" key={e.id} onClick={() => (e.live ? go('service', { content: e.content_id }) : setEntryId(e.id))}>
                   <span className="time">{timeOf(e.scheduled_at, tz)}</span>
                   <span className="row-main">
-                    <span className="row-title">{title(e.content_id)}</span>
+                    <span className={e.live ? 'slot-title' : 'row-title'}>{title(e)}</span>
+                    {e.live && e.rev && <span className="faint">Revision {e.rev}{(byId.get(e.content_id)?.latest_rev ?? 0) > e.rev && e.status === 'scheduled'  ? ' airs unless a newer version is approved' : ''}</span>}
                     <span className="faint ctags">{e.destinations.length ? e.destinations.map(tag) : 'No channel'}</span>
                   </span>
-                  <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && <Pill tone={e.status === 'publishing' ? 'live' : ''}>Live</Pill>}<Pill tone={TONE[e.status]}>{LABEL[e.status]}</Pill></span>
+                  <span className="stack-s" style={{ alignItems: 'flex-end' }}>{e.live && e.status !== 'publishing' && <Pill>Service</Pill>}<Pill tone={e.live && e.status === 'publishing' ? 'live' : TONE[e.status]}>{e.live && e.status === 'publishing' ? 'On air' : LABEL[e.status]}</Pill></span>
                 </button>
-              ))}
+              )}
             </div>
           </section>
         )
       }))}
 
       {current && <EntrySheet e={current} onClose={() => setEntryId(null)} />}
-      {scheduling === true && <ScheduleWizard onClose={() => setScheduling(false)} onClassic={() => setScheduling('classic')} />}
+      {scheduling === true && <ScheduleWizard onClose={() => { setScheduling(false); void dates.reload() }} onClassic={() => setScheduling('classic')} />}
       {(typeof scheduling === 'number' || scheduling === 'classic') && <ScheduleSheet start={typeof scheduling === 'number' ? scheduling : undefined} onClose={() => setScheduling(false)} onOpenEntry={(id) => { setScheduling(false); setEntryId(id) }} />}
     </>
   )
@@ -247,20 +260,29 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
 }
 
 /** A month at a glance: services on their day, and open dates from the schedules. */
-function MonthView({ onOpen }: { onOpen: (id: number) => void }) {
-  const { me, entries, content } = useStore()
+function MonthView({ dates, title, onOpen }: { dates: ReturnType<typeof useLoad<Series[]>>; title: (entry: Entry) => string; onOpen: (id: number) => void }) {
+  const { me, entries, go } = useStore()
+  const [editing, setEditing] = useState<{ series: Series; slot: Slot } | null>(null)
+  const close = () => { setEditing(null); void dates.reload() }
   const tz = me.org.timezone
   const [offset, setOffset] = useState(0)
-  const series = useLoad(() => api.series())
-  const base = new Date(); base.setDate(1); base.setMonth(base.getMonth() + offset)
+  const today = dayKey(new Date().toISOString(), tz)
+  const [year, month] = today.split('-').map(Number)
+  const base = new Date(year, month - 1 + offset, 1)
   const y = base.getFullYear(), m = base.getMonth()
   const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate()
   const key = (d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-  const byDay = new Map<string, { id?: number; label: string; tone: Tone }[]>()
-  const push = (k: string, v: { id?: number; label: string; tone: Tone }) => byDay.set(k, [...(byDay.get(k) ?? []), v])
-  for (const e of entries.filter((x) => x.status !== 'cancelled')) push(dayKey(e.scheduled_at, tz), { id: e.id, label: content.find((c) => c.id === e.content_id)?.title || 'Service', tone: e.live ? 'live' : 'ok' })
-  for (const s of series.data ?? []) for (const x of s.slots.filter((q) => q.status === 'open')) push(dayKey(x.scheduled_at, tz), { label: `${x.default_title || s.name} (open)`, tone: 'warn' })
-  const today = dayKey(new Date().toISOString(), tz)
+  type Cell = { open?: () => void; label: string; tone: Tone }
+  const byDay = new Map<string, Cell[]>()
+  const push = (k: string, v: Cell) => byDay.set(k, [...(byDay.get(k) ?? []), v])
+  for (const e of entries.filter((x) => x.status !== 'cancelled')) {
+    push(dayKey(e.scheduled_at, tz), { open: () => onOpen(e.id), label: title(e), tone: e.live && e.status === 'publishing' ? 'live' : TONE[e.status] || 'ok' })
+  }
+  for (const series of dates.data ?? []) for (const slot of series.slots.filter((q) => q.status === 'open')) {
+    const open = slot.chosen ? () => go('service', { content: slot.chosen!.content_id })
+      : can(me, 'schedule.edit') ? () => setEditing({ series, slot }) : undefined
+    push(dayKey(slot.scheduled_at, tz), { open, label: `${slot.chosen?.title || slot.default_title || series.name} (${slot.chosen ? 'chosen' : 'open'})`, tone: 'warn' })
+  }
   const cells = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)]
   return (
     <section className="stack">
@@ -274,11 +296,12 @@ function MonthView({ onOpen }: { onOpen: (id: number) => void }) {
         {cells.map((d, i) => d === null ? <span key={`b${i}`} /> : (
           <div key={d} className={`mc ${key(d) === today ? 'today' : ''}`}>
             <b className="num">{d}</b>
-            {(byDay.get(key(d)) ?? []).map((v, j) => <button key={j} className={`mv ${v.tone}`} disabled={!v.id} title={v.label} onClick={() => v.id && onOpen(v.id)}>{v.label}</button>)}
+            {(byDay.get(key(d)) ?? []).map((v, j) => <button key={j} className={`mv ${v.tone}`} disabled={!v.open} title={v.label} onClick={v.open}>{v.label}</button>)}
           </div>
         ))}
       </div>
-      <p className="faint">Green is scheduled, red is live, amber is a date still waiting for a recording.</p>
+      <p className="faint">Open a date to prepare its title and description, or select a scheduled item to see what will air.</p>
+      {editing && <SlotDetails series={editing.series} slot={editing.slot} onClose={close} onSaved={close} />}
     </section>
   )
 }

@@ -78,7 +78,7 @@ export const HELP: Record<string, Topic> = {
   'services.upcoming': {
     title: 'Upcoming services',
     what: 'The dates that are coming and what each one still needs.',
-    how: ['A date waiting for a recording says so. Open it to choose one from Studio, or let the streambox fill it.', 'Open a date to change its title, speaker or time for that week only.', 'A date turns ready once its recording is approved by an Admin.'],
+    how: ['A date waiting for a recording says so. Open it to choose one from Studio, or let the streambox fill it.', 'Use Add details to prepare a title and description for just that date. With a recording chosen, edit Words and thumbnail on the service instead.', 'For a new date, choose Schedule a service and then Plan without a video.', 'A date turns ready once its recording is approved by an Admin.'],
     admin: 'Approve the recording on a date to let it air at its time.',
     producer: 'Attach recordings and edit the details. Ask an Admin to approve.',
     limited: 'Read only.',
@@ -97,7 +97,7 @@ export const HELP: Record<string, Topic> = {
   'services.schedules': {
     title: 'Schedules',
     what: 'A schedule is a weekly pattern, such as the main service. It puts its next four weeks of dates on the calendar with the details already filled in.',
-    how: ['New schedule: pick the type, day, time, where it goes live and who can watch.', 'Fill in a default title, speaker and description. {date} becomes each week\'s date.', 'Skip a week with no service; skipping can be undone.', 'Post plan says which posts to draft after each service and when to suggest them.'],
+    how: ['New schedule: pick the type, day, time, where it goes live and who can watch.', 'Fill in a default title, speaker and description. {date} becomes each week\'s date.', 'Add details on any open date to prepare different words for that week.', 'Skip a week with no service. You can undo this.', 'Post plan says which posts to draft after each service and when to suggest them.'],
     admin: 'Day, time and channels can be changed at any time; empty future weeks are rebuilt.',
     producer: 'You can add and change schedules. Removing one is undoable for 30 days under Settings › Recently removed.',
     limited: 'You can read the schedules. You cannot change them.',

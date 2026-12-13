@@ -5,6 +5,7 @@ import { sendFile, type Progress } from '../upload'
 import { ChannelTag, Field, Icon, Notice, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad, zonedToIso } from '../ui'
 import { ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { lastThumbnail } from './Readiness'
+import { SeriesForm } from './Services'
 import { FromTranscript } from './FromTranscript'
 import './ScheduleWizard.css'
 
@@ -21,6 +22,9 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const [step, setStep] = useState(0)
+  const [planning, setPlanning] = useState(false)
+  const typed = useRef({ title: false, desc: false })
+  const source = useRef({ title: '', desc: '', autoTitle: false })
   const [cid, setCid] = useState<number | null>(null)
   const c = content.find((x) => x.id === cid) ?? null
   const last = c?.revisions[c.revisions.length - 1]
@@ -42,18 +46,26 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
   const pick = (x: Content) => {
     setCid(x.id)
     const r = x.revisions[x.revisions.length - 1]
-    setTitle(r.title || x.title)
-    setDesc(r.body)
+    typed.current = { title: false, desc: false }
+    source.current = { title: r.title || x.title, desc: r.body, autoTitle: !r.approved && r.rev === 1 && (r.author_kind === 'upload' || /\.(mp4|mov|mkv|mp3|m4a|wav)$/i.test(x.title)) && !x.series_id }
+    setTitle(source.current.title)
+    setDesc(source.current.desc)
     const mine = (series.data ?? []).flatMap((s) => s.slots.map((slot) => ({ slot, series: s }))).find((o) => o.slot.status === 'open' && o.slot.chosen?.content_id === x.id)
     setWhen(mine ?? null)
   }
   const choose = (o: When) => {
     setWhen(o)
-    if ('slot' in o && c) {  // a date's own words fill in only what is still empty or the file name
-      const r = c.revisions[c.revisions.length - 1]
-      if (o.slot.default_title && (!title.trim() || title === c.title && r.rev === 1)) setTitle(o.slot.default_title)
-      if (o.slot.description && !desc.trim()) setDesc(o.slot.description)
-    }
+    const base = source.current
+    const slot = 'slot' in o ? o.slot : null
+    // Switching dates replaces only the previous automatic suggestions, including when leaving for Another day.
+    if (!typed.current.title && (base.autoTitle || !base.title.trim())) setTitle(slot?.default_title || base.title)
+    if (!typed.current.desc && !base.desc.trim()) setDesc(slot?.description || base.desc)
+  }
+  const writeTitle = (value: string) => { typed.current.title = true; setTitle(value) }
+  const writeDesc = (value: string) => { typed.current.desc = true; setDesc(value) }
+  const applyPrepared = (slot: Slot) => {
+    if (slot.default_title) writeTitle(slot.default_title)
+    if (slot.description) writeDesc(slot.description)
   }
 
   const whenWords = !when ? '' : 'slot' in when ? `${dateShort(when.slot.scheduled_at, tz)} at ${timeOf(when.slot.scheduled_at, tz)} · ${when.slot.default_title || when.series.name}`
@@ -75,7 +87,7 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
     if ('slot' in when) slotId = when.slot.id
     else {
       const [y, m, d] = other.date.split('-').map(Number)
-      const s = await api.createSeries({ name: title.trim() || c.title, kind: 'special', one_date: other.date, weekday: (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7, time: other.time, privacy: other.privacy, destinations: other.dest, default_title: title.trim() || null })
+      const s = await api.createSeries({ name: title.trim() || c.title, kind: 'special', one_date: other.date, weekday: (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7, time: other.time, privacy: other.privacy, destinations: other.dest, default_title: title.trim() || null, default_description: desc.trim() || null })
       const slot = s.slots.find((x) => x.status === 'open')
       if (!slot) throw new Error('That date is too soon or already past. Pick a later time.')
       slotId = slot.id
@@ -94,31 +106,44 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
     setStep((s) => Math.min(3, s + 1))
   }
 
+  if (planning) return <Sheet title="Plan a service" eyebrow="One date" onClose={() => setPlanning(false)}>
+    <SeriesForm series={null} quick onDone={onClose} />
+  </Sheet>
+
   return (
     <Sheet title="Schedule a service" eyebrow={`Step ${step + 1} of 4 · ${STEPS[step]}`} onClose={onClose}>
       <div className="wz-steps" role="list" aria-label="Steps">{STEPS.map((s, i) => <i key={s} role="listitem" aria-label={`${s}${i < step ? ', done' : i === step ? ', now' : ''}`} className={i <= step ? 'on' : ''} />)}</div>
 
+      {step === 0 && <div><button className="btn" onClick={() => setPlanning(true)}><Icon name="calendar" size={18} />Plan without a video</button></div>}
       {step === 0 && <PickRecording cid={cid} onPick={pick} placed={(id) => entries.some((e) => e.content_id === id && PLACED.includes(e.status))} />}
 
       {step === 1 && c && (
         <div className="stack">
-          <Field label="Title"><input className="input" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} /></Field>
-          <Field label="Description"><textarea className="input" rows={6} value={desc} maxLength={5000} onChange={(e) => setDesc(e.target.value)} /></Field>
-          <FromTranscript c={c} onTitle={setTitle} onDesc={setDesc} />
+          <Field label="Title"><input className="input" value={title} maxLength={100} onChange={(e) => writeTitle(e.target.value)} /></Field>
+          <Field label="Description"><textarea className="textarea" rows={6} value={desc} maxLength={5000} onChange={(e) => writeDesc(e.target.value)} /></Field>
+          <FromTranscript c={c} onTitle={writeTitle} onDesc={writeDesc} />
           <div className="stack-s">
             <span className="eyebrow">When</span>
             {!series.data ? <Skeleton rows={2} /> : (
               <div className="wz-dates">
                 {open.map((o, i) => (
                   <button key={o.slot.id} type="button" className="wz-date" aria-pressed={!!when && 'slot' in when && when.slot.id === o.slot.id} onClick={() => choose(o)}>
-                    <b>{dateShort(o.slot.scheduled_at, tz)}</b><span>{timeOf(o.slot.scheduled_at, tz)}</span><span className="faint">{o.series.name}{i === 0 ? ' · next empty' : ''}</span>
+                    <b>{dateShort(o.slot.scheduled_at, tz)}</b><span>{timeOf(o.slot.scheduled_at, tz)}</span><span className="faint">{o.slot.default_title || o.series.name}{i === 0 ? ', next open date' : ''}</span>
                   </button>
                 ))}
-                <button type="button" className="wz-date" aria-pressed={!!when && 'other' in when} onClick={() => setWhen({ other: true })}><b>Another day</b><span>and time</span><span className="faint">A one-off date</span></button>
+                <button type="button" className="wz-date" aria-pressed={!!when && 'other' in when} onClick={() => choose({ other: true })}><b>Another day</b><span>and time</span><span className="faint">A one-off date</span></button>
               </div>
             )}
             {open.length === 0 && series.data && <span className="faint">No schedule has an open date. Pick another day, or add a weekly schedule in Services › Schedules.</span>}
           </div>
+          {when && 'slot' in when && ((when.slot.default_title && when.slot.default_title !== title) || (when.slot.description && when.slot.description !== desc)) && (
+            <div className="wz-ai">
+              <b>Prepared for this date</b>
+              {when.slot.default_title && <span>{when.slot.default_title}</span>}
+              {when.slot.description && <p className="wz-desc">{when.slot.description}</p>}
+              <div><button type="button" className="btn sm" onClick={() => applyPrepared(when.slot)}>Use these words</button></div>
+            </div>
+          )}
           {when && 'other' in when && (
             <div className="stack">
               <div className="cluster">

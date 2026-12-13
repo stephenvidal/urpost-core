@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,7 +11,7 @@ from .. import postplan
 from .. import series as svc
 from ..streambox import CADENCES
 from ..deps import Auth, current, require
-from ..models import CalendarEntry, Channel, ContentItem, Design, Series, Slot, as_utc, now
+from ..models import CalendarEntry, Channel, ContentItem, Design, Revision, Series, Slot, as_utc, now, title_of
 
 router = APIRouter(prefix="/api/series", tags=["series"])
 
@@ -26,7 +28,7 @@ class SeriesIn(BaseModel):
     one_date: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")  # a single date instead of every week
     default_title: str | None = Field(default=None, max_length=200)
     default_speaker: str | None = Field(default=None, max_length=200)
-    default_description: str | None = Field(default=None, max_length=4000)
+    default_description: str | None = Field(default=None, max_length=5000)
     recording_cadence: str = "off"  # off | week1 | week2 | week3 | hold (see streambox.py)
 
 
@@ -40,7 +42,7 @@ class SeriesPatch(BaseModel):
     kind: str | None = None
     default_title: str | None = Field(default=None, max_length=200)
     default_speaker: str | None = Field(default=None, max_length=200)
-    default_description: str | None = Field(default=None, max_length=4000)
+    default_description: str | None = Field(default=None, max_length=5000)
     recording_cadence: str | None = None
     look_design_id: int | None = None
 
@@ -88,17 +90,29 @@ def _channels(request: Request, auth: Auth, ids: list[int]) -> list[int]:
     return list(dict.fromkeys(ids))
 
 
+def _details_key(x: Slot, s: Series, words: tuple, chosen: dict | None) -> str:
+    """A date can be rescheduled, claimed or edited while the scheduler has the sheet open."""
+    state = [s.id, x.id, as_utc(x.scheduled_at).isoformat(), s.active, x.status, x.prefill_title,
+             x.prefill_description, words, s.default_title, s.default_description, s.destinations, s.privacy, chosen and chosen["content_id"]]
+    return hashlib.sha256(json.dumps(state).encode()).hexdigest()
+
+
 def _slot_row(auth: Auth, x: Slot) -> dict:
     e = auth.scope.get(CalendarEntry, x.entry_id) if x.entry_id else None
     c = auth.scope.get(ContentItem, e.content_id) if e else None
     sr = auth.scope.get(Series, x.series_id)
     tz = svc.org_tz(auth.scope.db, auth.scope.org_id)
+    words = svc.slot_words(sr, x, tz) if sr else (None, None)
+    chosen = _chosen(auth, x) if x.status == "open" else None
+    rev = auth.scope.get(Revision, e.revision_id) if e else None
     return {
-        "default_title": sr.default_title if sr else None, "speaker": sr.default_speaker if sr else None,
-        "description": svc.fill_text(sr.default_description, as_utc(x.scheduled_at), tz) if sr else None,
+        "default_title": words[0], "speaker": sr.default_speaker if sr else None, "description": words[1],
+        "prefill_title": x.prefill_title, "prefill_description": x.prefill_description,
+        "details_key": _details_key(x, sr, words, chosen) if sr else None,
+        "schedule_title": svc.fill_text(sr.default_title, as_utc(x.scheduled_at), tz) if sr else None,
+        "schedule_description": svc.fill_text(sr.default_description, as_utc(x.scheduled_at), tz) if sr and x.prefill_description else None,
         "id": x.id, "series_id": x.series_id, "scheduled_at": as_utc(x.scheduled_at).isoformat(), "status": x.status,
-        "entry_id": x.entry_id, "note": x.note, "title": c.title if c else None,
-        "chosen": _chosen(auth, x) if x.status == "open" else None,
+        "entry_id": x.entry_id, "note": x.note, "title": title_of(c, rev) if c else None, "chosen": chosen,
     }
 
 
@@ -106,7 +120,7 @@ def _chosen(auth: Auth, x: Slot) -> dict | None:
     """The service a person chose for this open date, still waiting (usually for approval)."""
     for c in auth.scope.all(ContentItem, ContentItem.slot_id == x.id, ContentItem.archived_at.is_(None)):
         if c.series_id == x.series_id:
-            return {"content_id": c.id, "title": c.title}
+            return {"content_id": c.id, "title": title_of(c, svc.latest(auth.scope, c.id))}
     return None
 
 
@@ -155,9 +169,13 @@ def create(body: SeriesIn, request: Request, auth: Auth = Depends(require("sched
                               kind=body.kind, one_date=body.one_date, default_title=body.default_title or None,
                               default_speaker=body.default_speaker or None, default_description=body.default_description or None,
                               recording_cadence=body.recording_cadence, created_by=auth.user.id))
+    if s.one_date and not svc.occurrences(s, svc.org_tz(auth.scope.db, auth.org_id), now()):
+        raise HTTPException(422, "Choose a date and time in the future")
     auth.scope.audit("series.create", str(s.id), name=s.name)
     _work(request, auth)
-    return _row(auth, s)
+    result = _row(auth, s)
+    auth.scope.db.commit()
+    return result
 
 
 @router.patch("/{series_id}")
@@ -258,6 +276,42 @@ def _slot(auth: Auth, slot_id: int) -> Slot:
     return x
 
 
+class SlotDetails(BaseModel):
+    expected_key: str = Field(min_length=1, max_length=64)
+    title: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=5000)
+
+
+@router.patch("/slots/{slot_id}/details")
+def prepare_details(slot_id: int, body: SlotDetails, auth: Auth = Depends(require("schedule.edit"))):
+    """Prepare words for one open date. This never creates, edits or approves content or schedules a broadcast."""
+    auth.scope.lock_slot(slot_id)
+    x = _slot(auth, slot_id)
+    s = _own(auth, x.series_id)
+    if x.status != "open" or not s.active or as_utc(x.scheduled_at) <= now():
+        raise HTTPException(409, "Choose an upcoming open date on an active schedule")
+    current_row = _slot_row(auth, x)
+    if current_row["chosen"]:
+        raise HTTPException(409, "A recording is already chosen. Edit its title and description on the service.")
+    if current_row["details_key"] != body.expected_key:
+        raise HTTPException(409, "This date changed. Reopen the date to check the latest details.")
+    if body.title and ("\n" in body.title or "\r" in body.title):
+        raise HTTPException(422, "Keep the title on one line")
+    changed = []
+    for field in ("title", "description"):
+        if field in body.model_fields_set:
+            value = (getattr(body, field) or "").strip() or None
+            key = f"prefill_{field}"
+            if getattr(x, key) != value:
+                setattr(x, key, value)
+                changed.append(field)
+    if changed:
+        auth.scope.audit("series.slot_details", str(x.id), series_id=s.id, fields=changed)
+    result = _slot_row(auth, x)
+    auth.scope.db.commit()
+    return result
+
+
 @router.post("/slots/{slot_id}/skip")
 def skip(slot_id: int, auth: Auth = Depends(require("schedule.edit"))):
     """No broadcast this week. To drop one that is already filled, cancel its entry in the calendar."""
@@ -271,6 +325,9 @@ def skip(slot_id: int, auth: Auth = Depends(require("schedule.edit"))):
 
 class UseIn(BaseModel):
     content_id: int
+    expected_key: str | None = None
+    expected_rev: int | None = Field(default=None, ge=1)
+    apply_details: bool = False
 
 
 @router.post("/slots/{slot_id}/use")
@@ -291,13 +348,30 @@ def use(slot_id: int, body: UseIn, request: Request, auth: Auth = Depends(requir
         raise HTTPException(409, "It is archived. Restore it first")
     if any(e.status in ("scheduled", "held", "publishing") for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
         raise HTTPException(409, f"“{c.title}” is already on the calendar. Change its time there instead")
+    if body.expected_key is not None and body.expected_key != _slot_row(auth, x)["details_key"]:
+        raise HTTPException(409, "The date changed. Check its details and choose again.")
+    if body.expected_rev is not None and svc.latest(auth.scope, c.id).rev != body.expected_rev:
+        raise HTTPException(409, "The recording changed. Review the latest version before choosing it.")
+    if body.apply_details:
+        from .content import RevisionIn, edit
+        from ..security import can
+        if not can(auth.role, "content.write"):
+            raise HTTPException(403, "You need permission to edit this service")
+        if body.expected_rev is None or not body.expected_key:
+            raise HTTPException(422, "Review the date and the recording before using these words")
+        # Explicit opt-in only. Keep any fields the scheduler didn't prepare, and all other revision choices.
+        last = svc.latest(auth.scope, c.id)
+        title, description = svc.slot_words(s, x, svc.org_tz(auth.scope.db, auth.org_id)) if s.one_date else (x.prefill_title, x.prefill_description)
+        edit(c.id, RevisionIn(title=title, body=description or last.body), auth)
     other = next((o for o in auth.scope.all(ContentItem, ContentItem.slot_id == x.id, ContentItem.archived_at.is_(None)) if o.id != c.id), None)
     if other is not None:
         other.slot_id = None  # the person changed their mind about this date: the other one waits for any date again
     c.series_id, c.slot_id, c.not_before = s.id, x.id, as_utc(x.scheduled_at) - timedelta(minutes=1)
     auth.scope.audit("series.use", str(x.id), content=c.id, replaced=other.id if other else None)
     _work(request, auth)
-    return _slot_row(auth, x)
+    result = _slot_row(auth, x)
+    auth.scope.db.commit()
+    return result
 
 
 @router.post("/slots/{slot_id}/reopen")

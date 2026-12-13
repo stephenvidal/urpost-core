@@ -42,7 +42,7 @@ function ServiceUse({ m, existing, onOpen, sound = false }: { m: Media; existing
   const [made, setMade] = useState<(Content & { format_problem?: string | null }) | null>(null)
   const item = made ?? existing
   const chooses = can(me, 'schedule.edit')
-  const open = (series.data ?? []).filter((s) => s.active).flatMap((s) => s.slots.filter((x) => x.status === 'open').map((x) => ({ key: `${s.id}:${x.id}`, label: `${s.name} · ${dateLong(x.scheduled_at, tz)}`, slot: x.id })))
+  const open = (series.data ?? []).filter((s) => s.active).flatMap((s) => s.slots.filter((x) => x.status === 'open' && !x.chosen).map((x) => ({ key: `${s.id}:${x.id}`, label: `${x.default_title || s.name}, ${dateLong(x.scheduled_at, tz)} at ${timeOf(x.scheduled_at, tz)}`, slot: x })))
   const approved = item ? item.latest_approved_rev === item.latest_rev && item.latest_rev > 0 : false
   if (!can(me, 'content.write')) return null
   return (
@@ -73,8 +73,8 @@ function ServiceUse({ m, existing, onOpen, sound = false }: { m: Media; existing
           )}
           {chooses && open.length === 0 && series.data && <p className="faint">There are no open dates in your weekly services. Make one under Services › Schedules, or schedule this by hand once it is approved.</p>}
           <div><button className="btn primary" disabled={busy} onClick={async () => {
-            const slot = pick ? Number(pick.split(':')[1]) : undefined
-            const r = await run(() => api.useAsService(m.id, slot), 'Made a service draft')
+            const slot = open.find((o) => o.key === pick)?.slot
+            const r = await run(() => api.useAsService(m.id, slot?.id, slot?.details_key), 'Made a service draft')
             if (r) { setMade(r); await refresh() }
           }}><Icon name="video" size={18} />Use as a service</button></div>
         </div>

@@ -314,6 +314,9 @@ class Slot(Base):
     warned: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     feed_alerted: Mapped[bool] = mapped_column(Boolean, default=False)  # no streambox feed arrived for it, and the team was told
+    # Optional words for one date, before a recording exists. Null follows the schedule, independently per field.
+    prefill_title: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    prefill_description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Channel(Base):
