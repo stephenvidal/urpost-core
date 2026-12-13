@@ -117,8 +117,7 @@ def assign(body: Assign, auth: Auth = Depends(require("content.write"))):
         content = auth.scope.get(ContentItem, body.content_id)
         if not content or content.archived_at:
             raise HTTPException(404, "No such item")
-        rev = auth.scope.db.scalars(auth.scope.select(Revision).where(Revision.content_id == content.id)
-                                    .order_by(Revision.rev.desc()).limit(1)).first()
+        rev = auth.scope.one(Revision, Revision.content_id == content.id, order_by=Revision.rev.desc())
         if not rev or rev.rev != body.rev:
             raise HTTPException(409, "Choose the latest revision")
         title = rev.title or content.title

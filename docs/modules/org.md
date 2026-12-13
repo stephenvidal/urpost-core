@@ -66,3 +66,7 @@ The [pilot installation guide](../../deploy/pilot/README.md) covers a dedicated 
 ## Load the workspace on demand (Dec 13, 2026)
 
 Keep Home and on-air status in the first bundle and fetch other screens when needed. Local production builds reduced the JavaScript linked from the initial page from 946 KB to 383 KB, approximately 268 KB to 121 KB with gzip. Sizes exclude fonts, CSS and routes opened later. Existing tabs keep the navigation if a deployment retires an older screen bundle. To check the rollout, open Home and a service, visit the other four primary tabs and return with Back. Repeat with the phone navigation and Settings in the header.
+
+## Keep ordered lookups inside the organization scope (Dec 13, 2026)
+
+Use the same scoped single-row helper when an assignment needs the newest revision and an experiment needs the next date. Ordering and the row limit run in the database. The route guard can check both paths without any exceptions. Verify that assignments show the latest words and that each church sees only its own roster, posts and service dates.

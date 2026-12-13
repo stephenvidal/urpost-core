@@ -55,9 +55,8 @@ def start(body: Trial, request: Request, auth: Auth = Depends(require("brand.wri
         raise HTTPException(409, "New readings arrived. Review the comparison again.")
     if current_experiment(auth)["active"] or read(auth, TOPIC, body.observation):
         raise HTTPException(409, "This comparison was already used or another experiment is open.")
-    next_date = auth.scope.db.scalars(auth.scope.select(Slot).where(
-        Slot.series_id == observation["series_id"], Slot.status.in_(["open", "filled"]), Slot.scheduled_at > now()
-    ).order_by(Slot.scheduled_at).limit(1)).first()
+    next_date = auth.scope.one(Slot, Slot.series_id == observation["series_id"], Slot.status.in_(["open", "filled"]),
+                               Slot.scheduled_at > now(), order_by=Slot.scheduled_at)
     idea = insights.EXPERIMENTS[body.idea]
     data = {**body.model_dump(), "title": idea["name"], "suggested": idea["rule"], "channel": observation["channel"],
             "series": observation["series"], "before": observation["before"], "recent": observation["recent"],

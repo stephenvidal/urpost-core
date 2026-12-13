@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- [Keep ordered lookups inside the organization scope](modules/org.md#keep-ordered-lookups-inside-the-organization-scope-dec-13-2026).
 - [Verify downloads and expedite the workspace rollout](modules/ops.md#verify-downloads-and-expedite-the-workspace-rollout-dec-13-2026).
 - [Refresh the weekly review across devices](modules/publishing.md#refresh-the-weekly-review-across-devices-dec-13-2026).
 - [Check original tracks before releasing a teaching](modules/library.md#check-original-tracks-before-releasing-a-teaching-dec-13-2026).

@@ -45,8 +45,11 @@ class Scope:
             q = q.order_by(order_by)
         return list(self.db.scalars(q))
 
-    def one(self, model: type[T], *where) -> T | None:
-        return self.db.scalars(self.select(model).where(*where).limit(1)).first()
+    def one(self, model: type[T], *where, order_by=None) -> T | None:
+        query = self.select(model).where(*where)
+        if order_by is not None:
+            query = query.order_by(order_by)
+        return self.db.scalars(query.limit(1)).first()
 
     def get(self, model: type[T], id_: int) -> T | None:
         return self.one(model, model.id == id_)  # type: ignore[attr-defined]
