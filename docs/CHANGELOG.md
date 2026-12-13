@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- Rehearse recovery of a protected service, and retry unconfirmed outside alerts ([operations](modules/ops.md#restore-and-notification-rehearsals-dec-13-2026)).
 - Open a new service concurrently without duplicate service records ([services](modules/services.md#concurrent-first-views-dec-13-2026)).
 - Batch list queries, load intervening drafts on demand and refresh when returning to the app ([content](modules/content.md#bounded-work-list-reads-dec-13-2026)).
 - Keep preview links on one revision, protect later file requests and prepare a checked offline copy ([content](modules/content.md#fixed-private-previews-dec-13-2026), [live](modules/live.md#a-checked-plan-b-copy-dec-13-2026)).
