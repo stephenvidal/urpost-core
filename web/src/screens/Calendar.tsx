@@ -18,9 +18,9 @@ function entryLabel(e: Entry) {
 
 type Upcoming = Entry | { s: Series; slot: Slot; scheduled_at: string }
 
-export function ServicesScreen() {
+export function ServicesScreen({ calendar = false }: { calendar?: boolean }) {
   const { me, content, entries, channels, ready, open, clearOpen, go } = useStore()
-  const [view, setView] = useState<View>('upcoming')
+  const [view, setView] = useState<View>(calendar ? 'month' : 'upcoming')
   const dates = useLoad(() => api.series())
   const [entryId, setEntryId] = useState<number | null>(null)
   const [scheduling, setScheduling] = useState<boolean | number | 'classic'>(false)
@@ -59,7 +59,7 @@ export function ServicesScreen() {
 
   return (
     <>
-      <PageHead eyebrow={me.org.name} title="Services" help={`services.${view}`}>
+      <PageHead eyebrow={me.org.name} title={calendar ? 'Calendar' : 'Services'} help={`services.${view}`}>
         {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule a service</button>}
       </PageHead>
       <Tabs label="Services" tabs={VIEWS} value={view} onChange={setView} />

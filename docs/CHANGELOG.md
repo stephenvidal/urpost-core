@@ -3,6 +3,8 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- [Resume private drafts across devices](modules/content.md#resume-private-drafts-across-devices-dec-13-2026).
+- [Navigate the week on a phone or desktop](modules/org.md#navigate-the-week-on-a-phone-or-desktop-dec-13-2026).
 - Separate local rehearsal results from the remaining rollout checks ([operations](modules/ops.md#rehearsal-evidence-dec-13-2026)).
 - Point AI setup and budget messages to the current settings tabs ([intelligence](modules/intelligence.md#current-provider-settings-dec-13-2026)).
 - Choose a date before writing and reuse either saved field after selecting a recording ([services](modules/services.md#choose-a-date-before-writing-dec-13-2026)).

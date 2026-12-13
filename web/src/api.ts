@@ -473,7 +473,7 @@ export type StorageReport = {
 }
 export type LimitsReport = { meters: LimitMeter[]; parts: StatusPart[]; near: string[]; broken: string[]; thresholds: { near: number; over: number } }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData
   const res = await fetch(path, {
     method,
@@ -513,7 +513,7 @@ export const api = {
   logout: () => call('POST', '/api/auth/logout'),
   content: () => call<Content[]>('GET', '/api/content?compact=true'),
   contentHistory: (id: number) => call<Content>('GET', `/api/content/${id}`),
-  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
+  createContent: (b: { compose_version?: number; kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
   useAsService: (media_id: number, slot_id?: number, expected_key?: string) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id, expected_key } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),

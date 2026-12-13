@@ -802,6 +802,22 @@ class ShareLink(Base):
     last_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class WorkspaceNote(Base):
+    """One account's unfinished work or an explicitly shared team setting. Each API owns its schema."""
+
+    __tablename__ = "workspace_notes"
+    __table_args__ = (UniqueConstraint("org_id", "user_id", "topic", "subject"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer)  # 0 is shared, positive is private
+    topic: Mapped[str] = mapped_column(String(48))
+    subject: Mapped[str] = mapped_column(String(128), default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by: Mapped[int] = mapped_column(Integer)
+
+
 class ServerState(Base):
     """Small values the server keeps for itself, such as how far the alerts have read. Not organization data."""
 
@@ -815,7 +831,7 @@ ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
     AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed, LiveComment, Invite,
-    TranscriptReview, ContentPlan, ShareLink, ReachStat, Service, AirHide,
+    TranscriptReview, ContentPlan, ShareLink, ReachStat, Service, AirHide, WorkspaceNote,
 )
 
 

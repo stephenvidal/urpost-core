@@ -1,0 +1,175 @@
+"""Interactive sample church for a private preview. Never mount this in the application.
+
+Run from server/ with .venv/bin/python ../web/tests/demo_server.py 3000 <empty-folder>
+Use --preview only behind a private cloud preview. All changes affect the sample folder.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+for key in list(os.environ):
+    if key.startswith("URPOST_"):
+        os.environ.pop(key)
+
+import uvicorn
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "server" / "tests"))
+from seed_server import DATA, FFMPEG, PASSWORD, PORT, ok
+from test_cinematic import transcript
+from test_postai import fake_ai, with_key
+from urpostcore.app import create_app
+from urpostcore.config import Settings
+from urpostcore.db import make_engine
+from urpostcore.deps import COOKIE
+from urpostcore.models import CalendarEntry, Delivery, now
+from urpostcore.scope import Scope
+
+PEOPLE = {"owner": "Jordan Ellis", "producer": "Naomi Taylor", "contributor": "Micah Reed"}
+LINES = [
+    "There is room at this table for you.",
+    "In Luke 14 Jesus invites us to notice the people left outside.",
+    "Who might be waiting for someone to make the first move?",
+    "An invitation can be as simple as an extra chair.",
+    "Listening is one way we make room for each other.",
+    "This week invite someone to share a meal with you.",
+]
+
+
+def recording(c, title):
+    # A local, timed slide recording with the same words in the attached transcript.
+    path = DATA / "reflection.mp4"
+    if not path.exists():
+        draw = ["scale=1280:720:force_original_aspect_ratio=increase", "crop=1280:720:iw-1280:0",
+                "drawbox=c=0x231934@0.56:t=fill",
+                "drawtext=text='GRACE CHAPEL    /    SAMPLE REFLECTION':fontcolor=0xffe5ab:fontsize=21:x=(w-tw)/2:y=210"]
+        for i, line in enumerate(LINES):
+            parts = line.split()
+            mid = len(parts) // 2
+            for j, part in enumerate((" ".join(parts[:mid]), " ".join(parts[mid:]))):
+                draw.append(f"drawtext=text='{part}':fontcolor=white:fontsize=47:x=(w-tw)/2:y={300 + j * 64}:enable='gte(t,{i*6})*lt(t,{i*6+6})'")
+        subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(ROOT / "web/public/dawn.svg"),
+                        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-vf",
+                        "loop=loop=899:size=1:start=0," + ",".join(draw), "-t", "36", "-r", "25",
+                        "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-g", "25",
+                        "-threads", "2", "-c:a", "aac", "-movflags", "+faststart", str(path)], check=True)
+    with path.open("rb") as f:
+        media = ok(c.post("/api/library", files={"file": (path.name, f, "video/mp4")}, data={"title": title, "kind": "recording"}))
+    transcript(c, media["id"], [dict(start=i*6, end=i*6+5.95, text=text) for i, text in enumerate(LINES)])
+    return media["id"]
+
+
+def seed(c, app):
+    ok(c.post("/api/setup", json={"org_name": "Grace Chapel", "slug": "grace", "email": "owner@example.org", "password": PASSWORD}))
+    ok(c.post("/api/auth/login", json={"email": "owner@example.org", "password": PASSWORD}))
+    ok(c.patch("/api/auth/me", json={"name": PEOPLE["owner"]}))
+    ok(c.put("/api/appearance", json={"colour": "custom", "custom": "#60459A", "display_font": "fraunces"}))
+    ok(c.put("/api/church", json={"name": "Grace Chapel", "timezone": "America/New_York", "service_name": "Sunday Worship", "service_day": 6,
+                                 "service_time": "10:30", "study_name": "Bible Study", "study_day": 2, "study_time": "19:00",
+                                 "speaker": "Pastor Morgan", "default_privacy": "unlisted"}))
+    for role, name in PEOPLE.items():
+        if role != "owner":
+            ok(c.post("/api/people", json={"email": f"{role}@example.org", "password": PASSWORD, "role": role, "name": name}))
+    dests = []
+    for label in ["YouTube · Sample", "Facebook · Sample"]:
+        channel = ok(c.post("/api/channels", json={"name": label, "provider": "test"}))
+        ok(c.post(f"/api/channels/{channel['id']}/check"))
+        dests.append(channel["id"])
+    ok(c.post("/api/series", json={"name": "Sunday Worship", "time": "10:30", "weekday": 6, "kind": "service", "privacy": "unlisted", "destinations": dests}))
+    media = recording(c, "A Place at the Table · sample slides")
+    with_key(c)
+    base = now().replace(minute=30, second=0, microsecond=0, hour=15)
+    def item(title, body, offset=None, video=None, edit=None, destinations=None):
+        x = ok(c.post("/api/content", json={"title": title, "kind": "broadcast" if video else "post", "body": body, "media_id": video}))
+        if offset is None:
+            return
+        ok(c.post(f"/api/content/{x['id']}/revisions/1/approve"))
+        e = ok(c.post("/api/calendar", json={"content_id": x["id"], "rev": 1, "destinations": destinations or dests,
+                                           "scheduled_at": (base + timedelta(days=abs(offset))).isoformat(), "privacy": "unlisted"}))
+        if offset < 0:
+            with app.state.session_factory() as db:
+                scope = Scope(db, 1)
+                entry = scope.get(CalendarEntry, e["id"])
+                entry.scheduled_at, entry.status = base + timedelta(days=offset), "published"
+                for ch in entry.destinations:
+                    scope.add(Delivery(entry_id=entry.id, revision_id=entry.revision_id, channel_id=ch,
+                                       status="sent", attempts=1, sent_at=entry.scheduled_at))
+                db.commit()
+        if edit:
+            ok(c.post(f"/api/content/{x['id']}/revisions", json={"body": edit}))
+
+    item("A Place at the Table", "Join us for worship and a reflection on hospitality in Luke 14.", 3, media,
+         "There is room at this table for you. Join Pastor Morgan for a reflection on hospitality in Luke 14.")
+    item("Midweek invitation", "Who could you invite to share a meal?", 1, destinations=dests[:1])
+    item("A moment of gratitude", "Thank you to everyone who made our community meal possible.", 5, destinations=dests[1:])
+    item("When we make room", "Watching for the quiet invitation.", -5, media)
+    item("Community lunch", "Join us after worship for a shared lunch. Everyone is welcome.")
+    item("A reflection on hospitality", "Listening is one way we make room for each other.")
+
+
+def answer(system, user):
+    return {"titles": ["A Place at the Table", "The Extra Chair"], "description": "A reflection on the invitation in Luke 14.",
+            "evidence": [s for s in LINES if s in user], "options": [
+                {"label": "Warm", "hook": LINES[0], "text": LINES[0] + " Join us as we reflect on hospitality."},
+                {"label": "Short", "hook": LINES[2], "text": LINES[2] + " Take time to listen this week."}],
+            "text": LINES[4], "versions": {"facebook": LINES[0], "instagram": LINES[2], "youtube": LINES[3]},
+            "hashtags": ["#GraceChapel", "#Hospitality"], "hooks": LINES[:2]}
+
+
+def main():
+    DATA.mkdir(parents=True, exist_ok=True)
+    marker = DATA / ".urpost-sample"
+    if any(DATA.iterdir()) and not marker.is_file():
+        raise SystemExit("Use a new empty sample directory.")
+    marker.touch()
+    settings = Settings(_env_file=None, data_dir=DATA, publisher=False, backup_every_h=0, port=PORT, environment="demo")
+    fresh = not settings.db_path.exists()
+    app = create_app(settings, engine=make_engine(settings))
+    fake_ai(app, answer)
+    sessions = {}
+    with TestClient(app) as c:
+        if fresh:
+            seed(c, app)
+        for role in PEOPLE:
+            ok(c.post("/api/auth/login", json={"email": role + "@example.org", "password": PASSWORD}))
+            sessions[role] = c.cookies[COOKIE]
+
+    def offline(event, args):
+        if event in {"socket.connect", "socket.getaddrinfo"}:
+            raise OSError("Sample workspace is offline")
+    sys.addaudithook(offline)
+
+    from starlette.middleware.base import BaseHTTPMiddleware
+
+    async def sample_only(request, call_next):
+        path = request.url.path
+        if path.startswith("/_demo/"):
+            role = path.split("/")[-1]
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie(COOKIE, sessions.get(role, sessions["owner"]), httponly=True, samesite="lax")
+            return response
+        if path in {"/", "/index.html"}:
+            script = "<script>window.__URPOST_DEMO__=true;try{localStorage.setItem('getstarted-hidden:1','1')}catch{}</script>"
+            html = (settings.web_root / "index.html").read_text().replace("</head>", script + "</head>")
+            response = HTMLResponse(html, headers={"Cache-Control": "no-store"})
+            if request.cookies.get(COOKIE) not in sessions.values():
+                response.set_cookie(COOKIE, sessions["owner"], httponly=True, samesite="lax")
+            return response
+        if path.startswith(("/api/connect", "/api/share/", "/api/oauth", "/api/offsite")) or (
+                request.method not in ("GET", "HEAD") and path.startswith(("/api/auth/", "/api/people", "/api/channels", "/api/addon", "/api/streambox",
+                "/api/broadcasts", "/api/ask/ai", "/api/images", "/api/alerts/", "/api/backups", "/api/live", "/api/setup"))):
+            return JSONResponse({"detail": "Disabled in this private demo. No external accounts or messages."}, status_code=403)
+        return await call_next(request)
+
+    print("Sample ready", flush=True)
+    uvicorn.run(BaseHTTPMiddleware(app, dispatch=sample_only), host="0.0.0.0" if "--preview" in sys.argv else "127.0.0.1", port=PORT, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

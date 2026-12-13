@@ -51,3 +51,7 @@ Content, plans, calendar entries and schedules read related rows together inside
 The synthetic 500-post test measured 13 SELECTs for the full list and calendar together compared with 2,508 in the previous branch state. This is a local SQLite result. `test_list_queries.py` also checks two organizations, content plans, delivery outcomes, detail parity, bounded series reads and revision history.
 
 Check after deployment with two tabs. Leave one in the background, save an edit in the other and return. Check the latest title, the earlier drafts in History and the booked version on the calendar.
+
+## Resume private drafts across devices (Dec 13, 2026)
+
+New post autosaves words, plan, platform versions and media selection to the signed-in writer's private workspace. Saving a shared draft consumes that autosave atomically. A version mismatch keeps another session's work intact. Discard leaves a version marker to reject stale writes. A failed save keeps the editor open. The visual status distinguishes saving privately from creating a shareable draft.

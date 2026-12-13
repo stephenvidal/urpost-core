@@ -22,6 +22,7 @@ KINDS = ("post", "broadcast")
 
 
 class ContentIn(BaseModel):
+    compose_version: int | None = Field(None, ge=0)
     kind: str = "post"
     title: str = ""
     body: str = ""
@@ -231,6 +232,10 @@ def list_content(auth: Auth = Depends(current), compact: bool = False):
 
 @router.post("", status_code=201)
 def create(body: ContentIn, request: Request, auth: Auth = Depends(require("content.write"))):
+    if body.compose_version is not None:
+        from ..workspace import write
+        # Consume the private draft and create the shared post in one transaction.
+        write(auth, "compose", {}, body.compose_version, private=True)
     if body.kind not in KINDS:
         raise HTTPException(422, "Unknown kind")
     if body.series_id is not None:

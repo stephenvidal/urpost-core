@@ -44,6 +44,7 @@ export function TodayScreen() {
   const { me, content, entries, channels, ready, go, refresh } = useStore()
   const dismiss = async (id: number) => { try { await api.acknowledgeEntry(id); await refresh() } catch { /* the sheet explains why when it can't */ } }
   const [reviewing, setReviewing] = useState<number | null>(null)
+  const [more, setMore] = useState(false)
   const [planB, setPlanB] = useState<number | null>(null)
   const now = useNow()
   const tz = me.org.timezone
@@ -53,7 +54,7 @@ export function TodayScreen() {
     return c?.revisions.find((r) => r.rev === e.rev)?.title || c?.title || `Content ${e.content_id}`
   }
   const channelName = (id: number) => channels.find((c) => c.id === id)?.name ?? `Channel ${id}`
-  const tag = (id: number, size = 20) => <ChannelTag provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={size} />
+  const tag = (id: number, size = 20) => <ChannelTag key={id} provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} size={size} />
   const sb = useLoad(() => (can(me, 'schedule.edit') ? api.streambox().catch(() => null) : Promise.resolve(null)))
 
   const hour = Number(new Date(now).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }))
@@ -118,6 +119,7 @@ export function TodayScreen() {
           <p className="eyebrow">{dateLong(new Date(now).toISOString(), tz)}</p>
           <h1 className="h-page"><TitleHelp text={`${greeting}, ${first}`} topic="home" /></h1>
         </div>
+        {can(me, 'schedule.edit') && <button className="btn primary schedule-btn" aria-label="Schedule a service" onClick={() => go('services', { schedule: true })}><Icon name="plus" size={18} /><span>Schedule<span className="wide-only"> a service</span></span></button>}
       </header>
 
       <OnAirBar />
@@ -125,30 +127,28 @@ export function TodayScreen() {
       <GetStarted />
 
       {!ready ? <Skeleton rows={1} height={190} /> : next && cd ? (
-        <section className="hero" aria-label="Next up">
-          <p className="eyebrow"><Icon name="clock" size={15} />{cd.past ? 'Due now' : 'Next up'}</p>
-          <h2>{title(next)}</h2>
-          {next.rev && nextContent && nextContent.latest_rev > next.rev && (
-            <p className="when">Revision {next.rev} is scheduled. Revision {nextContent.latest_rev} {nextContent.latest_approved_rev === nextContent.latest_rev ? 'is a separate version.' : 'is waiting for approval.'}</p>
-          )}
-          <div className="countdown" role="timer" aria-label={`In ${cd.days} days ${cd.hours} hours ${cd.minutes} minutes`}>
-            {cd.past ? <div className="unit"><b>Due</b></div> : <>
-              {cd.days > 0 && <div className="unit"><b>{cd.days}</b><i>{cd.days === 1 ? 'day' : 'days'}</i></div>}
-              <div className="unit"><b>{cd.hours}</b><i>hr</i></div>
-              <div className="unit"><b>{String(cd.minutes).padStart(2, '0')}</b><i>min</i></div>
-            </>}
+        <section className="horizon" aria-label="Next up">
+          <div className="dawn">
+            <div className="sunrise-heading">
+              <p className="overline"><Icon name={next.live ? 'channels' : 'send'} size={17} />{next.live ? 'Next service' : 'Next post'}</p>
+              <span className="until num" role="timer" aria-label={cd.past ? 'Due now' : `In ${cd.days} days ${cd.hours} hours ${cd.minutes} minutes`}>
+                <Icon name="clock" size={14} />{cd.past ? 'Due now' : `In ${cd.days ? cd.days + 'd ' : ''}${cd.hours}h ${cd.minutes}m`}
+              </span>
+            </div>
+            <h2>{title(next)}</h2>
+            <p className="service-time">{dateLong(next.scheduled_at, tz)} <span>·</span> {timeOf(next.scheduled_at, tz)}</p>
+            <div className="cluster">
+              {next.live && nextContent ? <button className="btn sunrise-action" onClick={() => openService(nextContent.id)}>Open service<Icon name="arrow" size={17} /></button>
+                : <button className="btn sunrise-action" onClick={() => go('services', { entry: next.id })}>Open details<Icon name="arrow" size={17} /></button>}
+              {next.live && <button className="btn alt-action" onClick={() => setPlanB(next.id)}><Icon name="shield" size={16} />Plan B</button>}
+            </div>
           </div>
-          <p className="when">{dateLong(next.scheduled_at, tz)} at {timeOf(next.scheduled_at, tz)}</p>
-          <div className="dests">{next.destinations.map((id) => <span className="chip" key={id}>{tag(id, 18)}</span>)}</div>
-          {next.live && nextContent && (
-            <ul className="hero-checks" aria-label="Ready to air">
-              {ready2.checks.filter((c) => c.ok || !['words', 'thumb'].includes(c.key)).map((c) => <li key={c.key} className={c.ok ? 'ok' : 'todo'}><Icon name={c.ok ? 'check' : 'alert'} size={14} />{c.short ?? c.label}</li>)}
-            </ul>
-          )}
-          <div className="cluster">
-            {next.live && nextContent && <button className="btn on-hero" onClick={() => openService(nextContent.id)}>Open the service</button>}
-            {next.live && <button className="btn quiet on-hero" onClick={() => setPlanB(next.id)}>Plan B</button>}
-          </div>
+          {next.live && nextContent && <div className="readout">
+            <button className="read-link" onClick={() => openService(nextContent.id)}><Pill tone={blockers.length ? 'warn' : 'ok'}>{blockers.length ? 'Needs attention' : 'Ready to air'}</Pill>
+              <span>Revision {next.rev} scheduled</span></button>
+            <ul>{ready2.checks.filter(c => ['video', 'channels', 'logins', 'approved'].includes(c.key)).map(c =>
+              <li key={c.key} className={c.ok ? 'done' : 'todo'}><Icon name={c.ok ? 'check' : 'alert'} size={15} />{c.short}</li>)}</ul>
+          </div>}
         </section>
       ) : (
         can(me, 'schedule.edit') ? <NextDate empty /> : <Idle />
@@ -156,12 +156,14 @@ export function TodayScreen() {
       )}
 
       {ready && next && !next.live && can(me, 'schedule.edit') && <NextDate />}
+      <div className="work-grid">
+      <div>
       <Section title="Needs you" count={needs.length || undefined}>
         {!ready ? <Skeleton rows={2} /> : needs.length === 0 ? (
           <Empty icon="check" title="You're all caught up">Nothing is waiting on you. New approvals and problems show up here.</Empty>
         ) : (
           <div className="list">
-            {needs.map((n) => (
+            {needs.slice(0, more ? undefined : 3).map((n) => (
               <div key={n.key} className="row split-row">
                 <button className="row" onClick={n.onClick}>
                   <Glyph name={n.icon} tone={n.tone} />
@@ -178,15 +180,24 @@ export function TodayScreen() {
           </div>
         )}
       </Section>
+      {needs.length > 3 && <button className="link-btn more-link" onClick={() => setMore(!more)}>{more ? 'Show less' : `View all ${needs.length} tasks`} <Icon name="chevron" size={15} /></button>}
       {ready2.builder}
+      {!can(me, 'content.approve') && content.some(c => !c.archived_at && !c.revisions.at(-1)?.approved) && <Section title="Waiting for an Admin">
+        <div className="list">{content.filter(c => !c.archived_at && !c.revisions.at(-1)?.approved).slice(0, 4).map(c =>
+          <button key={c.id} className="row" onClick={() => c.kind === 'broadcast' ? openService(c.id) : go('content', { content: c.id })}>
+            <Glyph name="clock" /><span className="row-main"><span className="row-title">{c.title}</span><span className="muted">Revision {c.latest_rev} · Awaiting approval</span></span><Icon name="chevron" />
+          </button>)}</div>
+      </Section>}
+      </div><div>
 
-      {ready && week.length > 0 && (
-        <Section title="Going out this week" count={week.length}>
+      {ready && (
+        <Section title="This week" count={week.length}>
+          {!week.length && <Empty title="A clear week" icon="calendar">Scheduled services and posts for the next seven days appear here.</Empty>}
           <div className="list">
-            {week.map((e) => (
+            {week.slice(0, 3).map((e) => (
               <button className="row" key={e.id} onClick={() => go('services', { entry: e.id })}>
-                <span className="time">{dateShort(e.scheduled_at, tz)}<br />{timeOf(e.scheduled_at, tz)}</span>
-                <span className="row-main"><span className="row-title">{title(e)}</span><span className="faint ctags">{e.destinations.map((id) => tag(id, 18))}</span></span>
+                <span className="date-tile"><span>{new Date(e.scheduled_at).toLocaleString('en-US', { timeZone: tz, weekday: 'short' })}</span><b>{new Date(e.scheduled_at).toLocaleString('en-US', { timeZone: tz, day: 'numeric' })}</b></span>
+                <span className="row-main"><span className="row-title">{title(e)}</span><span className="faint">{timeOf(e.scheduled_at, tz)} · {e.destinations.length} channel{e.destinations.length === 1 ? '' : 's'}</span></span>
                 {e.live ? <Pill tone="gold">Live</Pill> : <Pill>Post</Pill>}
               </button>
             ))}
@@ -194,6 +205,13 @@ export function TodayScreen() {
         </Section>
       )}
 
+      <button className="link-btn more-link" onClick={() => go('calendar')}>View calendar <Icon name="arrow" size={16} /></button>
+      </div></div>
+      <div className="quick-actions">
+        <button onClick={() => go('create')}><Icon name="spark" />Create from a service</button>
+        <button onClick={() => go('practice')}><Icon name="shield" />Rehearse safely</button>
+        <button onClick={() => go('live')}><Icon name="channels" />Control room</button>
+      </div>
       {ready && <LastReach />}
 
       {ready && can(me, 'limits.read') && (
@@ -253,7 +271,8 @@ function GetStarted() {
         <div className="stack-s">
           <p className="eyebrow">Get set up</p>
           <h2 className="h-card">{done === 0 ? `Welcome to urPost, ${(me.name || me.email).split(/[\s@]/)[0]}` : `${total - done} ${total - done === 1 ? 'step' : 'steps'} left`}</h2>
-          <p className="muted">Do these once and your services run themselves. Each one ticks off on its own.</p>
+          <p className="muted">Try a service before connecting a channel. Nothing will be sent.</p>
+          <button className="btn sm primary" onClick={() => go('practice')}>Start a rehearsal</button>
         </div>
         <div className="setup-ring" role="img" aria-label={`${done} of ${total} done`} style={{ ['--p' as string]: `${(done / total) * 100}%` }}><span className="num">{done}/{total}</span></div>
       </div>
@@ -289,7 +308,7 @@ const num = (v: number | null | undefined) => (typeof v === 'number' ? v.toLocal
 const change = (p: number | null | undefined) => (typeof p === 'number' ? <em className={`chg ${p >= 0 ? 'up' : 'down'}`}>{p >= 0 ? '▲' : '▼'} {Math.abs(p)}%</em> : null)
 
 /** How many people the last service reached, from YouTube and Facebook, compared with the one before. Read-only. */
-function LastReach() {
+export function LastReach() {
   const { me, go } = useStore()
   const r = useLoad(() => api.reachLast().catch(() => ({ last: null })))
   const last = r.data?.last

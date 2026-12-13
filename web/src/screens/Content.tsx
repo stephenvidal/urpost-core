@@ -1,3 +1,4 @@
+import { readDraft, useAutosave, type Snapshot } from '../workspace/Autosave'
 import { ReviewSheet } from './Review'
 import { EntrySheet } from './Calendar'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -42,6 +43,7 @@ export function ContentScreen() {
   const openItem = (id: number) => { const c = content.find((x) => x.id === id); if (c && c.kind === 'broadcast' && c.media_id) go('service', { content: id }); else setSelected(id) }
   useEffect(() => {
     if (open?.content) { setSelected(open.content); clearOpen() }
+    else if (open?.sub === 'new' && can(me, 'content.write')) { setCreating(true); clearOpen() }
     else if (open?.makePosts || open?.waiting) { setMaking(open.makePosts ?? true); clearOpen() }
   }, [open, clearOpen])
 
@@ -699,29 +701,40 @@ function LegacyThumbnailPanel({ c }: { c: Content }) {
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Content) => void }) {
+type NewProps = { onClose: () => void; onSaved: (c: Content) => void }
+function NewSheet(props: NewProps) {
+  const draft = useLoad(readDraft)
+  if (draft.data) return <NewEditor {...props} initial={draft.data} />
+  return <Sheet title="New post" onClose={props.onClose}>{draft.error ? <Notice tone="warn">{draft.error} <button className="btn sm" onClick={draft.reload}>Retry</button></Notice> : <Skeleton />}</Sheet>
+}
+
+function NewEditor({ onClose, onSaved, initial }: NewProps & { initial: Snapshot }) {
+  const old = initial.value
   const { channels } = useStore()
   const media = useLoad(() => api.library())
   const settings = useLoad(() => api.thumbnailSettings())
-  const [useDefault, setUseDefault] = useState(true)
+  const [useDefault, setUseDefault] = useState(old.use_default ?? true)
   const [conflict, setConflict] = useState('')
-  const [f, setF] = useState({ kind: 'post', title: '', body: '', media_id: '' })
+  const [f, setF] = useState({ kind: old.kind ?? 'post', title: old.title ?? '', body: old.body ?? '', media_id: old.media_id ?? '' })
   // The post's plan (goal, dates, platforms). Platforms start as the ones this church has connected.
   const connected = PLATFORMS.filter((p) => channels.some((c) => c.provider === p && c.status !== 'removed'))
-  const [plan, setPlan] = useState<PlanBody>({ goal: 'other', starts_on: null, ends_on: null, channels: connected })
-  const [versions, setVersions] = useState<Partial<Record<Platform, string>>>({})
+  const [plan, setPlan] = useState<PlanBody>(old.plan ?? { goal: 'other', starts_on: null, ends_on: null, channels: connected })
+  const [versions, setVersions] = useState<Partial<Record<Platform, string>>>(old.versions ?? {})
+  const draft = useAutosave(initial, { ...f, plan, versions, use_default: useDefault })
   const { busy, run } = useDo()
   const post = f.kind === 'post'
   const platforms = (plan.channels ?? []) as Platform[]
   const ctx = { plan, media_id: f.media_id ? Number(f.media_id) : null }
   const tooLong = (Object.entries(versions) as [Platform, string][]).some(([p, v]) => v.length > PLATFORM_LIMIT[p])
   return (
-    <Sheet title={post ? 'New post' : 'New content'} eyebrow="Draft" onClose={onClose}>
+    <Sheet title={post ? 'New post' : 'New content'} eyebrow={old.kind ? 'Resumed draft' : 'Draft'} onClose={() => { if (!busy) void draft.flush().then(onClose, () => {}) }}>
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault()
         const c = await run(async () => {
+          const compose_version = await draft.flush()
           try {
             return await api.createContent({
+              compose_version,
               ...f, media_id: f.media_id ? Number(f.media_id) : null,
               ...(post ? { plan, ...(Object.keys(versions).length ? { data: { versions } } : {}) } : {}),
               ...(f.kind === 'broadcast' && useDefault && settings.data?.upcoming_thumbnail_id && !settings.error ? { thumbnail_default_version: settings.data.version } : {}),
@@ -734,6 +747,7 @@ function NewSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (c: Cont
         }, 'Draft saved. An Admin approves it before it goes out')
         if (c) onSaved(c)
       }}>
+        {draft.status(onClose)}
         <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
           <option value="post">Post</option><option value="broadcast">Live broadcast (plays a recording)</option></select></Field>
         {post && <PlanFields plan={plan} setPlan={setPlan} />}

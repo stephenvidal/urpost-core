@@ -46,3 +46,9 @@ Five spaces from the approved mockup: Home is the one Needs you inbox; a live se
 ## First request after sign-in (Dec 13, 2026)
 
 Setup and sign-in commit the session before returning a cookie. A real local server with a deliberately slow commit reproduced a 401 on the first request for Services. The same request now succeeds in `test_upload_commit.py`. Check that a newly signed-in producer can open Services immediately.
+
+## Navigate the week on a phone or desktop (Dec 13, 2026)
+
+The five sections are Home, Services, Create, Calendar and Insights. Posts and Studio live under Create and have desktop shortcuts. Settings uses the top-right control on a phone and the rail on a desktop. Home shows the booked revision and required checks, then actionable reviews and upcoming dates. A contributor sees the work waiting on an Admin. The Rehearse shortcut also appears in setup. Practice creates no service, delivery or approval.
+
+For a private evaluation, build the web app and run `.venv/bin/python ../web/tests/demo_server.py 18294 /tmp/new-empty-sample` from server/. The sample server binds loopback by default. Use only with sample data. It signs the visitor in automatically, uses local test destinations, disables background workers and simulates AI responses. Never expose the fixture publicly. Production has no sample middleware. Inspect Home at 390px and desktop, open revision 2, switch roles, check Settings, return to Create and resume a draft.

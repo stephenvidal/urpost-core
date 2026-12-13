@@ -13,6 +13,7 @@ import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
 import { StudioScreen } from './screens/Studio'
 import { PeopleScreen } from './screens/People'
+import { CreateScreen, InsightsScreen, DemoTools, PracticeScreen } from './workspace/Workspace'
 import { TodayScreen } from './screens/Today'
 import { LiveRoomScreen } from './screens/LiveRoom'
 import { StreamboxScreen } from './screens/Streambox'
@@ -29,13 +30,14 @@ import { Avatar, Icon, type IconName, Logo, Notice, OrgMark, Toasts, useToast } 
 /** The five spaces. Pages that belong to a space (the calendar, Channels, Team…) light their space in the bar. */
 const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'today', label: 'Home', icon: 'home', pages: ['today'] },
-  { id: 'services', label: 'Services', icon: 'calendar', pages: ['services', 'calendar', 'live', 'service'] },
-  { id: 'content', label: 'Posts', icon: 'content', pages: ['content'] },
-  { id: 'library', label: 'Studio', icon: 'studio', pages: ['library'] },
+  { id: 'services', label: 'Services', icon: 'broadcast', pages: ['services', 'live', 'service', 'practice'] },
+  { id: 'create', label: 'Create', icon: 'compose', pages: ['create', 'content', 'library'] },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar', pages: ['calendar'] },
+  { id: 'insights', label: 'Insights', icon: 'insights', pages: ['insights'] },
   { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'streambox', 'alerts', 'appearance', 'bin', 'church', 'shares', 'presets', 'ai', 'health'] },
 ]
 const TITLES: Partial<Record<Tab, string>> = {
-  today: 'Home', services: 'Services', calendar: 'Services', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
+  today: 'Home', services: 'Services', calendar: 'Calendar', create: 'Create', insights: 'Insights', practice: 'Rehearsal', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
   account: 'Your account', church: 'Church details', cinematic: 'Cinematic Bible study', program: 'Intro and closing', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
   askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed', shares: 'Shared links', limits: 'Limits and status', storage: 'Storage',
   service: 'Service', presets: 'Service presets', ai: 'AI providers', health: 'Storage and health',
@@ -284,20 +286,26 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
     <StoreCtx.Provider value={store}>
       <div className="app">
         <header className="topbar">
+          <DemoTools />
           <OrgMark logoId={(me.org.appearance ?? DEFAULT_ORG).logo_media_id} name={me.org.name} />
           <span className="org"><strong className="clip">{me.org.name}</strong><span>{roleLabel(me.role)}</span></span>
-          <button className="icon-btn" aria-label="Ask urPost" title="Ask urPost (Ctrl K)" onClick={() => setAsking(true)}><Icon name="search" /></button>
+          <button className="icon-btn search-key" aria-label="Ask urPost" title="Ask urPost (Ctrl K)" onClick={() => setAsking(true)}><Icon name="search" /><span>Ask urPost</span><kbd>Ctrl K</kbd></button>
           <button className="icon-btn" aria-label="Alerts" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" /></button>
-          <button className="icon-btn" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
+          <button className="icon-btn mobile-settings" aria-label="Settings" aria-current={lit === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Icon name="settings" /></button>
+          <button className="icon-btn change-light" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
         </header>
-        <main className="main" id="main"><div className="page" key={active}>
+        <main className="main" id="main"><div className={'page page-' + active} key={active}>
           {outdated && <Notice tone="warn">{ready ? 'The schedule and posts may be out of date.' : 'The schedule and posts could not load.'} <button className="link-btn" onClick={() => void refresh()}>Refresh now</button></Notice>}
           {SPACES.find((sp) => sp.id === 'settings')!.pages.includes(active) && active !== 'settings' && (
             <button className="back" onClick={() => store.go('settings')}><Icon name="chevron" size={16} />Settings</button>
           )}
           {active === 'today' && <TodayScreen />}
+          {active === 'create' && <CreateScreen />}
+          {active === 'insights' && <InsightsScreen />}
+          {active === 'practice' && <PracticeScreen />}
+          {(active === 'content' || active === 'library') && <button className="back" onClick={() => go('create')}><Icon name="chevron" size={16} />Create</button>}
           {active === 'content' && <ContentScreen />}
-          {(active === 'services' || active === 'calendar') && <ServicesScreen />}
+          {(active === 'services' || active === 'calendar') && <ServicesScreen calendar={active === 'calendar'} />}
           {active === 'settings' && <SettingsScreen />}
           {active === 'appearance' && <AppearanceScreen theme={theme} />}
           {active === 'account' && <AccountScreen onSignOut={onSignOut} />}
@@ -325,24 +333,29 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
         {pick && <PagePickSheet nonce={pick} onClose={() => setPick(null)} onDone={() => { setPick(null); void refresh() }} />}
         <nav className="nav" aria-label="Sections">
           <div className="rail-brand">
-            <OrgMark logoId={(me.org.appearance ?? DEFAULT_ORG).logo_media_id} name={me.org.name} />
-            <span className="org"><strong className="clip">{me.org.name}</strong><span>{(me.org.appearance ?? DEFAULT_ORG).app_name || 'urPost'}</span></span>
+            <OrgMark size={39} logoId={(me.org.appearance ?? DEFAULT_ORG).logo_media_id} name={me.org.name} />
+            <strong>{(me.org.appearance ?? DEFAULT_ORG).app_name || 'urPost'}</strong>
           </div>
+          <span className="rail-caption">Workspace</span>
           {SPACES.map((t) => (
-            <button key={t.id} aria-current={lit === t.id ? 'page' : undefined} onClick={() => store.go(t.id)}>
+            <button className={'nav-' + t.id} key={t.id} aria-current={lit === t.id ? 'page' : undefined} onClick={() => store.go(t.id)}>
               <Icon name={t.icon} size={22} />
               <span>{t.label}</span>
               {t.id === 'today' && needsYou > 0 && <span className="badge-dot num" aria-label={`${needsYou} need you`}>{needsYou}</span>}
             </button>
           ))}
+          <div className="rail-group">
+            <span className="rail-caption">Shortcuts</span>
+            <button data-open={active === 'content'} onClick={() => go('content')}><Icon name="content" size={21} />Posts</button>
+            <button data-open={active === 'library'} onClick={() => go('library')}><Icon name="studio" size={21} />Studio</button>
+            <button data-open={active === 'live'} onClick={() => go('live')}><Icon name="channels" size={21} />Control room</button>
+            <button data-open={active === 'practice'} onClick={() => go('practice')}><Icon name="shield" size={21} />Rehearse</button>
+          </div>
           <div className="rail-foot">
             <button className="who" aria-current={active === 'account' ? 'page' : undefined} onClick={() => store.go('account')} title="Your account">
               <Avatar name={who} /><span className="stack-s" style={{ minWidth: 0, gap: 0 }}><strong className="clip">{who}</strong><span className="faint">{roleLabel(me.role)}</span></span>
             </button>
-            <button className="rail-act" onClick={() => setAsking(true)}><Icon name="search" size={18} />Ask<kbd>Ctrl K</kbd></button>
-            <button className="rail-act" aria-current={active === 'alerts' ? 'page' : undefined} onClick={() => store.go('alerts')}><Icon name="bell" size={18} />Alerts</button>
-            <button className="rail-act" onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} size={18} />{theme.dark ? 'Light mode' : 'Dark mode'}</button>
-            <button className="rail-act" onClick={onSignOut}><Icon name="out" size={18} />Sign out</button>
+            {!window.__URPOST_DEMO__ && <button className="rail-act" onClick={onSignOut}><Icon name="out" size={18} />Sign out</button>}
           </div>
         </nav>
       </div>
