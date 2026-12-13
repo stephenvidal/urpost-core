@@ -52,7 +52,7 @@ def handle(route):
     elif path.endswith('/api/postplan/run') and method == 'POST':
         state['ran'] += 1
         if state['ran'] == 1:  # first try: nothing to write with yet, said at once
-            return route.fulfill(status=409, content_type='application/json', body=json.dumps({'detail': 'The AI drafts add-on has no AI key yet. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost'}))
+            return route.fulfill(status=409, content_type='application/json', body=json.dumps({'detail': 'The AI drafts add-on has no AI key yet. Add one in Settings › Add-ons › AI drafts, or in Settings › AI providers › Writing'}))
         state['s'] = 'waiting'
         body = STATES['waiting']
     elif path.endswith('/api/postplan/services'):

@@ -105,7 +105,7 @@ def build_prompt(prompt: str, colors: dict | None, no_faces: bool) -> str:
 
 def _explain(r: httpx.Response, key: str) -> str:
     if r.status_code in (401, 403):
-        return "The image service refused the key. Check it in Settings › AI pictures."
+        return "The image service refused the key. Check it in Settings › AI providers › Pictures."
     if r.status_code == 429:
         return "The image service is busy or out of credit. Try again later."
     try:
@@ -119,7 +119,7 @@ def _explain(r: httpx.Response, key: str) -> str:
 def generate(cfg: dict, prompt: str, shape: str, n: int, transport: httpx.BaseTransport | None = None) -> list[tuple[bytes, str]]:
     """Asks the service for `n` pictures. Returns (bytes, content type) for each; raises ImageError in plain words."""
     if not cfg.get("api_key"):
-        raise ImageError("Add an image service key in Settings › AI pictures first.")
+        raise ImageError("Add an image service key in Settings › AI providers › Pictures first.")
     size = SHAPES.get(shape)
     if size is None:
         raise ImageError("Shape must be landscape, square or portrait")

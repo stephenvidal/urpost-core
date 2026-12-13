@@ -49,3 +49,7 @@ The first cinematic study on production (content 51, job 319) rendered for about
 Only selected timed lines go into the transcript part of the prompt. The response records the revision, recording and transcript ids, the fingerprint of the text actually used and how many lines were omitted. Up to three exact excerpts matching eligible lines can be played from those times. These are reading aids. A reviewer still checks the accuracy of the description and any references. The app discards suggestions that became stale during a paid call and counts the usage. No suggestion saves or approves anything. The person can use or undo each field independently.
 
 Verified with synthetic markers and an in-process provider in `test_service_source.py`. The browser test checks the proposed changes, original audio range URL and undo. After rollout, try a synthetic transcript on a test service. Check that the cited lines match and the manually prepared title survives dismissing suggestions. Live AI quality and billing still require a separate pilot.
+
+## Current provider settings (Dec 13, 2026)
+
+Missing keys, refused keys and monthly limits now point to **Settings → AI providers → Writing** or **Pictures**. The settings page explains that some add-ons can use their own keys. Check the two tabs and the no-key guidance on an isolated church without credentials. No generation request is needed.

@@ -185,7 +185,7 @@ def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None, ai_read
     if "draft" not in kinds:
         raise PlanError("Turn on the AI drafts add-on first (Settings › Add-ons)")
     if not ai_ready:
-        raise PlanError("The AI drafts add-on has no AI key yet. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost")
+        raise PlanError("The AI drafts add-on has no AI key yet. Add one in Settings › Add-ons › AI drafts, or in Settings › AI providers › Writing")
     if not start(scope, bc, s, plan, chosen):
         raise PlanError("Turn on the Transcripts and AI drafts add-ons first")
     return "started"

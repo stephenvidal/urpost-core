@@ -75,7 +75,7 @@ def _ai_complete(d: dict) -> bool:
 
 def ai_settings(scope: Scope, box, cfg) -> dict:
     """The AI the drafts (and the cinematic add-on) write with: the key saved in Add-ons › AI drafts, else the one saved
-    for Ask urPost (Settings › Ask urPost, which itself falls back to URPOST_AI_* in private.env), so one key entered
+    for Ask urPost (Settings › AI providers › Writing, which itself falls back to URPOST_AI_* in private.env), so one key entered
     anywhere is enough. `source` says which: "addon", "ask" or "none" (nothing usable yet)."""
     row = scope.one(AddonSetting, AddonSetting.bundle == AI_BUNDLE)
     own = box.open(row.sealed) if row else {}
@@ -238,7 +238,7 @@ def why_waiting(scope: Scope, j: Job, ai_ready: bool | None = None) -> str:
     if not takers:
         return "No add-on that does this is turned on. Turn it on in Settings › Add-ons"
     if j.kind == "draft" and ai_ready is False:
-        return "Waiting for an AI key. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost"
+        return "Waiting for an AI key. Add one in Settings › Add-ons › AI drafts, or in Settings › AI providers › Writing"
     seen = [as_utc(x.last_used_at) for x in takers if x.last_used_at]
     if not seen:
         return "The add-on hasn't started yet. If this stays, check that it is running"

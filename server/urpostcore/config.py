@@ -55,11 +55,11 @@ class Settings(BaseSettings):
     # The outside heartbeat check (M5): a token an outside service (a Cloudflare Worker) presents to /api/heartbeat.
     # A token made in Settings › Alerts works too; this is the fallback for people who prefer the env file.
     heartbeat_token: str | None = None
-    # Picture generation (M4): fallback values; a key saved in Settings › AI pictures wins.
+    # Picture generation (M4): fallback values; a key saved in Settings › AI providers › Pictures wins.
     image_api_key: str | None = None
     image_base_url: str | None = None
     image_model: str | None = None
-    # Ask urPost's text AI (M4): fallback values; a key saved in Settings › Ask urPost wins.
+    # Ask urPost's text AI (M4): fallback values; a key saved in Settings › AI providers › Writing wins.
     ai_provider: str | None = None  # anthropic | openai | compatible
     ai_api_key: str | None = None
     ai_base_url: str | None = None

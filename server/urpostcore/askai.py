@@ -102,7 +102,7 @@ def cost(cfg: dict, tokens_in: int, tokens_out: int) -> float:
 
 def _explain(r: httpx.Response, key: str) -> str:
     if r.status_code in (401, 403):
-        return "The AI service refused the key. Check it in Settings › Ask urPost."
+        return "The AI service refused the key. Check it in Settings › AI providers › Writing."
     if r.status_code == 429:
         return "The AI service is busy or out of credit. Try again later."
     try:
@@ -117,12 +117,12 @@ def _explain(r: httpx.Response, key: str) -> str:
 def chat(cfg: dict, system: str, user: str, transport: httpx.BaseTransport | None = None, max_tokens: int = 1500) -> tuple[str, int, int]:
     """One question, one answer. Returns (text, tokens in, tokens out); raises AIError in plain words."""
     if not cfg.get("api_key"):
-        raise AIError("Add an AI key in Settings › Ask urPost first.")
+        raise AIError("Add an AI key in Settings › AI providers › Writing first.")
     prov = cfg["provider"]
     base = (cfg.get("base_url") or DEFAULTS[prov]["base"]).rstrip("/")
     model = cfg.get("model") or DEFAULTS[prov]["model"]
     if not base or not model:
-        raise AIError("Say which address and model to use in Settings › Ask urPost.")
+        raise AIError("Say which address and model to use in Settings › AI providers › Writing.")
     try:
         with httpx.Client(transport=transport, timeout=httpx.Timeout(20, read=90)) as c:
             if prov == "anthropic":

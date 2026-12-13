@@ -1,7 +1,7 @@
 """AI help while writing a post, and the content plans posts belong to.
 
 ``POST /api/postai`` asks for one kind of help and changes nothing: the answer is shown, a person keeps what they want,
-saving makes a revision and an Admin approves it. Uses the organization's own AI key (Settings › Ask urPost, or
+saving makes a revision and an Admin approves it. Uses the organization's own AI key (Settings › AI providers › Writing, or
 URPOST_AI_* in private.env) and counts against the same monthly cost cap.
 """
 
@@ -72,9 +72,9 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
     db, st = auth.scope.db, request.app.state.settings
     cfg = askai.load(st, db, request.app.state.box, auth.org_id)
     if not cfg["api_key"]:
-        raise HTTPException(409, "Add an AI key in Settings › Ask urPost first.")
+        raise HTTPException(409, "Add an AI key in Settings › AI providers › Writing first.")
     if askai.spent(db, auth.org_id) >= cfg["monthly_cap"]:
-        raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › Ask urPost.")
+        raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › AI providers › Writing.")
 
     # What the AI is told about the plan and the post: only this organization's own data, through the scope.
     content = auth.scope.get(ContentItem, body.content_id) if body.content_id else None

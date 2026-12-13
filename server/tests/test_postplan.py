@@ -40,7 +40,7 @@ def aired(app, owner, series_id, ended=None):
 
 
 def ask_key(owner):
-    """The organization's AI key, saved once in Settings › Ask urPost: the drafts use it too."""
+    """The organization's AI key, saved once in Settings › AI providers › Writing: the drafts use it too."""
     assert owner.put("/api/ask/ai", json={"provider": "anthropic", "api_key": "sk-ant-test-1234"}).status_code == 200
 
 
