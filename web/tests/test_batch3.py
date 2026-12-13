@@ -115,6 +115,7 @@ def handle(route, req):
         CALLS.append(('nope', tuple(json.loads(req.post_data)['reasons']))); body = {'rev': 4}
     elif path.endswith('/covers') and m == 'PUT':
         b = json.loads(req.post_data); CALLS.append(('covers', int(path.split('/')[-2]), b['upcoming_thumbnail_id'])); body = S['content'][0]
+    elif path.endswith('/cinematic'): body = {'possible': False}
     elif path.endswith('/api/content'): body = S['content']
     elif path.endswith('/api/calendar'): body = S['entries']
     elif path.endswith('/api/series'): body = S['series']
@@ -171,32 +172,33 @@ try:
             assert '142' in txt and '1,102' in txt and '18%' in txt and '6%' in txt, txt
             shot(page, f'1-home-reach-{tag}', page.locator('section', has=card).first)
 
-            # ---- the service sheet: Receipt, Pre-flight ----
-            card.click(); sheet = page.locator('.sheet'); sheet.wait_for(); page.wait_for_timeout(500)
-            page.wait_for_timeout(800)
-            assert sheet.get_by_role('tab', name='Receipt').get_attribute('aria-selected') == 'true'
-            assert 'Most at once' in sheet.inner_text() and '142' in sheet.inner_text() and 'Grace YouTube' in sheet.inner_text()
+            # A completed service shows the receipt and pre-flight together on Go live.
+            card.click()
+            service = page.locator('main')
+            service.get_by_text('Most at once', exact=False).first.wait_for()
+            assert service.get_by_role('tab', name='Go live').get_attribute('aria-selected') == 'true'
+            assert '142' in service.inner_text() and 'Grace YouTube' in service.inner_text()
             assert wide()
             shot(page, f'2-receipt-{tag}')
-            sheet.get_by_role('tab', name='Pre-flight').click(); page.wait_for_timeout(300)
-            assert '15 minutes before' in sheet.inner_text() and 'All clear' in sheet.inner_text()
+            assert '15 minutes before' in service.inner_text() and 'All clear' in service.inner_text()
             shot(page, f'3-preflight-{tag}')
-            sheet.get_by_role('tab', name='Details').click(); page.wait_for_timeout(300)
-            assert 'Open the service' in sheet.inner_text()
+            service.get_by_role('tab', name='Overview').click()
+            assert 'When it airs' in service.inner_text()
 
-            # the upcoming one opened from Posts: tabs on the service sheet, a failed check marked
+            # The upcoming service has checks and a Plan B kit, but no final receipt yet.
             nav(page, 'Posts')
-            page.wait_for_timeout(300)
-            page.get_by_text('Let Faith Answer the Door').first.click(); sheet = page.locator('.sheet'); sheet.wait_for(); page.wait_for_timeout(500)
-            assert sheet.get_by_role('tab', name='Details').get_attribute('aria-selected') == 'true'
-            sheet.get_by_role('tab', name='Pre-flight').click(); page.wait_for_timeout(300)
-            assert 'Problems found' in sheet.inner_text() and 'Run checks now' in sheet.inner_text()
+            page.get_by_text('Let Faith Answer the Door').first.click()
+            service.get_by_role('tab', name='Overview').wait_for()
+            assert service.get_by_role('tab', name='Overview').get_attribute('aria-selected') == 'true'
+            service.get_by_role('tab', name='Go live').click()
+            service.get_by_text('Problems found', exact=False).first.wait_for()
+            assert 'Run checks now' in service.inner_text()
             shot(page, f'4-service-preflight-{tag}')
-            sheet.get_by_role('tab', name='Receipt').click(); page.wait_for_timeout(200)
-            assert 'receipt is written when the service ends' in sheet.inner_text()
+            assert service.get_by_role('heading', name='Receipt', exact=True).count() == 0
+            assert service.get_by_role('button', name='Plan B: go live by hand').count() == 1
 
             # ---- learning from an edit, and the thumbs-down ----
-            close_sheets(page)
+            nav(page, 'Posts')
             page.get_by_text(MINE[:30]).first.click(); sheet = page.locator('.sheet'); sheet.wait_for(); page.wait_for_timeout(600)
             learn = sheet.locator('.learn'); learn.wait_for(); learn.scroll_into_view_if_needed()
             assert 'Keep posts short?' in learn.inner_text(), learn.inner_text()

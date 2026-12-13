@@ -137,7 +137,8 @@ def main() -> None:
     settings = Settings(_env_file=None, data_dir=DATA, publisher=False, host="127.0.0.1", port=PORT)
     app = create_app(settings, engine=make_engine(settings))
     with TestClient(app) as c:
-        seed(c)
+        if "--empty" not in sys.argv[3:]:
+            seed(c)
         if "--receipts" in sys.argv[3:]:
             receipt_examples(c, app)
     print("ready", flush=True)

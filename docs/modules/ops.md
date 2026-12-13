@@ -48,3 +48,9 @@ shipper, 014 runs the Sunday-path checks on staging. Tests: `test_autodeploy_scr
 The outside heartbeat Worker now checks Telegram's response before it records a down or recovered state. On rejection or network failure the prior state stays in KV. If the condition persists it tries again at the next scheduled check. A timeout after acceptance can produce a duplicate notice. The message asks the operator to check for an existing broadcast before using a saved copy. `worker.test.mjs` runs the full scheduled handler with local in-memory responses. No messages leave the test.
 
 Before production use, have the operations team repeat the restore with a protected replica and verified media, external sending disabled. Deploy the Worker separately to a staging-only monitor and observe actual down and recovered notices in its test chat. Local tests do not prove the external route.
+
+## Current browser checks (Dec 13, 2026)
+
+The browser scripts now use the current tabs, review responses, visible button names, layout and date controls. Help uses a temporary empty church and signs in separately as owner and viewer. It checks all twelve Settings sections offered to the owner. Opening a page unsuccessfully or losing navigation fails the script. The local fixture has a new `--empty` option to support this test.
+
+Build the app first. With Python Playwright, Chromium, ffmpeg and the server environment installed, run `cd web && CHROME=/path/to/chromium python tests/test_help.py`. For a read-only check after deployment, compare Home help and Settings for an owner and a viewer. Check the church day, time and service name in a new schedule form, then close without saving.

@@ -85,7 +85,7 @@ try:
             reach = page.locator('.lr-reach'); reach.wait_for(); reach.scroll_into_view_if_needed()
             dest = page.locator('.lr-dest').first
             pad = lambda el: el.evaluate('e => getComputedStyle(e).paddingLeft')
-            assert pad(reach) == pad(dest) == '14px', (pad(reach), pad(dest))
+            assert pad(reach) == pad(dest) == '18px', (pad(reach), pad(dest))
             rb, db_ = reach.bounding_box(), dest.bounding_box()
             assert abs(rb['x'] - db_['x']) < 1, (rb, db_)  # same left edge as the cards above
             assert page.locator('section', has=reach).locator('.h-sec h2').inner_text() == 'Reach'

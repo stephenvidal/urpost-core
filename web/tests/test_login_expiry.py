@@ -22,6 +22,8 @@ ENTRIES = [{'id': 9, 'content_id': 1, 'rev': 1, 'scheduled_at': at(8), 'destinat
 def handle(route, req):
     path = req.url.split('?')[0]
     if path.endswith('/api/auth/me'): body = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug': 'o', 'name': 'Grace Chapel', 'timezone': 'America/New_York', 'church': CHURCH}, 'permissions': ['content.write', 'content.approve', 'schedule.edit', 'library.write', 'channels.manage']}
+    elif '/api/broadcasts/' in path: body = {'id': 10, 'entry_id': 9, 'status': 'scheduled', 'checks': {}, 'destinations': [], 'checking': False}
+    elif path.endswith('/api/content/1/cinematic'): body = {'possible': False}
     elif path.endswith('/api/calendar'): body = ENTRIES
     elif path.endswith('/api/content'): body = CONTENT
     elif path.endswith('/api/channels'): body = CHANNELS
@@ -45,12 +47,15 @@ try:
                 page = ctx.new_page(); page.set_default_timeout(5000); page.route('**/api/**', handle)
                 errs = []; page.on('pageerror', lambda e: errs.append(e.stack[:600]))
                 page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_timeout(1200)
-                ready = page.locator('section', has_text='Ready to air').last
+                page.get_by_role('button', name='Open the service').click()
+                ready = page.locator('section', has_text='Preparation ·').last
                 assert 'RORE YouTube: login expires before the service' in ready.inner_text(), ready.inner_text()
                 assert ready.get_by_role('button', name='Reconnect').count() == 1
+                if SHOTS: ready.scroll_into_view_if_needed(); ready.screenshot(path=str(SHOTS / f'1-ready-{name}-{scheme}.png'))
+                page.locator('nav.nav').get_by_role('button', name='Home').first.click()
                 needs = page.locator('section', has_text='Needs you').last
                 assert 'Login expires in 5 days' in needs.inner_text() and 'RORE Facebook' not in needs.inner_text()
-                if SHOTS: ready.scroll_into_view_if_needed(); page.wait_for_timeout(300); ready.screenshot(path=str(SHOTS / f'1-ready-{name}-{scheme}.png')); needs.screenshot(path=str(SHOTS / f'2-needs-you-{name}-{scheme}.png'))
+                if SHOTS: needs.screenshot(path=str(SHOTS / f'2-needs-you-{name}-{scheme}.png'))
                 needs.get_by_text('Login expires in 5 days').click(); page.wait_for_timeout(500)
                 rows = page.locator('.list .row')
                 assert page.get_by_text('Login expires in 5 days. Sign in again to keep it working.').count() == 1

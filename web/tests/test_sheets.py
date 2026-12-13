@@ -44,7 +44,7 @@ try:
                 page.get_by_role('button', name=tab).last.click(); page.wait_for_timeout(500)
                 subs = [None]
                 if tab == 'Settings':
-                    subs = ['Church details', 'Team', 'Channels', 'Appearance', 'Recently removed']
+                    subs = ['Church details', 'Team', 'Channels and website player', 'Appearance', 'Recently removed']
                 for sub in subs:
                     if sub:
                         page.get_by_role('button', name='Settings').last.click(); page.wait_for_timeout(300)

@@ -102,13 +102,13 @@ try:
             wide = lambda: page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             # 1. Studio opens on Thumbnails: what was made, apart from templates and files
             page.locator('nav.nav').get_by_role('button', name='Studio').first.click(force=True); page.wait_for_timeout(500)
-            assert page.get_by_role('button', name='Thumbnails', exact=True).get_attribute('aria-pressed') == 'true'
+            assert page.get_by_role('tab', name='Thumbnails', exact=True).get_attribute('aria-selected') == 'true'
             body = page.locator('main').inner_text()
             assert 'Walking in the Spirit' in body and 'From “Sermon hero”' in body and 'From “Poster”' in body, body
             assert wide(), 'sideways scroll on Thumbnails'
             shot('1-thumbnails')
             # 2. Templates: one place, with the three look-alikes called out
-            page.get_by_role('button', name='Templates', exact=True).click(); page.wait_for_timeout(500)
+            page.get_by_role('tab', name='Templates', exact=True).click(); page.wait_for_timeout(500)
             assert page.get_by_text('3 templates look alike').count() == 1
             assert wide(), 'sideways scroll on Templates'
             shot('2-templates')

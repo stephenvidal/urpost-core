@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- Exercise the current browser flows, including all twelve Settings pages on a temporary church ([operations](modules/ops.md#current-browser-checks-dec-13-2026)).
 - Prepare the next date from Home, reconcile concurrent edits, see each channel outcome and retry only the intended destination ([services](modules/services.md#prepare-from-home-and-reconcile-edits-dec-13-2026), [publishing](modules/publishing.md#check-delivery-by-channel-dec-13-2026)).
 - Rehearse recovery of a protected service, and retry unconfirmed outside alerts ([operations](modules/ops.md#restore-and-notification-rehearsals-dec-13-2026)).
 - Open a new service concurrently without duplicate service records ([services](modules/services.md#concurrent-first-views-dec-13-2026)).
