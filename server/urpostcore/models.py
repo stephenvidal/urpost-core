@@ -789,6 +789,8 @@ class ShareLink(Base):
     content_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     label: Mapped[str] = mapped_column(String(120), default="")  # who it is for, in the sharer's words
     allow_download: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Version ids and file checksums visible to this particular private link, never a token or a path.
+    preview: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     token_sealed: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)

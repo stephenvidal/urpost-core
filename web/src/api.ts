@@ -70,6 +70,7 @@ export type Airs =
 /** A private, expiring no-sign-in link to one file, one post, or a whole service (`/s/<secret>`). */
 export type ShareLink = {
   id: number
+  available?: boolean; rev?: number | null; draft?: boolean; include_extras?: boolean
   kind: 'media' | 'post' | 'service'
   media_id: number | null
   content_id: number | null
@@ -261,7 +262,8 @@ export type LiveRoomData = {
 }
 export type PlanBKit = {
   entry_id: number; title: string; description: string; privacy: string; status: string; scheduled_at: string
-  recording: { id: number; name: string; download: string; offloaded: boolean } | null
+  rev: number; recording_issue: string | null; can_prepare: boolean
+  recording: { id: number; name: string; download: string; offloaded: boolean; composite: boolean } | null
   blackouts?: { start_s: number; end_s: number }[]
   thumbnail: { id: number; download: string } | null
   channels: { id: number; name: string; provider: string; sent_by_hand: boolean }[]
@@ -541,7 +543,7 @@ export const api = {
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   shares: (q: { kind?: string; media_id?: number; content_id?: number } = {}) =>
     call<ShareLink[]>('GET', `/api/shares?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
-  makeShare: (b: ShareTarget & { days: number; label?: string; allow_download?: boolean }) => call<ShareLink>('POST', '/api/shares', b),
+  makeShare: (b: ShareTarget & { days: number; label?: string; allow_download?: boolean; rev?: number; include_extras?: boolean }) => call<ShareLink>('POST', '/api/shares', b),
   changeShare: (id: number, b: { days?: number; label?: string; allow_download?: boolean }) => call<ShareLink>('PATCH', `/api/shares/${id}`, b),
   turnOffShare: (id: number) => call<ShareLink>('DELETE', `/api/shares/${id}`),
   cinematicSettings: () => call<CinematicSettings>('GET', '/api/cinematic/settings'),
@@ -680,7 +682,8 @@ export const api = {
   stopDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/stop`),
   rejoinDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/rejoin`),
   planB: (entryId: number) => call<PlanBKit>('GET', `/api/planb/${entryId}`),
-  sentByHand: (entryId: number, channel_ids: number[], url?: string) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null }),
+  preparePlanB: (entryId: number) => call<{ ready: boolean }>('POST', `/api/planb/${entryId}/prepare`),
+  sentByHand: (entryId: number, channel_ids: number[], url?: string, expected_rev?: number) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null, expected_rev }),
   limits: () => call<LimitsReport>('GET', '/api/limits'),
   storage: () => call<StorageReport>('GET', '/api/storage'),
   saveStorage: (b: { offload_days: number; offload_when_full: boolean; r2_budget_gb: number }) => call<StorageReport>('PUT', '/api/storage', b),

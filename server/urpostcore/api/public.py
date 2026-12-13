@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from .. import gfonts
+from .. import gfonts, service_source
 from ..deps import get_db
 from ..models import MediaItem, Organization
 from ..scope import Scope
@@ -24,11 +24,12 @@ def public_media(token: str, name: str, request: Request, db: Session = Depends(
     data = request.app.state.box.open(token)
     if not data or data.get("exp", 0) < time.time():
         raise HTTPException(403, "This link has expired")
-    m = Scope(db, int(data["o"])).get(MediaItem, int(data["m"]))
+    scope = Scope(db, int(data["o"]))
+    m = scope.get(MediaItem, int(data["m"]))
     path = media_path(request.app.state.settings.media_dir, m) if m else None
-    if not m or not path.exists():
+    if not m or m.removed_at or not path.exists() or service_source.raw_blocked(scope, m, request.app.state.settings):
         raise HTTPException(404, "That file isn't available")
-    return FileResponse(path, media_type=m.content_type, filename=m.filename)  # Starlette answers Range requests
+    return FileResponse(path, media_type=m.content_type, filename=m.filename, headers={"Cache-Control": "no-store"})  # Starlette answers Range requests
 
 
 @router.get("/api/public/fonts/{slug}/{font_id}/{name}")

@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import airs, approved_program, postplan, services
+from . import airs, approved_program, postplan, program, services
 from .config import Settings
 from .models import CalendarEntry, ContentItem, MediaItem, Revision
 from .scope import Scope
@@ -41,11 +41,16 @@ class Restrictions:
 
     def include(self, scope: Scope, c: ContentItem, rev: Revision, settings: Settings | None) -> None:
         snapshot = approved_program.saved(scope, rev)
-        if not snapshot and settings is not None:
-            snapshot = approved_program.resolve(scope, settings, c, rev)
-        v = airs.of(c, rev, (snapshot or {}).get("intro_default", "own"))
+        # This runs on every public range request. A draft's requested time is enough to protect it
+        # without probing the recording or finding its nearest keyframe.
+        ps = program.get_settings(scope.db, scope.org_id) if not snapshot else None
+        v = airs.of(c, rev, snapshot["intro_default"] if snapshot else ps["intro_default"])
+        wanted = snapshot.get("wanted") if snapshot else v["start_s"]
+        if (ps and settings and wanted is None and ps["intro"]["media_id"]
+                and program.choice(ps, v)["intro"] == "slot"):
+            wanted = program.suggest(scope.db, settings, c, rev.data, media_id=rev.media_id or c.media_id)["at"]
         # Honour a person's desired start even if the encoded video snapped to an earlier keyframe.
-        self.start = max(self.start, (snapshot or {}).get("wanted") or 0, (snapshot or {}).get("start") or 0, v["start_s"] or 0)
+        self.start = max(self.start, wanted or 0, (snapshot or {}).get("start") or 0, v["start_s"] or 0)
         end = (snapshot or {}).get("choice", v)["end_s"]
         if end is not None:
             self.end = end if self.end is None else min(self.end, end)

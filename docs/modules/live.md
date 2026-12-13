@@ -62,3 +62,11 @@ Each live approval now keeps its resolved intro and closing, image lengths, reco
 Existing approvals have no history of the defaults at the instant they were approved. At upgrade the server captures the settings it can resolve then, once, before workers run. Inspect the next service and its selected assets in staging. Keep the pre-upgrade backup. A rollback to an older build would read mutable settings again.
 
 Emergency hides always use silent black, including over a sound-on preset. A missing intro leaves the approved start intact. An unavailable blackout is cut out. A wholly hidden recording plays only the prepared piece. An unverifiable running order or no safe pieces stops the attempt. The local acceptance test checks the actual colour, length and audio of synthetic file outputs. Confirm in an isolated rehearsal that the approved intro, sound policy, hidden sections, closing and reconnect position match the receipt before relying on this on external channels.
+
+## A checked Plan B copy (Dec 13, 2026)
+
+Plan B gets the words and thumbnail from the scheduled revision. For an unedited recording it serves the original through a checked route. Otherwise it assembles the approved opening, main sections, covers and closing on demand. The MP4 uses existing encoded parts and a temporary private file. Preparation can be started while waiting. The server limits simultaneous assembly, reserves disk space, verifies the output duration and checks the approval and restrictions again before returning the file. A stricter draft, missing piece or unsafe start prevents export. There is no fallback to the raw library URL.
+
+Recording a manual send serializes with automatic start and commits the stand-down before destination cleanup. A partially completed handoff stays partial. The operation only records what a person did. It cannot stop an already running broadcast or recover a file after the host goes down.
+
+Rehearse on private test destinations before Sunday. Download in advance, sample the transitions and any muted interval, check sound either side, add a test hide and confirm the old address stops working. Replace any older local copies. Verify a manual handoff records only the chosen channels and that a second automatic start cannot win. See `test_fixed_preview.py` and `test_planb_heartbeat.py`.

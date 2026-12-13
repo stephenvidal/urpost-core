@@ -142,6 +142,8 @@ class Publisher:
                 scope = Scope(db, entry.org_id)
                 rev, content = db.get(Revision, entry.revision_id), db.get(ContentItem, entry.content_id)
                 existing = {d.channel_id: d for d in scope.all(Delivery, Delivery.entry_id == entry.id)}
+                from .service_source import raw_blocked
+                files = [mid for mid in (rev.media_id or content.media_id, rev.thumbnail_id) if mid]
                 item, media = self._item(scope, content, rev, entry.privacy or "public")
                 for cid in list(entry.destinations or []):
                     d = existing.get(cid)
@@ -149,6 +151,11 @@ class Publisher:
                         continue
                     if d is None:
                         d = scope.add(Delivery(entry_id=entry.id, channel_id=cid, revision_id=rev.id))
+                    # Earlier destinations may have taken minutes to send. Recheck before each release.
+                    if any(raw_blocked(scope, scope.get(MediaItem, mid), self.settings) for mid in files):
+                        d.status, d.error = "failed", "This source has protected sections. Choose a cleared video before publishing."
+                        db.commit()
+                        continue
                     ch = scope.get(Channel, cid)
                     self._deliver(db, scope, d, ch, for_channel(item, rev, ch), media)
                 self._finish(db, entry)

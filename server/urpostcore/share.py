@@ -2,8 +2,8 @@
 2026: the minister previews each service before it goes out the next week).
 
 Three kinds: one library file (`media`), one post (`post`), or a whole service (`service`: its video, thumbnail, title and
-description, the posts made from its recording, clips and the transcript). What a link shows is worked out each time it
-is opened, so a post written after the link was made shows too, and anything deleted or archived since disappears.
+description and optionally its posts, clips and transcript). A link pins the reviewed revisions and files.
+Recheck access on every request. A later edit cannot expand the link or expose a different recording.
 
 The link's secret is 32 random bytes. Only its hash finds the row; a sealed copy lets the team copy the link again. A
 link stops working when it expires (14 days unless chosen otherwise) or a person turns it off. Opening the page is
@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from . import security
+from . import postplan, security, service_source
 from .models import Approval, ContentItem, MediaItem, Organization, Revision, ShareLink, as_utc, title_of
 from .scope import Scope
 from .storage import media_path
@@ -87,18 +87,6 @@ def kind_of(m: MediaItem) -> str:
     return "file"
 
 
-def _captions(scope: Scope, m: MediaItem) -> MediaItem | None:
-    kids = scope.all(MediaItem, MediaItem.parent_id == m.id, MediaItem.filename == "captions.vtt", MediaItem.removed_at.is_(None),
-                     order_by=MediaItem.id)
-    return kids[-1] if kids else None
-
-
-def _transcript(scope: Scope, m: MediaItem) -> MediaItem | None:
-    kids = scope.all(MediaItem, MediaItem.parent_id == m.id, MediaItem.filename == "transcript.json", MediaItem.removed_at.is_(None),
-                     order_by=MediaItem.id)
-    return kids[-1] if kids else None
-
-
 def _clock(s: float) -> str:
     s = int(max(0, s))
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
@@ -131,7 +119,7 @@ def transcript_lines(media_dir, m: MediaItem) -> tuple[list[dict], bool]:  # noq
 
 
 def _block(scope: Scope, media_dir, m: MediaItem | None, label: str = "", poster: MediaItem | None = None,  # noqa: ANN001
-           text: bool = True) -> dict | None:
+           text: bool = True, captions: dict | None = None) -> dict | None:
     if m is None:
         return None
     k = kind_of(m)
@@ -143,7 +131,7 @@ def _block(scope: Scope, media_dir, m: MediaItem | None, label: str = "", poster
     if not path.exists():
         return b | {"type": "away", "why": "This file isn't available any more."}
     if k == "video":
-        cap = _captions(scope, m)
+        cap = _usable(scope, (captions or {}).get(str(m.id)))
         b["captions_id"] = cap.id if cap else None
         b["poster_id"] = poster.id if poster is not None and kind_of(poster) == "image" else None
     if k == "transcript" and text:
@@ -160,16 +148,15 @@ def _latest(scope: Scope, c: ContentItem) -> Revision | None:
     return revs[-1] if revs else None
 
 
-def _post(scope: Scope, media_dir, c: ContentItem) -> dict:  # noqa: ANN001
-    rev = _latest(scope, c)
+def _post(scope: Scope, media_dir, c: ContentItem, rev: Revision, captions: dict) -> dict:  # noqa: ANN001
     data = (rev.data if rev else None) or {}
-    ai = data.get("ai") or {}
+    ai = data["ai"] if isinstance(data.get("ai"), dict) else {}
     media = _usable(scope, (rev.media_id if rev else None) or c.media_id)
     thumb = _usable(scope, rev.thumbnail_id if rev else None)
     kind = {"video": "Video post", "clip": "Clip", "notes": "Study notes", "post": "Post"}.get(str(ai.get("part") or ""), "Post")
     if media is not None and media.kind == "clip":
         kind = "Clip"
-    blocks = [b for b in (_block(scope, media_dir, media, poster=thumb) if media is not None else None,
+    blocks = [b for b in (_block(scope, media_dir, media, poster=thumb, captions=captions) if media is not None else None,
                           _block(scope, media_dir, thumb, "Thumbnail") if thumb is not None and (media is None or kind_of(media) != "video") else None) if b]
     return {"id": c.id, "kind": kind, "title": title_of(c, rev), "body": rev.body if rev else "", "approved": _approved(scope, rev),
             "rev": rev.rev if rev else 0, "blocks": blocks, "quote": str(ai.get("quote") or "")}
@@ -184,7 +171,7 @@ def _posts_from(scope: Scope, recording_id: int) -> list[ContentItem]:
     found: set[int] = set()
     for r in scope.all(Revision, Revision.content_id.in_(ids)):
         ai = (r.data or {}).get("ai") or {}
-        if int(ai.get("recording_id") or 0) == recording_id:
+        if isinstance(ai, dict) and str(ai.get("recording_id")) == str(recording_id):
             found.add(r.content_id)
     return [p for p in posts if p.id in found]
 
@@ -193,66 +180,161 @@ def _when(scope: Scope, c: ContentItem, tz: ZoneInfo) -> str:
     from .api.content import airs  # the same answer the service sheet shows
 
     a = airs(SimpleNamespace(scope=scope), c) or {}
-    if not a.get("at"):
+    if not a.get("at") or a.get("state") not in ("scheduled", "waiting") or a.get("paused"):
         return ""
     at = datetime.fromisoformat(a["at"]).astimezone(tz)
     words = at.strftime("%A, %B ") + str(at.day) + at.strftime(", %I:%M %p").replace(" 0", " ")
     return ("Airs " if a.get("state") != "waiting" else "Set for ") + words
 
 
+def capture(scope: Scope, link: ShareLink, rev: Revision | None, extras: bool = False) -> dict:
+    """Only identifiers, revision numbers and checksums. Do not copy bodies, tokens or filesystem paths."""
+    files, caps, clips, posts = {}, {}, [], []
+
+    def remember(m: MediaItem | None):
+        if m and as_utc(m.created_at) <= as_utc(link.created_at):
+            files[str(m.id)] = m.sha256
+            return m.id
+        return None
+
+    def child(mid: int, filename: str) -> int | None:
+        matches = scope.all(MediaItem, MediaItem.parent_id == mid, MediaItem.filename == filename,
+                            MediaItem.removed_at.is_(None), MediaItem.created_at <= link.created_at, order_by=MediaItem.id)
+        return remember(matches[-1]) if matches else None
+
+    def main_file(mid: int | None):
+        m = _usable(scope, mid)
+        if remember(m) and kind_of(m) == "video":
+            caps[str(mid)] = child(mid, "captions.vtt")
+        return m
+
+    c = scope.get(ContentItem, link.content_id) if link.content_id else None
+    if rev:
+        remember(_usable(scope, rev.thumbnail_id))
+    m = main_file((rev.media_id or c.media_id) if rev and c else link.media_id)
+    source_id = postplan.source_media(scope, m.id) if m else None
+    transcript = None
+    if extras and source_id:
+        transcript = child(source_id, "transcript.json")
+        if link.kind == "service":
+            for item in _posts_from(scope, source_id):
+                r = _as_of(scope, item, link)
+                if not r:
+                    continue
+                ai = (r.data or {}).get("ai")
+                if not isinstance(ai, dict) or str(ai.get("recording_id")) != str(source_id):
+                    continue
+                posts.append(r.id)
+                main_file(r.media_id or item.media_id)
+                remember(_usable(scope, r.thumbnail_id))
+            for clip in scope.all(MediaItem, MediaItem.parent_id == source_id, MediaItem.kind == "clip",
+                                  MediaItem.removed_at.is_(None), MediaItem.created_at <= link.created_at, order_by=MediaItem.id):
+                main_file(clip.id)
+                clips.append(clip.id)
+    return {"revision_id": rev.id if rev else None, "rev": rev.rev if rev else None,
+            "draft": bool(rev and not _approved(scope, rev)), "extras": extras, "files": files,
+            "captions": caps, "transcript": transcript, "posts": posts, "clips": clips}
+
+
+def _as_of(scope: Scope, c: ContentItem, link: ShareLink) -> Revision | None:
+    return scope.db.scalars(scope.select(Revision).where(Revision.content_id == c.id, Revision.created_at <= link.created_at)
+                            .order_by(Revision.rev.desc()).limit(1)).first()
+
+
+def backfill(db: Session) -> None:
+    """Older links can at most see what existed when they were issued, never a later revision or upload."""
+    from sqlalchemy import select
+    for link in db.scalars(select(ShareLink).where(ShareLink.preview.is_(None), ShareLink.revoked_at.is_(None))):
+        scope = Scope(db, link.org_id)
+        c = scope.get(ContentItem, link.content_id) if link.content_id else None
+        link.preview = capture(scope, link, _as_of(scope, c, link) if c else None, extras=True)
+    db.commit()
+
+
+def available(scope: Scope, settings, link: ShareLink) -> bool:  # noqa: ANN001
+    """A changed file or restriction suspends the whole preview, including captions, clips and old range URLs."""
+    pin = link.preview
+    if not pin:
+        return False
+    rev = scope.get(Revision, pin["revision_id"]) if pin["revision_id"] else None
+    if link.content_id:
+        c = scope.get(ContentItem, link.content_id)
+        if not c or c.archived_at or not rev or rev.content_id != c.id:
+            return False
+    expected = pin["files"]
+    ids = [int(x) for x in expected]
+    media = scope.all(MediaItem, MediaItem.id.in_(ids)) if ids else []
+    if len(media) != len(ids):
+        return False
+    seen = set()
+    for m in media:
+        if m.removed_at or m.sha256 != expected[str(m.id)]:
+            return False
+        source = service_source.root_recording(scope, m)
+        if source and source not in seen:
+            if service_source.for_recording(scope, source, settings, include=rev).restricted:
+                return False
+            seen.add(source)
+    return True
+
+
 def view(db: Session, settings, link: ShareLink, text: bool = True) -> dict | None:  # noqa: ANN001
-    """Everything the share page shows, plus `allowed`: the only file ids its address may serve. None: nothing to show.
-    `text=False` skips reading the transcript (the file route asks this on every piece of a video it streams)."""
+    """Rebuild a fixed preview from scoped rows. Only those exact files can be served."""
     scope = Scope(db, link.org_id)
+    if not available(scope, settings, link):
+        return None
+    pin = link.preview
     org = db.get(Organization, link.org_id)
-    tz = _zone(org)
     media_dir = settings.media_dir
     out: dict = {"org": org.name if org else "", "kind": link.kind, "download": bool(link.allow_download), "sections": []}
+
+    def block(mid, label="", poster=None):
+        return _block(scope, media_dir, _usable(scope, mid), label, poster=poster, text=text, captions=pin["captions"])
+
     if link.kind == "media":
         m = _usable(scope, link.media_id)
-        b = _block(scope, media_dir, m)
+        b = block(link.media_id)
         if b is None:
             return None
         out |= {"eyebrow": "Shared with you", "title": m.title, "meta": "", "sections": [{"title": "", "blocks": [b]}]}
-        if b["type"] in ("video", "audio") and (tr := _transcript(scope, m)) is not None and (tb := _block(scope, media_dir, tr, "Transcript", text=text)):
-            out["sections"].append({"title": "Transcript", "blocks": [tb]})
     else:
-        c = scope.get(ContentItem, link.content_id or 0)
-        if c is None or c.archived_at is not None:
-            return None
+        c = scope.get(ContentItem, link.content_id)
+        rev = scope.get(Revision, pin["revision_id"])
+        meta = f"Revision {rev.rev} · {_status(_approved(scope, rev))}"
         if link.kind == "post":
-            p = _post(scope, media_dir, c)
-            out |= {"eyebrow": p["kind"], "title": p["title"] or "Post", "meta": _status(p["approved"]), "body": p["body"], "quote": p["quote"],
+            p = _post(scope, media_dir, c, rev, pin["captions"])
+            out |= {"eyebrow": p["kind"], "title": p["title"] or "Post", "meta": meta, "body": p["body"], "quote": p["quote"],
                     "sections": [{"title": "", "blocks": p["blocks"]}] if p["blocks"] else []}
         else:
-            rev = _latest(scope, c)
-            video = _usable(scope, (rev.media_id if rev else None) or c.media_id)
-            thumb = _usable(scope, rev.thumbnail_id if rev else None)
-            original = _usable(scope, c.media_id)
-            meta = " · ".join(x for x in (_when(scope, c, tz), _status(_approved(scope, rev))) if x)
-            out |= {"eyebrow": "Service preview", "title": title_of(c, rev) or "Service", "meta": meta, "body": rev.body if rev else ""}
-            main = [b for b in (_block(scope, media_dir, video, "The service", poster=thumb),
-                                _block(scope, media_dir, thumb, "Thumbnail")) if b]
+            thumb = _usable(scope, rev.thumbnail_id)
+            date = _when(scope, c, _zone(org)) if rev.id == _latest(scope, c).id else ""
+            out |= {"eyebrow": "Service preview", "title": title_of(c, rev) or "Service",
+                    "meta": " · ".join(x for x in (date, meta) if x), "body": rev.body}
+            main = [b for b in (block(rev.media_id or c.media_id, "The service", thumb), block(rev.thumbnail_id, "Thumbnail")) if b]
             if main:
                 out["sections"].append({"title": "", "blocks": main})
-            if original is not None:
-                posts = [_post(scope, media_dir, p) for p in _posts_from(scope, original.id)]
-                if posts:
-                    out["sections"].append({"title": "Posts for the week", "posts": posts, "blocks": []})
-                used = {b["media_id"] for p in posts for b in p["blocks"]}
-                clips = [b for m in scope.all(MediaItem, MediaItem.parent_id == original.id, MediaItem.kind == "clip",
-                                              MediaItem.removed_at.is_(None), order_by=MediaItem.id)
-                         if m.id not in used and (b := _block(scope, media_dir, m))]
-                if clips:
-                    out["sections"].append({"title": "Clips", "blocks": clips})
-                if (tr := _transcript(scope, original)) is not None and (tb := _block(scope, media_dir, tr, "Transcript", text=text)):
-                    out["sections"].append({"title": "Transcript", "blocks": [tb]})
+            posts = []
+            for rid in pin["posts"]:
+                r = scope.get(Revision, rid)
+                item = scope.get(ContentItem, r.content_id) if r else None
+                if item and not item.archived_at:
+                    posts.append(_post(scope, media_dir, item, r, pin["captions"]))
+            if posts:
+                out["sections"].append({"title": "Posts for the week", "posts": posts, "blocks": []})
+            used = {b["media_id"] for p in posts for b in p["blocks"]}
+            clips = [b for mid in pin["clips"] if mid not in used and (b := block(mid))]
+            if clips:
+                out["sections"].append({"title": "Clips", "blocks": clips})
+    if pin["transcript"] and (tb := block(pin["transcript"], "Transcript")):
+        out["sections"].append({"title": "Transcript", "blocks": [tb]})
     allowed: set[int] = set()
-    for s in out["sections"]:
-        for b in s.get("blocks", []) + [b for p in s.get("posts", []) for b in p["blocks"]]:
+    for section in out["sections"]:
+        for b in section.get("blocks", []) + [b for p in section.get("posts", []) for b in p["blocks"]]:
             if b["type"] != "away":
                 allowed.add(b["media_id"])
                 allowed |= {x for x in (b.get("captions_id"), b.get("poster_id")) if x}
+    if not allowed.issubset({int(x) for x in pin["files"]}):
+        return None
     out["allowed"] = allowed
     out["expires_at"] = as_utc(link.expires_at)
     out["accent"] = accent(org)

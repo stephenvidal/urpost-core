@@ -20,7 +20,7 @@ def ok(response):
     return response.json()
 
 
-def load(browser, width, mode, size, destination):
+def load(browser, width, mode, size, destination, content_id=1):
     page = browser.new_page(viewport={"width": width, "height": 880}, device_scale_factor=1)
     page.set_default_timeout(8000)
     errors = []
@@ -29,11 +29,11 @@ def load(browser, width, mode, size, destination):
     ok(req.post(BASE + "/api/auth/login", data={"email": "owner@example.org", "password": "correct horse battery"}))
     ok(req.put(BASE + "/api/appearance/me", data={"mode": mode, "text_size": size}))
     page.goto(BASE + "/api/health")
-    page.evaluate("""(tab) => {
+    page.evaluate("""([tab, id]) => {
         localStorage.setItem('tab', tab)
-        localStorage.setItem('service-id','1')
+        localStorage.setItem('service-id', String(id))
         localStorage.setItem('getstarted-hidden:1','1')
-    }""", destination)
+    }""", [destination, content_id])
     page.goto(BASE)
 
     def check(name):
@@ -90,6 +90,39 @@ def test_review(browser, width, mode, size, exercise):
         assert ok(request.get(BASE + "/api/content/1"))["airs"]["rev"] == 3
     page.close()
     print(f"OK review {width} {mode} {size}%", flush=True)
+
+
+def test_release(browser, width, mode, size, exercise):
+    page, check = load(browser, width, mode, size, "service")
+    page.get_by_role("tab", name="Go live").click()
+    page.get_by_role("button", name="Plan B: go live by hand").first.click()
+    sheet = page.locator(".sheet")
+    expect(sheet).to_contain_text("additional restrictions")
+    expect(sheet.locator('a[href*="/recording"]')).to_have_count(0)
+    check("backup")
+    page.close()
+
+    page, check = load(browser, width, mode, size, "service", 2)
+    page.get_by_role("button", name="Share", exact=True).first.click()
+    sheet = page.locator(".sheet")
+    select = sheet.get_by_role("combobox")
+    expect(select).to_have_value("1")
+    expect(sheet.get_by_role("checkbox", name="Include the current transcript")).not_to_be_checked()
+    select.select_option("2")
+    expect(sheet).to_contain_text("This draft is for private feedback")
+    check("preview")
+    if exercise:
+        sheet.get_by_role("button", name="Make the link").click()
+        link = sheet.locator(".share-url")
+        link.wait_for()
+        saved = ok(page.request.get(BASE + "/api/shares?content_id=2"))[0]
+        assert saved["rev"] == 2 and saved["draft"] and not saved["include_extras"]
+        assert link.input_value() == saved["url"]
+        assert page.request.get(saved["url"]).ok
+        ok(page.request.delete(BASE + f"/api/shares/{saved['id']}"))
+        assert page.request.get(saved["url"]).status == 410
+    page.close()
+    print(f"OK backup and preview {width} {mode} {size}%", flush=True)
 
 
 def test_wizard(browser, tmp):
@@ -152,6 +185,7 @@ def main():
                 for width in (390, 1280):
                     for mode in ("light", "dark"):
                         for size in (100, 140):
+                            test_release(browser, width, mode, size, (width, mode, size) == (1280, "dark", 140))
                             test_review(browser, width, mode, size, (width, mode, size) == (1280, "dark", 140))
                 test_wizard(browser, tmp)
                 browser.close()
