@@ -71,10 +71,10 @@ def encode(cid: int, body: Pin, request: Request, background: BackgroundTasks, a
         return {"audio": teaching.audio_state(target)}
     if healthcheck.busy(auth.scope.db, now(), 20):
         raise HTTPException(409, "Wait until recording or broadcast work has finished.")
-    if not teaching.AUDIO_LOCK.acquire(blocking=False):
+    if not request.app.state.audio_lock.acquire(blocking=False):
         raise HTTPException(409, "Another episode is being prepared.")
     teaching.AUDIO_STATE[target] = "working"
-    background.add_task(teaching.encode, target, path, settings, request.app.state.session_factory)
+    background.add_task(teaching.encode, target, path, settings, request.app.state.session_factory, request.app.state.audio_lock)
     return {"audio": "working"}
 
 

@@ -6,7 +6,6 @@ import os
 import re
 import shutil
 import subprocess
-import threading
 from email.message import EmailMessage
 from email.policy import SMTP
 
@@ -19,7 +18,6 @@ from .models import (Approval, ContentItem, MediaItem, Revision, Series, StudioO
 from .storage import media_path
 
 TOPIC = "public_teaching"
-AUDIO_LOCK = threading.Lock()
 AUDIO_STATE = {}
 SOURCE_TYPES = {"video/mp4", "video/webm", "audio/mpeg", "audio/mp4"}
 UNAVAILABLE = "This release is unavailable."
@@ -106,7 +104,7 @@ def audio_state(target):
     return AUDIO_STATE.get(target, "none")
 
 
-def encode(target, path, settings, sf):
+def encode(target, path, settings, sf, audio_lock):
     """One low-priority encoder. Abandon incomplete files if playout needs the machine."""
     tmp = target.with_suffix(".partial")
     process = None
@@ -140,8 +138,10 @@ def encode(target, path, settings, sf):
             process.wait()
         if AUDIO_STATE.get(target) == "working":
             AUDIO_STATE[target] = "failed"
-        AUDIO_LOCK.release()
-        tmp.unlink(missing_ok=True)
+        try:
+            tmp.unlink(missing_ok=True)
+        finally:
+            audio_lock.release()
 
 
 def preview(scope, settings, cid, rev):

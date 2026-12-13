@@ -35,8 +35,9 @@ def list_backups(settings: Settings) -> list[Path]:
     return sorted(p for p in d.glob("core-*") if p.suffix in (".zip", ".db")) if d.is_dir() else []
 
 
-def create_backup(settings: Settings, keep: int = KEEP) -> Path:
-    dest_dir = backup_dir(settings)
+def create_backup(settings: Settings, keep: int = KEEP, *, scratch: Path | None = None) -> Path:
+    """Restore drills use a private scratch directory and never rotate scheduled backups."""
+    dest_dir = scratch or backup_dir(settings)
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}"
     dest = dest_dir / f"core-{stamp}.zip"
@@ -68,8 +69,9 @@ def create_backup(settings: Settings, keep: int = KEEP) -> Path:
         except OSError:
             pass
         part.rename(dest)
-    for old in list_backups(settings)[:-keep]:
-        old.unlink()
+    if scratch is None:
+        for old in list_backups(settings)[:-keep]:
+            old.unlink()
     return dest
 
 

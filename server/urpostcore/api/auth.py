@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import secrets
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,7 @@ MAX_FAILURES, WINDOW_S = 10, 300
 
 
 class SetupIn(BaseModel):
+    setup_code: str = ''
     org_name: str = Field(min_length=1, max_length=200)
     slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
     timezone: str = "UTC"
@@ -53,15 +55,26 @@ def _start_session(request: Request, response: Response, db: Session, user: User
 
 
 @router.get("/setup/status")
-def setup_status(db: Session = Depends(get_db)):
-    return {"needs_setup": db.query(Organization).first() is None}
+def setup_status(request: Request, db: Session = Depends(get_db)):
+    first = db.query(Organization).first() is None
+    settings = request.app.state.settings
+    return {"needs_setup": first, **({"code_required": True} if first and settings.setup_code else {}),
+            **({"slug": settings.installation_slug} if first and settings.installation_slug else {})}
 
 
 @router.post("/setup", status_code=201)
 def setup(body: SetupIn, request: Request, response: Response, db: Session = Depends(get_db)):
     """First run only: makes the organization and its owner."""
+    from sqlalchemy import update
+    # Serialize first-run requests even before an organization exists.
+    db.execute(update(Organization).where(Organization.id == -1).values(id=-1))
     if db.query(Organization).first():
         raise HTTPException(409, "Already set up")
+    settings = request.app.state.settings
+    if settings.setup_code and not secrets.compare_digest(settings.setup_code.encode(), body.setup_code.encode()):
+        raise HTTPException(403, "Use the setup code supplied for this installation.")
+    if settings.installation_slug and body.slug != settings.installation_slug:
+        raise HTTPException(409, "Use the short name assigned to this installation.")
     org = Organization(slug=body.slug, name=body.org_name, timezone=body.timezone)
     user = User(email=body.email.lower(), name=body.name, password_hash=security.hash_password(body.password))
     db.add_all([org, user])
@@ -164,6 +177,9 @@ def accept_invite(token: str, body: AcceptIn, request: Request, response: Respon
         db.flush()
     elif body.name.strip() and not user.name:
         user.name = body.name.strip()
+    from .. import capacity
+    from ..scope import Scope
+    capacity.check_seat(Scope(db, inv.org_id), request.app.state.settings)
     accounts.join(db, inv, user.id)
     _start_session(request, response, db, user, inv.org_id)
     return {"ok": True}

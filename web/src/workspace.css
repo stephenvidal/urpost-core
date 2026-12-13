@@ -264,3 +264,12 @@
   .bar-well { height: 120px; }
   .bar-well b { font-size: .71rem; }
 }
+
+.page-pilot progress { width: 100%; display: block; accent-color: var(--brand); height: 9px; border: 0; margin: 0; }
+.page-pilot progress::-webkit-progress-bar { background: var(--brand-soft); border-radius: 10px; }
+.page-pilot progress::-webkit-progress-value { background: var(--brand); border-radius: 10px; }
+.checkup.card.stack { gap: 12px; }
+.checkup .row { padding: 8px 0; text-align: left; }
+.check-marker { flex: none; display: grid; place-items: center; width: 34px; height: 34px; color: var(--muted); background: var(--bg); border-radius: 100%; }
+.check-marker.done { color: var(--ok-ink); background: color-mix(in srgb,var(--ok-ink) 10%,var(--surface)); }
+.page-pilot .card h3 { margin: 0; }

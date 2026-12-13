@@ -24,6 +24,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { tab: 'ai', icon: 'spark', title: 'AI providers', blurb: 'The writing and picture keys, monthly limits, no faces', perm: 'library.settings' },
   ] },
   { title: 'System', items: [
+    { tab: 'pilot', icon: 'shield', title: 'Church operations', blurb: 'Readiness, plan, recovery and private exports', perm: 'organization.manage' },
     { tab: 'health', icon: 'shield', title: 'Storage and health', blurb: "Every part's status, limits, where files live, backups", perm: 'limits.read' },
     { tab: 'addons', icon: 'plug', title: 'Add-ons', blurb: 'Transcripts, AI drafts, clips, cinematic and the NAS', perm: 'addons.manage' },
     { tab: 'shares', icon: 'share', title: 'Shared links', blurb: 'Private links to watch or listen without signing in', perm: 'library.write' },

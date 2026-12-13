@@ -56,3 +56,9 @@ For a private evaluation, build the web app and run `.venv/bin/python ../web/tes
 ## Assign work and review an exact version (Dec 13, 2026)
 
 From an upcoming date, service or post, assign a task and due time to an active writer. Reminders and deadlines appear inside Home. Requests are visible to their creator, assignee and Admins. A contributor can respond to their own request without receiving approval rights. Timestamps refer to the recording clock. Changed or closed work keeps earlier messages attached to that exact revision. A stale request must be closed and replaced. External invitation and mail delivery are separate.
+
+## Prepare an isolated installation and manage its capacity (Dec 13, 2026)
+
+Settings → Church operations is Owner-only. It combines operator coverage, private rehearsal counts, backup and add-on checks, an editorial JSON export and a restore rehearsal. The export contains shared drafts and approved content. It omits private notes, media bytes, identities, platform credentials and signed URLs. Keep it private. The drill restores a fresh database into a temporary folder, verifies integrity and the key, and checksums and decodes one sample recording copied from local media. It never starts a second publisher. Keep real media backups separately.
+
+The [pilot installation guide](../../deploy/pilot/README.md) covers a dedicated Compose project, a high-entropy first-run code, optional seat and library allowances and Stripe configuration. Existing churches default to self-managed, billing off, no extra cap. No automatic change to an approved service, a capture already arriving or a scheduled publication. Only the operator opts into a paid tier.

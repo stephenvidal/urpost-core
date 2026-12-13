@@ -512,6 +512,8 @@ async def attach_derived(media_id: int, request: Request, filename: str, kind: s
     if kind not in ("recording", "clip", "image", "document", "file"):
         raise HTTPException(422, "Unknown kind")
     data = await request.body()
+    from ..capacity import check_space
+    check_space(a.scope, request.app.state.settings, len(data))
     m = a.scope.add(MediaItem(
         kind=kind, title=title or filename, filename=filename, parent_id=parent.id, size=len(data),
         content_type=request.headers.get("content-type") or "application/octet-stream",

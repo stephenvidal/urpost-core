@@ -516,7 +516,7 @@ export const api = {
     call<{ total: number; fonts: { id: string; family: string; category: string }[]; suggested: { id: string; family: string; category: string }[] }>('GET', `/api/appearance/fonts?kind=${kind}&q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}&offset=${offset}&limit=40`),
   getGoogleFont: (id: string, kind: 'display' | 'body') => call<GoogleFont>('POST', `/api/appearance/fonts/${id}`, { kind }),
   savePrefs: (b: Partial<Prefs>) => call<Prefs>('PUT', '/api/appearance/me', b),
-  setupStatus: () => call<{ needs_setup: boolean }>('GET', '/api/setup/status'),
+  setupStatus: () => call<{ needs_setup: boolean; code_required?: boolean; slug?: string }>('GET', '/api/setup/status'),
   setup: (b: Record<string, string>) => call('POST', '/api/setup', b),
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),
   logout: () => call('POST', '/api/auth/logout'),

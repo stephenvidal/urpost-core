@@ -89,7 +89,7 @@ def add(entry_id: int, body: Note, auth: Auth = Depends(require("schedule.edit")
 
 @router.post("/{entry_id}/signal")
 def signal(entry_id: int, request: Request, auth: Auth = Depends(require("schedule.edit"))):
-    if not operations.PROBE.acquire(blocking=False):
+    if not request.app.state.signal_lock.acquire(blocking=False):
         raise HTTPException(409, "Another recording check is running.")
     try:
         b = _get(auth, entry_id)
@@ -110,4 +110,4 @@ def signal(entry_id: int, request: Request, auth: Auth = Depends(require("schedu
         write(auth, "source_sample", data, cached.version if cached else 0, key)
         return data
     finally:
-        operations.PROBE.release()
+        request.app.state.signal_lock.release()

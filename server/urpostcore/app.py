@@ -9,7 +9,7 @@ from sqlalchemy import Engine
 
 from .alerts import Alerter
 from .backup import Backups
-from .api import creative, operations, teaching, insights, team_work, workspace
+from .api import creative, operations, teaching, insights, billing, pilot, team_work, workspace
 from .api import blackouts as blackouts_api, cinematic as cinematic_api, program as program_api, proofread as proofread_api, appearance as appearance_api, church as church_api, activity, addons, getstarted, ask, alerts, auth, bin as bin_api, brand, broadcasts, calendar, channels, connect, content, cutover as cutover_api, designs, live as live_api, heartbeat as heartbeat_api, limits as limits_api, offsite as offsite_api, planb as planb_api, studio, images as images_api, library, people, player, postplan as postplan_api, postai as postai_api, public, reach as reach_api, recording as recording_api, series, services as services_api, share as share_api, storage as storage_api, streambox as streambox_api, thumbnail_settings
 from .config import Settings
 from .crypto import SecretBox
@@ -86,13 +86,16 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
 
     app = FastAPI(title="urPost Core", lifespan=lifespan)
     app.state.settings, app.state.engine, app.state.session_factory = settings, engine, factory
+    app.state.restore_lock = threading.Lock()
+    app.state.audio_lock = threading.Lock()
+    app.state.signal_lock = threading.Lock()
     app.state.box, app.state.publisher, app.state.broadcaster = box, publisher, broadcaster
     app.state.alerter, app.state.streambox = alerter, streambox_watcher
     app.state.comments = comment_reader
     app.state.cinematic = cinematic_runner
     app.state.limits = limits_watcher
     app.state.reach = reach_reader
-    for module in (creative, operations, teaching, insights, workspace, team_work, blackouts_api, cinematic_api, program_api, proofread_api, appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, limits_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, postai_api, reach_api, recording_api, series, services_api, share_api, storage_api, streambox_api, thumbnail_settings):
+    for module in (creative, operations, teaching, insights, billing, pilot, workspace, team_work, blackouts_api, cinematic_api, program_api, proofread_api, appearance_api, church_api, bin_api, activity, getstarted, ask, auth, people, library, content, calendar, channels, cutover_api, broadcasts, live_api, heartbeat_api, limits_api, offsite_api, planb_api, connect, public, addons, brand, alerts, designs, studio, images_api, player, postplan_api, postai_api, reach_api, recording_api, series, services_api, share_api, storage_api, streambox_api, thumbnail_settings):
         app.include_router(module.router)
 
     @app.get("/api/health")

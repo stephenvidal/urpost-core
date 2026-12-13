@@ -13,6 +13,7 @@ import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
 import { StudioScreen } from './screens/Studio'
 import { PeopleScreen } from './screens/People'
+import { InstallationScreen } from './workspace/Installation'
 import { TeachingScreen } from './workspace/Teaching'
 import { WeekScreen } from './workspace/Week'
 import { PracticeScreen } from "./workspace/Operations"
@@ -37,13 +38,13 @@ const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'create', label: 'Create', icon: 'compose', pages: ['create', 'content', 'library', 'week', 'teaching'] },
   { id: 'calendar', label: 'Calendar', icon: 'calendar', pages: ['calendar'] },
   { id: 'insights', label: 'Insights', icon: 'insights', pages: ['insights'] },
-  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'streambox', 'alerts', 'appearance', 'bin', 'church', 'shares', 'presets', 'ai', 'health'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'streambox', 'alerts', 'appearance', 'bin', 'church', 'shares', 'presets', 'ai', 'health', 'pilot'] },
 ]
 const TITLES: Partial<Record<Tab, string>> = {
   today: 'Home', services: 'Services', calendar: 'Calendar', create: 'Create', week: 'Weekly studio', teaching: 'Teaching archive', insights: 'Insights', practice: 'Rehearsal', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
   account: 'Your account', church: 'Church details', cinematic: 'Cinematic Bible study', program: 'Intro and closing', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
   askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed', shares: 'Shared links', limits: 'Limits and status', storage: 'Storage',
-  service: 'Service', presets: 'Service presets', ai: 'AI providers', health: 'Storage and health',
+  service: 'Service', presets: 'Service presets', ai: 'AI providers', health: 'Storage and health', pilot: 'Church operations',
 }
 /** Pages that moved in the new layout (Dec 2026): an old link, a remembered page or a Get set up step still lands in the
  *  right place, on the right part of the page that holds it now. */
@@ -53,7 +54,7 @@ const MOVED: Partial<Record<Tab, [Tab, Store['open']]>> = {
   program: ['presets', { sub: 'program' }], blackouts: ['presets', { sub: 'blackouts' }], cinematic: ['presets', { sub: 'cinematic' }],
   brand: ['library', { studio: 'voice' }],
 }
-const PAGE_PERM: Partial<Record<Tab, string>> = { teaching: 'content.approve', week: 'content.write', channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', church: 'library.settings', shares: 'library.write', ai: 'library.settings', health: 'limits.read' }
+const PAGE_PERM: Partial<Record<Tab, string>> = { pilot: 'organization.manage', teaching: 'content.approve', week: 'content.write', channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', church: 'library.settings', shares: 'library.write', ai: 'library.settings', health: 'limits.read' }
 
 /** The look: the church's colour and fonts (from /api/auth/me, so everyone gets them on their next load) plus this person's
  *  own mode, text size and motion. `preview` shows an unsaved church look on the Appearance page only. */
@@ -92,7 +93,7 @@ export type ThemeCtl = ReturnType<typeof useTheme>
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined)
-  const [needsSetup, setNeedsSetup] = useState(false)
+  const [setup, setSetup] = useState<{needs_setup: boolean; slug?: string; code_required?: boolean}>({ needs_setup: false })
   const theme = useTheme(me)
 
   const load = useCallback(async () => {
@@ -101,7 +102,7 @@ export function App() {
       setMe(await api.me())
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) throw e
-      setNeedsSetup((await api.setupStatus()).needs_setup)
+      setSetup(await api.setupStatus())
       setMe(null)
     }
   }, [])
@@ -111,7 +112,7 @@ export function App() {
   return (
     <Toasts>
       {me === null
-        ? <Auth onDone={load} needsSetup={needsSetup} />
+        ? <Auth onDone={load} needsSetup={setup.needs_setup} slug={setup.slug} codeRequired={setup.code_required} />
         : <Shell me={me} reloadMe={load} theme={theme} onSignOut={async () => { await api.logout(); setMe(null) }} />}
       <span className="build-badge" aria-label="App version">{BUILD}</span>
       <StagingRibbon />
@@ -250,6 +251,12 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
   // Google and Facebook send the person back here with the outcome in the address; show it once and clear it.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
+    if (q.has('billing')) {
+      window.history.replaceState(window.history.state, '', window.location.pathname)
+      go('pilot')
+      if (q.get('billing') === 'return') toast('Refresh after Stripe confirms your status.')
+      return
+    }
     const connected = q.get('connected'), error = q.get('error'), fbpick = q.get('fbpick'), entry = Number(q.get('entry'))
     if (!connected && !error && !fbpick && !entry) return
     window.history.replaceState(window.history.state, '', window.location.pathname)
@@ -304,6 +311,7 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           )}
           {active === 'today' && <TodayScreen />}
           {active === 'create' && <CreateScreen />}
+          {active === 'pilot' && <InstallationScreen />}
           {active === 'teaching' && <TeachingScreen />}
           {active === 'week' && <WeekScreen />}
           {active === 'insights' && <InsightsScreen />}

@@ -4,13 +4,11 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-import threading
 
 from .broadcast.tools import find_tool
 from .models import as_utc, now
 from .storage import media_path
 
-PROBE = threading.Lock()
 SCENARIOS = {
     "first": ("First service", "The sample is ready. Where should it go?",
               ["Open a public event", "Use the private simulator", "Send a real channel test"], 1,
