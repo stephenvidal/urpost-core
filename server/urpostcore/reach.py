@@ -150,6 +150,8 @@ class ReachReader:
         for k in ("views", "likes", "comments"):
             if s.get(k) is not None:
                 setattr(row, k, s[k])
+                if k == "views":
+                    row.views_at = now
         row.checked_at, row.error = now, None
 
 

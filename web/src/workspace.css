@@ -242,3 +242,25 @@
 .btn.drill-choice { justify-content: flex-start; border: 1px solid var(--line); padding: 14px; text-align: left; white-space: normal; height: auto; }
 .drill-choice > span { border-radius: 100%; width: 26px; height: 26px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); flex: none; }
 .page-practice .action-tile { min-height: 104px; }
+
+/* Match seven-day readings across comparable dates. Native buttons remain keyboard operable. */
+.comparison h2, .card.idea h2 { margin: 0; }
+.comparison .figure { font-size: 2.9rem; letter-spacing: -.05em; line-height: 1.05; }
+.observations { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); align-items: end; }
+.observations button { min-width: 0; padding: 12px 2px; background: transparent; border: 0; border-radius: 9px; color: var(--ink); }
+.observations button[aria-pressed=true], .observations button:hover { background: var(--brand-soft); color: var(--brand-ink); }
+.observations small { font-size: .74rem; line-height: 1.35; display: block; margin-top: 6px; }
+.bar-well { display: flex; height: 145px; flex-direction: column; justify-content: end; align-items: center; border-bottom: 1px solid var(--soft-line); }
+.bar-well b { font-size: .79rem; font-weight: 630; margin-bottom: 4px; }
+.bar-well i { display: block; background: var(--brand); width: min(62%,46px); min-height: 2px; max-height: 120px; border-radius: 6px 6px 0 0; }
+.observations button:nth-child(-n+3) i { background: color-mix(in srgb, var(--brand) 53%, var(--surface)); }
+.picked-reading.row { padding: 12px; background: var(--bg); border-radius: 12px; min-height: 60px; }
+.why-count { font-size: .88rem; color: var(--muted); }
+.why-count p { margin-top: .65em; }
+.card.idea { background: linear-gradient(150deg,var(--brand-soft),var(--surface) 70%); padding: clamp(17px,2vw,26px); }
+@media(max-width: 500px) {
+  .comparison.card { padding: 14px; }
+  .observations small { font-size: .68rem; }
+  .bar-well { height: 120px; }
+  .bar-well b { font-size: .71rem; }
+}

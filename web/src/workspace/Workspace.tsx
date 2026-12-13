@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { can, roleLabel } from '../api'
 import { useStore } from '../store'
 import { dateShort, Empty, Glyph, Icon, PageHead, Pill, Section, Sheet, timeOf, useLoad, type IconName } from '../ui'
+import { Learning } from './Learning'
 import { LastReach } from '../screens/Today'
 import { readDraft } from './Autosave'
 
@@ -76,6 +77,7 @@ export function InsightsScreen() {
   const count = (state: string) => receipts.reduce((n, e) => n + e.deliveries.filter(d => d.status === state).length, 0)
   return <>
     <PageHead title="Insights" eyebrow={me.org.name} lede="Check what reached each channel and what needs a closer look." />
+    <Learning />
     <LastReach />
     <Section title="Delivery history">
       <div className="metric-grid">{[[receipts.filter(e => e.live).length, 'Services'], [count('sent'), 'Confirmed sends'], [count('unknown'), 'Unconfirmed'], [count('failed'), 'Failed sends']].map(([v, title]) =>

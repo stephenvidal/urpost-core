@@ -476,6 +476,7 @@ class ReachStat(Base):
     live_now: Mapped[int | None] = mapped_column(Integer, nullable=True)   # viewers at the last live read
     peak_live: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the most seen at one read
     peak_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    views_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # only a successful view count
     views: Mapped[int | None] = mapped_column(Integer, nullable=True)      # total views of the video (live and replay)
     likes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     comments: Mapped[int | None] = mapped_column(Integer, nullable=True)

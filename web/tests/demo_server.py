@@ -31,7 +31,8 @@ from urpostcore.app import create_app
 from urpostcore.config import Settings
 from urpostcore.db import make_engine
 from urpostcore.deps import COOKIE
-from urpostcore.models import Broadcast, CalendarEntry, Channel, ContentItem, Delivery, ServerState, now
+from sample_insights import add_history
+from urpostcore.models import Series, Broadcast, CalendarEntry, Channel, ContentItem, Delivery, ServerState, now
 from urpostcore.scope import Scope
 
 PEOPLE = {"owner": "Jordan Ellis", "producer": "Naomi Taylor", "contributor": "Micah Reed"}
@@ -193,6 +194,12 @@ def main():
 
         c.cookies.set(COOKIE, sessions["owner"], domain="testserver.local", path="/")
         seed_teaching(c, app)
+        with app.state.session_factory() as db:
+            if not db.get(ServerState, "sample_history"):
+                sc = Scope(db, 1)
+                add_history(sc, sc.get(Series, 1), sc.get(Channel, 1), sc.get(ContentItem, 1).media_id)
+                db.add(ServerState(key="sample_history", value={"fictional": True}))
+                db.commit()
         token_path = DATA / "demo-clip.key"
         if not token_path.is_file():
             token_path.write_text(make_token(c, scopes=["jobs.work", "media.read", "media.attach", "drafts.create"],

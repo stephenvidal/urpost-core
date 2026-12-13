@@ -1,7 +1,7 @@
 """Reach (batch 3): viewers while live and views of the replay, as ``reach.ReachReader`` read them. Read-only.
 
     GET /api/reach/entry/{entry_id}   one service: each channel and the totals
-    GET /api/reach/last               the last service that aired (Home), compared with the one before
+    GET /api/reach/last               the last service that aired (Home). Comparisons live in Insights.
 """
 from __future__ import annotations
 
@@ -33,17 +33,11 @@ def for_entry(entry_id: int, auth: Auth = Depends(current)):
 
 @router.get("/last")
 def last(auth: Auth = Depends(current)):
-    """The newest service that really aired in the last 30 days, with the one before it to compare against."""
+    """The newest service that really aired in the last 30 days, without a premature comparison."""
     aired = auth.scope.all(Broadcast, Broadcast.status == "completed", Broadcast.started_at.isnot(None),
                            Broadcast.ended_at >= utcnow() - LAST_WITHIN, order_by=Broadcast.ended_at.desc())
     if not aired:
         return {"last": None}
     cur = {**reach.summary(auth.scope, aired[0]), "title": _title(auth, aired[0])}
-    before = auth.scope.all(Broadcast, Broadcast.status == "completed", Broadcast.started_at.isnot(None),
-                            Broadcast.ended_at < aired[0].started_at, order_by=Broadcast.ended_at.desc())
-    prev = reach.summary(auth.scope, before[0]) if before else None
-    change = None
-    if prev:
-        change = {"peak_live": reach.pct(cur["totals"]["peak_live"], prev["totals"]["peak_live"]),
-                  "views": reach.pct(cur["totals"]["views"], prev["totals"]["views"]), "title": _title(auth, before[0])}
-    return {"last": cur, "change": change}
+    # Platform totals here are still moving. Insights compares only completed, matched readings.
+    return {"last": cur, "change": None}
