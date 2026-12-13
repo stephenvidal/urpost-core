@@ -57,9 +57,9 @@ export type AiAsk = { task: AiTask; idea?: string; text?: string; how?: string; 
 export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; titles?: string[]; note?: string } & Partial<AiPiece>
 /** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
 export type Airs =
-  | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
-  | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; paused: boolean }
-  | { state: 'aired'; status: string; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
+  | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[]; privacy?: string }
+  | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; privacy?: string; paused: boolean }
+  | { state: 'aired'; status: string; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[]; privacy?: string }
   | { state: 'no_date'; series: string }
   | { state: 'none' }
 /** A private, expiring no-sign-in link to one file, one post, or a whole service (`/s/<secret>`). */
@@ -347,8 +347,10 @@ export type ServiceView = {
 export type Hidden = { start_s: number; end_s: number; hide: boolean; look: 'black' | 'picture'; media_id: number | null; mute: boolean; message: string; fade_s: number }
 export type AirHide = { id: string; hide_id?: number; start_s: number; end_s: number; preset: string | null; note: string; hide: true; preset_name?: string; at?: string; by?: number | null; ready?: boolean }
 /** What airs (airs.py): how the newest revision plays on air. Part of the revision: a change needs approval again. */
+export type ReviewCheck = { review_key: string; timings_checked: boolean }
 export type ServiceAirs = { possible: false; archived?: boolean; sound_only?: boolean } | {
   possible: true; content_id: number; rev: number; approved: boolean; airing_rev: number | null; changes: string[]; legacy: boolean
+  review_key: string; timing_review: boolean; settings_changes: string[]; recording: string; placement: Airs
   airs: { intro: 'own' | 'slot' | null; start_s: number | null; end_s: number | null; closing: boolean | null; blackouts: Blackout[] }
   choice: { intro: 'own' | 'slot'; closing: boolean }
   hides: AirHide[]
@@ -363,7 +365,7 @@ export type ServiceAirs = { possible: false; archived?: boolean; sound_only?: bo
   on_air: { start: number; roles: string[]; notes: string[] } | null
   can_edit: boolean; can_hide: boolean; can_approve: boolean; rule: string
 }
-export type AirsChange = { expected_rev?: number; intro?: 'own' | 'slot' | null; start_s?: number | null; end_s?: number | null; closing?: boolean | null; blackouts?: Partial<Blackout>[] }
+export type AirsChange = { refresh_settings?: boolean; expected_rev?: number; intro?: 'own' | 'slot' | null; start_s?: number | null; end_s?: number | null; closing?: boolean | null; blackouts?: Partial<Blackout>[] }
 /** Settings › Cinematic Bible study (cinematic.py). */
 export type CinematicSettings = { kinds: string[]; auto_transcribe: boolean; auto_recreate: boolean; check_transcript: boolean; since: string | null; intro: 'auto' | 'none' | 'fixed'; intro_s: number | null; title_after_intro: boolean; centre_label: 'title' | 'series'; types: string[]; addon: boolean; transcribe_addon: boolean; proofread_addon: boolean; ai: boolean; can_edit: boolean }
 /** A service's cinematic version: the work under way, the versions made and which one the latest revision airs. */
@@ -511,8 +513,8 @@ export const api = {
   postAiStatus: () => call<PostAiStatus>('GET', '/api/postai/status'),
   postAi: (b: AiAsk) => call<AiAnswer>('POST', '/api/postai', b),
   editPlan: (id: number, b: PlanBody) => call<ContentPlan>('PATCH', `/api/plans/${id}`, b),
-  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; media_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
-  approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
+  edit: (id: number, body: string, extra?: { expected_rev?: number; thumbnail_id?: number | null; media_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  approve: (id: number, rev: number, check?: ReviewCheck) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`, check),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),
   upload: (file: File, title: string, kind: string) => {
@@ -558,7 +560,7 @@ export const api = {
   serviceProgram: (contentId: number) => call<ServiceProgram>('GET', `/api/content/${contentId}/program`),
   saveServiceProgram: (contentId: number, b: { intro?: 'own' | 'slot' | null; start_s?: number | null; closing?: boolean | null }) => call<ServiceProgram>('PUT', `/api/content/${contentId}/program`, b),
   recording: (contentId: number) => call<ServiceRecording>('GET', `/api/content/${contentId}/recording`),
-  replaceRecording: (contentId: number, mediaId: number) => call<Content & { changed: boolean; format_problem: string | null }>('PUT', `/api/content/${contentId}/recording`, { media_id: mediaId }),
+  replaceRecording: (contentId: number, mediaId: number, expected_rev: number) => call<Content & { changed: boolean; format_problem: string | null }>('PUT', `/api/content/${contentId}/recording`, { media_id: mediaId, expected_rev }),
   useCinematic: (contentId: number, mediaId: number | null) => call<Content>('PUT', `/api/content/${contentId}/cinematic/use`, { media_id: mediaId }),
   church: () => call<Church & { name: string; timezone: string }>('GET', '/api/church'),
   saveChurch: (b: Partial<Omit<Church, 'saved'>> & { timezone?: string; name?: string }) => call<Church & { name: string; timezone: string }>('PUT', '/api/church', b),
@@ -640,7 +642,7 @@ export const api = {
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
   saveSlotDetails: (slot: Slot, title: string | null, description: string | null) =>
     call<Slot>('PATCH', `/api/series/slots/${slot.id}/details`, { expected_key: slot.details_key, title, description }),
-  useSlot: (id: number, content_id: number, review?: { expected_key: string; expected_rev: number; apply_details?: boolean }) =>
+  useSlot: (id: number, content_id: number, review?: { expected_key: string; expected_rev: number; apply_details?: boolean; approve?: boolean } & Partial<ReviewCheck>) =>
     call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id, ...review }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),

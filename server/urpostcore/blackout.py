@@ -89,6 +89,15 @@ def preset(s: dict, pid: str | None) -> dict:
     return next((p for p in s["presets"] if p["id"] == pid), None) or next(p for p in s["presets"] if p["id"] == s["default"])
 
 
+def effective(row: dict, presets: dict | None, settings: dict | None = None) -> dict:
+    """Emergency hides always silence sound, even over an unmuted blackout or a changed default."""
+    if row.get("hide"):
+        return DEFAULT_PRESET
+    if presets is not None:
+        return presets.get(row.get("preset") or "", DEFAULT_PRESET)
+    return preset(settings, row.get("preset")) if settings else DEFAULT_PRESET
+
+
 def _picture_ok(db: Session, settings: Settings, org_id: int, media_id: int) -> MediaItem:
     from .program import is_image
     m = db.get(MediaItem, media_id)
@@ -205,15 +214,15 @@ def keyframe_after(settings: Settings, path: Path, at: float, end: float) -> flo
 
 
 def spans(db: Session, settings: Settings, org_id: int, rows: list[dict] | None, path: Path, start: float,
-          duration: float) -> tuple[list[dict], list[str]]:
+          duration: float, presets: dict | None = None) -> tuple[list[dict], list[str]]:
     """Each stretch that gets a piece: {k1, k2, windows: [{start_s, end_s, preset}]}, keyframe to keyframe, merged
     where two would touch. Ranges before `start` (cut by the intro choice) are left out."""
     from .program import keyframe_before
-    s = get_settings(db, org_id)
+    s = get_settings(db, org_id) if presets is None else None
     notes: list[str] = []
     out: list[dict] = []
     for b in items(rows):
-        p = preset(s, b["preset"])
+        p = effective(b, presets, s)
         a, z = max(b["start_s"], start), min(b["end_s"], duration)
         if z <= a:
             continue
@@ -413,14 +422,14 @@ def piece(db: Session, settings: Settings, org_id: int, main: MediaItem, src: Pa
 
 
 def split(db: Session, settings: Settings, org_id: int, rows: list[dict] | None, main: MediaItem, main_part: dict,
-          main_s: float, sig: dict, build: bool, air: bool, notes: list[str]) -> list[dict]:
+          main_s: float, sig: dict, build: bool, air: bool, notes: list[str], presets: dict | None = None) -> list[dict]:
     """The service part split around its blackouts: [main, blackout, main, …]. Each main piece carries an inpoint and
     an outpoint; a blackout piece not ready when it airs is left out, so that stretch is cut, never shown."""
     if not items(rows):
         return [main_part]
     src = Path(main_part["file"])
     start = float(main_part["inpoint"] or 0.0)
-    sp, more = spans(db, settings, org_id, rows, src, start, main_s)
+    sp, more = spans(db, settings, org_id, rows, src, start, main_s, presets)
     notes.extend(more)
     if not sp:
         return [main_part]

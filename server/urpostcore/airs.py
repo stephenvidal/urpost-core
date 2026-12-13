@@ -185,15 +185,18 @@ def hide_row(h: AirHide) -> dict:
             "preset": h.preset, "note": h.note or "", "hide": True}
 
 
-def on_air(db: Session, org_id: int, content: ContentItem | None, rev: Revision | None, intro_default: str = "own") -> list[dict]:
+def on_air(db: Session, org_id: int, content: ContentItem | None, rev: Revision | None, intro_default: str = "own",
+           *, blackouts: list[dict] | None = None) -> list[dict]:
     """Every stretch hidden when this revision airs: its own blackouts plus the emergency hides, overlaps joined
-    (the earlier one's look wins)."""
-    rows = [dict(b, hide=False) for b in of(content, rev, intro_default)["blackouts"]]
+    (an overlapping emergency hide always protects the whole combined stretch)."""
+    if blackouts is None:
+        blackouts = of(content, rev, intro_default)["blackouts"]
+    rows = [dict(b, hide=False) for b in blackouts]
     rows += [hide_row(h) for h in hides(db, org_id, content.id if content is not None else None)]
     rows.sort(key=lambda b: (b["start_s"], b["end_s"]))
     out: list[dict] = []
     for b in rows:
-        if out and b["start_s"] <= out[-1]["end_s"]:
+        if out and b["start_s"] < out[-1]["end_s"]:
             last = out[-1]
             last["end_s"] = max(last["end_s"], b["end_s"])
             last["hide"] = last["hide"] or b["hide"]

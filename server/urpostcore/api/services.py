@@ -12,11 +12,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import addons, airs, blackout, program, security, services
+from .. import addons, airs, approved_program, blackout, program, security, services
 from ..broadcast.engine import Broadcaster
 from ..deps import Auth, current, require
 from ..models import AirHide, ContentItem, Revision, now
-from .content import detail
+from .content import airs as placement_for, detail
 from .program import LINES_AFTER_S, _on_air, _open_broadcasts, _parts
 
 router = APIRouter(prefix="/api/services", tags=["services"])
@@ -39,8 +39,8 @@ def _default(auth: Auth) -> str:
 
 
 @router.get("/{content_id}")
-def one(content_id: int, auth: Auth = Depends(current)):
-    return services.view(auth.scope, _service(auth, content_id), _default(auth))
+def one(content_id: int, request: Request, auth: Auth = Depends(current)):
+    return services.view(auth.scope, _service(auth, content_id), _default(auth), settings=request.app.state.settings)
 
 
 # ---- What airs ----------------------------------------------------------------------------------------------
@@ -55,45 +55,54 @@ def editor(auth: Auth, request: Request, c: ContentItem) -> dict:
         return {"possible": False, "archived": c.archived_at is not None, "sound_only": bool(main and Broadcaster.sound_only(main))}
     ps = program.get_settings(auth.scope.db, auth.scope.org_id)
     bs = blackout.get_settings(auth.scope.db, auth.scope.org_id)
-    v = airs.of(c, rev, ps["intro_default"])
     pl = program.plan(auth.scope.db, st, auth.scope.org_id, c, rev, main)
-    sug = program.suggest(auth.scope.db, st, c, rev.data)
+    snapshot = pl["snapshot"]
+    placement = placement_for(auth, c)
+    v = airs.of(c, rev, snapshot["intro_default"])
+    sug = program.suggest(auth.scope.db, st, c, rev.data, media_id=main.id)
+    cards = pl["presets"]
+    v["blackouts"] = snapshot.get("blackouts", v["blackouts"])
+    changed_defaults = approved_program.changes(snapshot, approved_program.resolve(auth.scope, st, c, rev, duration=pl["duration"])) if pl["pinned"] else []
     ready: dict[str, bool] = {}
     for p in pl["parts"]:
         for w in p.get("windows") or []:
             ready[w["id"]] = bool(p["ready"])
     revs, approved = services.revisions(auth.scope, c)
     on = services.airing(auth.scope, c, revs, approved)
-    name = lambda pid: blackout.preset(bs, pid)["name"]  # noqa: E731
-    rows = [{**b, "preset_name": name(b["preset"]), "ready": ready.get(b["id"], False),
+    rows = [{**b, "preset_name": blackout.effective(b, cards)["name"], "ready": ready.get(b["id"], False),
              "skipped": b["end_s"] <= pl["start"] or b["start_s"] >= pl["end"]} for b in v["blackouts"]]
     hides = []
     for h in airs.hides(auth.scope.db, auth.scope.org_id, c.id):
         r = airs.hide_row(h)
-        hides.append({**r, "hide_id": h.id, "preset_name": name(h.preset), "at": h.created_at.isoformat(), "by": h.created_by,
+        hides.append({**r, "hide_id": h.id, "preset_name": blackout.DEFAULT_PRESET["name"], "at": h.created_at.isoformat(), "by": h.created_by,
                       "ready": ready.get(r["id"], False) or _hide_ready(pl, r)})
     lines = sug["lines"]
     head = max([v["start_s"] or 0, sug["at"] or 0, pl["start"]]) + LINES_AFTER_S
     tail = (pl["end"] or pl["duration"]) - LINES_BEFORE_END_S
     slots = {}
     for role in program.ROLES:
-        m = program.usable(auth.scope.db, st, auth.scope.org_id, ps[role]["media_id"])
-        slots[role] = {"media_id": m.id, "image": program.is_image(m), "seconds": ps[role]["seconds"], "title": m.title} if m else None
+        asset = snapshot["assets"].get(role, ps[role])
+        m = program.usable(auth.scope.db, st, auth.scope.org_id, asset["media_id"])
+        slots[role] = {"media_id": m.id, "image": program.is_image(m), "seconds": asset["seconds"], "title": m.title} if m else None
     return {
         "possible": True, "content_id": c.id, "rev": rev.rev, "approved": rev.id in approved,
-        "airing_rev": on.rev if on else None, "changes": services.changes(c, on, rev, ps["intro_default"]),
+        "airing_rev": on.rev if on else None, "changes": services.review_changes(auth.scope, c, on, rev, ps["intro_default"], snapshot),
+        "placement": placement, "recording": main.title,
+        "review_key": approved_program.review_key(auth.scope, c, rev, snapshot, placement),
+        "timing_review": approved_program.needs_timing_check(auth.scope, c, rev),
+        "settings_changes": changed_defaults,
         "legacy": airs.is_legacy(rev),
         "airs": {**v, "blackouts": rows}, "choice": {k: pl["choice"][k] for k in ("intro", "closing")},
         "hides": hides,
         "parts": _parts(pl), "total": pl["total"], "start": pl["start"], "end": pl["end"], "duration": round(pl["duration"], 2),
         "notes": pl["notes"],
         "hidden": [{"start_s": b["start_s"], "end_s": b["end_s"], "hide": b["hide"],
-                    **{k: blackout.preset(bs, b["preset"])[k] for k in ("look", "media_id", "mute", "message", "fade_s")}}
+                    **{k: blackout.effective(b, cards)[k] for k in ("look", "media_id", "mute", "message", "fade_s")}}
                    for b in pl["hidden"]],
         "suggest": {"at": sug["at"], "how": sug["how"]},
         "lines": [ln for ln in lines if ln["start"] <= head][:60], "end_lines": [ln for ln in lines if ln["start"] >= tail][-60:],
-        "video_id": main.id, "cinematic": bool(rev.media_id and rev.media_id != c.media_id), "replaced": bool(rev.media_id),
-        "slots": slots, "intro_default": ps["intro_default"],
+        "video_id": main.id, "cinematic": bool(rev.media_id and main.parent_id == c.media_id), "replaced": bool(rev.media_id),
+        "slots": slots, "intro_default": snapshot["intro_default"],
         "presets": [{k: p[k] for k in ("id", "name", "fade_s", "look", "media_id", "mute", "message")} for p in bs["presets"]],
         "default_preset": bs["default"],
         "on_air": _on_air(auth, c),
@@ -126,6 +135,7 @@ class BlackoutIn(BaseModel):
 
 
 class AirsIn(BaseModel):
+    refresh_settings: bool = False
     expected_rev: int | None = None  # the revision the person was looking at: a newer one in between is a 409
     intro: str | None = None         # own | slot | null (the church's default)
     start_s: float | None = None     # where the recording starts on air; null: its first second (or the suggestion)
@@ -186,7 +196,20 @@ def put_airs(content_id: int, body: AirsIn, request: Request, auth: Auth = Depen
     patch = {k: getattr(body, k) for k in ("intro", "start_s", "end_s", "closing") if k in body.model_fields_set}
     if "blackouts" in body.model_fields_set:
         patch["blackouts"] = [b.model_dump() for b in body.blackouts or []]
-    _, what = write_airs(auth, request, c, patch, body.expected_rev)
+    if body.refresh_settings:
+        auth.scope.lock_content(c.id)
+        prev = _latest(auth, c)
+        if patch or c.archived_at or prev.rev != body.expected_rev:
+            raise HTTPException(409, "Check the current version before using the new settings")
+        before = approved_program.saved(auth.scope, prev)
+        what = approved_program.changes(before, approved_program.resolve(auth.scope, request.app.state.settings, c, prev))
+        if not what:
+            raise HTTPException(409, "There are no new settings to apply")
+        auth.scope.add(copy_revision(prev, auth.user.id))
+        auth.scope.audit("service.settings_draft", str(c.id), rev=prev.rev + 1, changed=what)
+        addons.emit(auth.scope, "revision.created", content_id=c.id, rev=prev.rev + 1, by="user")
+    else:
+        _, what = write_airs(auth, request, c, patch, body.expected_rev)
     auth.scope.db.commit()
     return {**editor(auth, request, c), "saved": what, "content": detail(auth, c)}
 

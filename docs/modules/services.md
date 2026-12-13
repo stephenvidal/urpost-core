@@ -60,3 +60,13 @@ Owners, Admins and Producers can open **Services → Upcoming → Add details** 
 Uploads and newly filed Streambox drafts use the intended air date. An existing draft can keep its own words or explicitly take the prepared ones in a new revision. A chosen service is edited in Words and thumbnail. A scheduler never gains approval rights. Reminder drafts take a scheduled service's approved title even when a later edit is waiting.
 
 Local checks in `server/tests/test_service_details.py` and `web/tests/test_service_details.py` cover role boundaries, separate dates, stale screens, local uploads, a delayed stream, revisions and phone/desktop flows. On staging, prepare a test date without a file, edit next week's defaults, attach a test recording, and verify the details, the approval state and the following date before using a real schedule.
+
+## Review the exact service (Dec 13, 2026)
+
+A scheduler can upload directly from **Choose a video**, with the same chunking, recovery and cancel control as the wizard. Closing the picker cancels an unfinished upload. If someone changes the date while the upload runs, the video stays in the library and the date stays untouched.
+
+Home, the service page, What airs, Posts and the final wizard step use one review. It shows the words, thumbnail, current scheduled revision, proposed video, programme order, cues, sound choices and the proposed date, destinations and visibility. Tap a cue to seek. This is a browser preview. Actual cuts use video keyframes. Review stays on the opened revision through automatic refresh. A conflicting save or a changed programme, hide or placement requires a fresh look.
+
+The wizard sends both the date key and the revision and programme it showed. An Admin can approve and place in a single transaction. If placement fails, the approval rolls back. An existing one-date schedule can be reused after a failed placement. A Producer can reserve a date, including for a sound recording pending its cinematic version. A date with no usable channels must be completed before it can air.
+
+Local checks use the Test provider, two browser sizes, light and dark at 100% and 140% text, a real upload, a concurrent recording replacement, a stale decision and a successful review. After rollout, check the time zone, proposed visibility and revision on a test-only date. Leave any real service unchanged.

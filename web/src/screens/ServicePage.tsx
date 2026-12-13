@@ -179,6 +179,7 @@ function OverviewLine({ ok, title, detail, onClick }: { ok: boolean; title: stri
 function Words({ c }: { c: Content }) {
   const { me, refresh } = useStore()
   const last = c.revisions[c.revisions.length - 1]
+  const [editRev, setEditRev] = useState(last.rev)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(last.body)
   const [name, setName] = useState(c.title)
@@ -190,7 +191,7 @@ function Words({ c }: { c: Content }) {
         {editing ? (
           <form className="stack" onSubmit={async (ev) => {
             ev.preventDefault()
-            if (await run(() => api.edit(c.id, text, name.trim() !== c.title ? { title: name.trim() } : {}), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
+            if (await run(() => api.edit(c.id, text, { expected_rev: editRev, ...(name.trim() !== c.title ? { title: name.trim() } : {}) }), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
           }}>
             <Field label="Title (on YouTube and Facebook)"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required aria-label="Title" /></Field>
             <Field label="Description"><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label="Description" rows={6} /></Field>
@@ -206,7 +207,7 @@ function Words({ c }: { c: Content }) {
           <>
             <span className="row-title">{c.title}</span>
             {last.body.trim() ? <Prose text={last.body} /> : <span className="faint">No description yet. Add one so viewers know what the service is about.</span>}
-            {mayEdit && <div><button className="btn" onClick={() => { setText(last.body); setName(c.title); setEditing(true) }}><Icon name="edit" size={18} />Edit the words</button></div>}
+            {mayEdit && <div><button className="btn" onClick={() => { setText(last.body); setName(c.title); setEditRev(last.rev); setEditing(true) }}><Icon name="edit" size={18} />Edit the words</button></div>}
           </>
         )}
       </Card>

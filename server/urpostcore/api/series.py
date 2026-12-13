@@ -328,12 +328,14 @@ class UseIn(BaseModel):
     expected_key: str | None = None
     expected_rev: int | None = Field(default=None, ge=1)
     apply_details: bool = False
+    approve: bool = False
+    review_key: str | None = Field(default=None, max_length=64)
+    timings_checked: bool = False
 
 
 @router.post("/slots/{slot_id}/use")
 def use(slot_id: int, body: UseIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
-    """This service goes on this date. Approved, it is put on the calendar now; not yet approved, the date is kept for
-    it and it goes there the moment an Admin approves it. Never approves anything; never a second calendar entry."""
+    """Reserve the date, or have an Admin approve and place the reviewed version in one transaction."""
     auth.scope.lock_content(body.content_id)
     x = _slot(auth, slot_id)
     s = auth.scope.get(Series, x.series_id)
@@ -346,14 +348,22 @@ def use(slot_id: int, body: UseIn, request: Request, auth: Auth = Depends(requir
         raise HTTPException(422, "Choose a service video")
     if c.archived_at:
         raise HTTPException(409, "It is archived. Restore it first")
-    if any(e.status in ("scheduled", "held", "publishing") for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
+    if any(e.status != "cancelled" for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
         raise HTTPException(409, f"“{c.title}” is already on the calendar. Change its time there instead")
     if body.expected_key is not None and body.expected_key != _slot_row(auth, x)["details_key"]:
         raise HTTPException(409, "The date changed. Check its details and choose again.")
     if body.expected_rev is not None and svc.latest(auth.scope, c.id).rev != body.expected_rev:
         raise HTTPException(409, "The recording changed. Review the latest version before choosing it.")
+    if body.approve:
+        from .content import ReviewIn, record_approval
+        if not body.expected_key or not body.expected_rev or not body.review_key or body.apply_details:
+            raise HTTPException(422, "Review the exact date, words and video before approving")
+        if not s.destinations or len(svc._usable_channels(auth.scope, request.app.state.broadcaster, s.destinations)) != len(s.destinations):
+            raise HTTPException(409, "Check the channels before scheduling")
+        record_approval(auth, request, c, svc.latest(auth.scope, c.id),
+                        ReviewIn(review_key=body.review_key, timings_checked=body.timings_checked))
     if body.apply_details:
-        from .content import RevisionIn, edit
+        from .content import RevisionIn, edit_in_transaction
         from ..security import can
         if not can(auth.role, "content.write"):
             raise HTTPException(403, "You need permission to edit this service")
@@ -362,15 +372,20 @@ def use(slot_id: int, body: UseIn, request: Request, auth: Auth = Depends(requir
         # Explicit opt-in only. Keep any fields the scheduler didn't prepare, and all other revision choices.
         last = svc.latest(auth.scope, c.id)
         title, description = svc.slot_words(s, x, svc.org_tz(auth.scope.db, auth.org_id)) if s.one_date else (x.prefill_title, x.prefill_description)
-        edit(c.id, RevisionIn(title=title, body=description or last.body), auth)
+        edit_in_transaction(c.id, RevisionIn(title=title, body=description or last.body), auth)
     other = next((o for o in auth.scope.all(ContentItem, ContentItem.slot_id == x.id, ContentItem.archived_at.is_(None)) if o.id != c.id), None)
     if other is not None:
         other.slot_id = None  # the person changed their mind about this date: the other one waits for any date again
     c.series_id, c.slot_id, c.not_before = s.id, x.id, as_utc(x.scheduled_at) - timedelta(minutes=1)
     auth.scope.audit("series.use", str(x.id), content=c.id, replaced=other.id if other else None)
     _work(request, auth)
+    if body.approve and x.status != "filled":
+        raise HTTPException(409, "This service could not be scheduled. Check the recording and channels, then try again.")
     result = _slot_row(auth, x)
     auth.scope.db.commit()
+    if result["status"] == "filled":
+        from .content import prepare_approval
+        prepare_approval(auth, request, c, svc.latest(auth.scope, c.id))
     return result
 
 

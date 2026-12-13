@@ -213,6 +213,8 @@ class Approval(Base):
     revision_id: Mapped[int] = mapped_column(ForeignKey("revisions.id"))
     approved_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Resolved, immutable program settings. Null for posts and approvals predating the startup backfill.
+    air_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class CalendarEntry(Base):

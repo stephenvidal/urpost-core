@@ -58,6 +58,9 @@ def cine():
             'review': c['review'], 'proofread_job': None}
 
 
+from review_fixture import review_view
+
+
 def handle(route, req):
     path = req.url.split('?')[0]
     if path.endswith('/api/auth/me'):
@@ -65,7 +68,9 @@ def handle(route, req):
                 'permissions': ['content.write', 'content.approve', 'schedule.edit', 'library.write', 'jobs.create']}
     elif path.endswith('/api/content'): body = [content()]
     elif path.endswith('/api/content/51'): body = content()
+    elif path.endswith('/api/services/51/airs'): body = review_view(content())
     elif path.endswith('/api/content/51/revisions/2/approve'):
+        assert req.post_data_json['review_key'] == 'review-51-2'
         APPROVALS.append(2); CUR['approved'] = True; body = content()
     elif path.endswith('/api/content/51/cinematic'): body = cine()
     elif path.endswith(('/api/channels', '/api/series', '/api/library', '/api/alerts', '/api/bin', '/api/plans', '/api/designs', '/api/postplan/services', '/api/jobs', '/api/calendar')): body = []

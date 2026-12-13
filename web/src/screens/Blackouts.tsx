@@ -78,7 +78,7 @@ export function BlackoutsScreen() {
               <li>The fade happens just outside the range you choose, so every second of the range itself is hidden.</li>
               <li>Each hidden stretch is prepared ahead of time: when you save it, and again at each pre-flight check. Only those few seconds are re-made; the rest of the service plays exactly as approved.</li>
               <li>If a stretch isn't ready when the service goes live, it is cut out instead, so it is never shown. The receipt says so.</li>
-              <li>Changing a preset changes every upcoming service that uses it. A service on air keeps what it started with.</li>
+              <li>Changes apply to drafts. For an approved service, open What airs and make a draft with the new settings.</li>
             </ul>
           </Section>
           {!edit && <p className="muted">Only an owner or admin changes the presets. Anyone who schedules services adds blackouts to them.</p>}

@@ -156,7 +156,7 @@ def test_replacing_the_intro_plays_intro_then_the_service_from_its_start_then_cl
     assert rgb(aired, 7.5)[2] > 200 and rgb(aired, 7.5)[0] < 40   # closing picture (blue)
 
 
-def test_a_piece_not_ready_at_go_live_is_left_out_and_nothing_is_cut(live, slots, to_file, short_video):
+def test_an_unavailable_intro_is_omitted_without_exposing_the_cut(live, slots, to_file, short_video):
     ch, folder = to_file
     entry = schedule_live(live, short_video, [ch])
     live.put(f"/api/content/{entry['content_id']}/program", json={"intro": "slot", "start_s": 2})
@@ -170,9 +170,9 @@ def test_a_piece_not_ready_at_go_live_is_left_out_and_nothing_is_cut(live, slots
     assert bc.start(entry["bid"])
     done = broadcast_done(live, entry["id"])
     order = done["receipt"]["program"]
-    assert [p["role"] for p in order["parts"]] == ["main"] and order["start"] == 0  # the recording's own intro stays
+    assert [p["role"] for p in order["parts"]] == ["main"] and order["start"] == 2
     assert any("wasn't ready" in n for n in order["notes"])
-    assert length(next(folder.glob("*.flv"))) == pytest.approx(5, abs=0.4)
+    assert length(next(folder.glob("*.flv"))) == pytest.approx(3, abs=0.4)
 
 
 def test_the_start_is_suggested_from_the_first_words_or_the_found_intro(live, slots, short_video):

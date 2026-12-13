@@ -1,3 +1,4 @@
+import { ReviewSheet } from './Review'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, can, clipOf, plainJobError, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
 import { STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
@@ -104,6 +105,8 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   const { me, entries, channels, refresh, go } = useStore()
   const tz = me.org.timezone
   const last = c.revisions[c.revisions.length - 1]
+  const [review, setReview] = useState(false)
+  const [editRev, setEditRev] = useState(last.rev)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(last.body)
   const [name, setName] = useState(c.title)
@@ -133,6 +136,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   const when = entries.find((e) => e.content_id === c.id && e.status !== 'cancelled')
   const previewOn = [...new Set([...(c.content_plan?.channels ?? []), ...(when?.destinations ?? c.plan?.channels ?? []).map((id) => channels.find((x) => x.id === id)?.provider)])]
     .filter((p): p is Platform => p === 'facebook' || p === 'instagram' || p === 'youtube')
+  if (review) return <ReviewSheet startId={c.id} onClose={() => setReview(false)} />
   if (c.archived_at) return (
     <Sheet title={c.title || `Content ${c.id}`} eyebrow="Archived" onClose={onClose}>
       <Notice>Archived {dateShort(c.archived_at, tz)}. It is kept exactly as it was, with every revision and approval, but can't be edited or scheduled until it's restored.</Notice>
@@ -154,7 +158,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           ev.preventDefault()
           const vChanged = JSON.stringify(versions) !== JSON.stringify(savedVersions())
           const data = vChanged ? (() => { const d: Record<string, unknown> = { ...last.data }; if (Object.keys(versions).length) d.versions = versions; else delete d.versions; return d })() : undefined
-          if (await run(() => api.edit(c.id, text, { ...(name.trim() !== c.title ? { title: name.trim() } : {}), ...(data ? { data } : {}) }), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
+          if (await run(() => api.edit(c.id, text, { expected_rev: editRev, ...(name.trim() !== c.title ? { title: name.trim() } : {}), ...(data ? { data } : {}) }), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
         }}>
           <Field label={service ? 'Title (on YouTube and Facebook)' : 'Title'}><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={service ? 100 : 300} required aria-label="Title" /></Field>
           <Field label={service ? 'Description' : 'Text'}><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={service ? 'Description' : 'Text'} rows={6} /></Field>
@@ -173,7 +177,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           {service && <ServiceWhen c={c} airs={airs} onSchedule={onSchedule} />}
           {service ? (
             <div className="stack-s">
-              <span className="spread"><span className="eyebrow">Title and description</span>{can(me, 'content.write') && <button className="btn sm" onClick={() => { setText(last.body); setName(c.title); setEditing(true) }}><Icon name="edit" size={16} />Edit</button>}</span>
+              <span className="spread"><span className="eyebrow">Title and description</span>{can(me, 'content.write') && <button className="btn sm" onClick={() => { setText(last.body); setName(c.title); setEditRev(last.rev); setEditing(true) }}><Icon name="edit" size={16} />Edit</button>}</span>
               <span className="row-title">{c.title}</span>
               {last.body.trim() ? <Prose text={last.body} /> : <span className="faint">No description yet. Add one so viewers know what the service is about.</span>}
             </div>
@@ -204,13 +208,10 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           {service && !last.approved && can(me, 'content.approve') && <ApproveHint c={c} airs={airs} />}
           <div className="cluster">
             {can(me, 'content.approve') && !last.approved && (
-              <button className="btn primary" disabled={busy} onClick={async () => {
-                const msg = service && airs?.state === 'waiting' ? `Approved. It goes on ${dateLong(airs.at, tz)}` : service && onCalendar ? 'Approved. The scheduled service uses it now' : `Revision ${last.rev} approved`
-                if (await run(() => api.approve(c.id, last.rev), msg)) await refresh()
-              }}><Icon name="check" size={18} />{service ? 'Approve the service' : `Approve revision ${last.rev}`}</button>
+              <button className="btn primary" disabled={busy} onClick={() => setReview(true)}><Icon name="check" size={18} />Review and approve</button>
             )}
             {can(me, 'schedule.edit') && last.approved && !onCalendar && airs?.state !== 'waiting' && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
-            {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditing(true) }}><Icon name="edit" size={18} />Edit with AI help</button>}
+            {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditRev(last.rev); setEditing(true) }}><Icon name="edit" size={18} />Edit with AI help</button>}
             <ShareButton target={service ? { kind: 'service', content_id: c.id } : { kind: 'post', content_id: c.id }} title={c.title || `Content ${c.id}`}
               label={service ? 'Share the whole service' : 'Share'} />
           </div>

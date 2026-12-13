@@ -64,7 +64,13 @@ def test_old_revisions_air_from_the_old_columns_exactly_as_before(live, to_file,
         c = db.get(ContentItem, cid)
         c.blackouts = [{"id": "old", "start_s": 4.0, "end_s": 7.0, "preset": None, "note": ""}]
         c.program = {"intro": "own", "start_s": 3}  # a start without the intro slot never applied before: still ignored
+        # Simulate an approval stored before approved running orders were added.
+        from sqlalchemy import null
+        from urpostcore import approved_program
+        from urpostcore.models import Approval
+        db.query(Approval).one().air_snapshot = null()
         db.commit()
+        assert approved_program.backfill(db, live.app.state.settings) == 1
     e = live.get(f"/api/services/{cid}/airs").json()
     assert e["legacy"] is True and e["start"] == 0 and [b["id"] for b in e["airs"]["blackouts"]] == ["old"]
     assert live.get(f"/api/services/{cid}").json()["stage"] == "scheduled"

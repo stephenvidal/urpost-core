@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { RecordingUpload } from './RecordingUpload'
 import { prepared, SlotDetails } from './SlotDetails'
 import { api, can, type Content, type Cadence, type PlanLine, type PostPlan, type ScheduleKind, type Series, type Slot } from '../api'
 import { useStore } from '../store'
@@ -21,13 +22,13 @@ const clock = (hhmm: string) => {
 /** Plan individual services before a recording exists. Prepared words stay with the date. */
 export function OpenSlot({ s, x, reload }: { s: Series; x: Slot; reload: () => Promise<void> }) {
   const { me, refresh, go } = useStore()
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState<{ s: Series; x: Slot } | null>(null)
   const [editing, setEditing] = useState<Slot | null>(null)
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const toast = useToast()
   const edit = can(me, 'schedule.edit')
-  const close = () => { setEditing(null); setChoosing(false); void reload() }
+  const close = () => { setEditing(null); setChoosing(null); void reload() }
   return (
     <>
       <div className="row slot-row">
@@ -44,7 +45,7 @@ export function OpenSlot({ s, x, reload }: { s: Series; x: Slot; reload: () => P
           {x.chosen && <button type="button" className="btn sm primary" onClick={() => go('service', { content: x.chosen!.content_id })}>Open service</button>}
           {edit && <>
             {!x.chosen && <button className="btn sm" disabled={busy} onClick={() => setEditing(x)}><Icon name="edit" size={16} />{prepared(x) || s.one_date ? 'Edit details' : 'Add details'}</button>}
-            <button className={`btn sm${x.chosen ? '' : ' primary'}`} disabled={busy} onClick={() => setChoosing(true)}><Icon name="video" size={16} />{x.chosen ? 'Change video' : 'Choose a video'}</button>
+            <button className={`btn sm${x.chosen ? '' : ' primary'}`} disabled={busy} onClick={() => setChoosing({ s, x })}><Icon name="video" size={16} />{x.chosen ? 'Change video' : 'Choose a video'}</button>
             <button className="btn sm quiet" disabled={busy} onClick={() => void run(async () => {
               await api.skipSlot(x.id); await refresh(); await reload()
               toast('Date skipped', undefined, { label: 'Undo', run: async () => { await api.reopenSlot(x.id); await refresh(); await reload() } })
@@ -53,7 +54,7 @@ export function OpenSlot({ s, x, reload }: { s: Series; x: Slot; reload: () => P
         </div>
       </div>
       {editing && <SlotDetails series={s} slot={editing} onClose={close} onSaved={close} />}
-      {choosing && <ChooseVideo s={s} x={x} onClose={close} onDone={async () => { setChoosing(false); await refresh(); await reload() }} />}
+      {choosing && <ChooseVideo s={choosing.s} x={choosing.x} onClose={close} onDone={async () => { setChoosing(null); await refresh(); await reload() }} />}
     </>
   )
 }
@@ -61,11 +62,13 @@ export function OpenSlot({ s, x, reload }: { s: Series; x: Slot; reload: () => P
 /** An open date › Choose a video: a service video already in Posts, or a video from the library made into one.
  *  Approved, it goes on the calendar at once; not yet, the date is kept for it until an Admin approves it. */
 function ChooseVideo({ s, x, onClose, onDone }: { s: Series; x: Slot; onClose: () => void; onDone: () => Promise<void> }) {
-  const { me, content, entries, go } = useStore()
+  const { me, content, entries } = useStore()
   const tz = me.org.timezone
-  const { busy, run } = useDo()
+  const { busy: saving, run } = useDo()
+  const [uploading, setUploading] = useState(false)
+  const busy = uploading || saving
   const lib = useLoad(() => api.library())
-  const placed = (id: number) => entries.some((e) => e.content_id === id && ['scheduled', 'held', 'publishing'].includes(e.status))
+  const placed = (id: number) => entries.some((e) => e.content_id === id && e.status !== 'cancelled')
   const services = content.filter((c) => c.kind === 'broadcast' && !!c.media_id && !c.archived_at && !placed(c.id))
   const used = new Set(content.filter((c) => c.kind === 'broadcast' && !c.archived_at).map((c) => c.media_id))
   const videos = (lib.data ?? []).filter((m) => m.parent_id === null && !m.offloaded && !used.has(m.id) && (m.kind === 'recording' || m.content_type.startsWith('video/')))
@@ -79,6 +82,11 @@ function ChooseVideo({ s, x, onClose, onDone }: { s: Series; x: Slot; onClose: (
     toast(result.status === 'filled' ? `On the calendar for ${when}` : `Kept for ${when}. Open the service to check approval.`)
     await onDone()
   })
+  const attach = (mediaId: number) => run(async () => {
+    const draft = await api.useAsService(mediaId, x.id, x.details_key)
+    if (!draft.created) throw new Error('This video already has a service. Reopen the date and choose that service.')
+    await onDone()
+  }, `Draft ready for ${when}. Open the service to review it.`)
   if (selected) {
     const current = selected.revisions[selected.revisions.length - 1]
     return (
@@ -103,6 +111,7 @@ function ChooseVideo({ s, x, onClose, onDone }: { s: Series; x: Slot; onClose: (
     <Sheet title="Choose a video" eyebrow={`${x.default_title || s.name} · ${when}`} onClose={onClose}>
       <p className="muted">Approved videos can go on the calendar right away. A draft keeps this date until an Admin approves it.</p>
       {(title || description) && <Notice>New drafts start with this date’s details. If a video already has different words, you’ll choose which to keep.</Notice>}
+      <RecordingUpload busy={busy} onBusy={setUploading} onUploaded={attach} />
       <div className="stack-s">
         <span className="eyebrow">Service videos</span>
         {services.length === 0 ? <p className="faint">None waiting. Pick a video from the library below.</p> : (
@@ -127,7 +136,7 @@ function ChooseVideo({ s, x, onClose, onDone }: { s: Series; x: Slot; onClose: (
         {!lib.data ? <Skeleton rows={2} /> : videos.length === 0 ? <p className="faint">No other videos in the library.</p> : (
           <div className="list">
             {videos.map((m) => (
-              <button key={m.id} className="row" disabled={busy} onClick={() => void run(async () => { const draft = await api.useAsService(m.id, x.id, x.details_key); if (!draft.created) throw new Error('This video already has a service. Reopen the date and choose that service.'); await onDone() }, `Draft ready for ${when}. Open the service to review it.`)}>
+              <button key={m.id} className="row" disabled={busy} onClick={() => void attach(m.id)}>
                 <span className="row-main"><span className="row-title">{m.title}</span><span className="faint">Makes a service draft for this date</span></span>
                 <Icon name="plus" size={18} />
               </button>
@@ -135,7 +144,6 @@ function ChooseVideo({ s, x, onClose, onDone }: { s: Series; x: Slot; onClose: (
           </div>
         )}
       </div>
-      <div><button className="btn" onClick={() => { onClose(); go('library', { studio: 'files' }) }}><Icon name="upload" size={18} />Upload a video</button></div>
     </Sheet>
   )
 }

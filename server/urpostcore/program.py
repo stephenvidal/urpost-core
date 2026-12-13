@@ -22,7 +22,7 @@ Every service has a choice (`content_items.program`, additive; unset follows the
 
 What airs is fixed when the broadcast starts and saved on the receipt (`receipt.program`), so a restart mid-service
 picks up the same running order. An intro or closing that couldn't be prepared in time is left out and the receipt says
-so; when the intro is left out the recording plays from its first second (never cut without the replacement)."""
+so. A missing intro cannot restore material before the start an Admin approved."""
 
 from __future__ import annotations
 
@@ -170,12 +170,16 @@ def choice(s: dict, v: dict | None) -> dict:
             "closing": v.get("closing") is not False, "own": any(v.get(k) is not None for k in ("intro", "start_s", "end_s", "closing"))}
 
 
-def _transcript(db: Session, settings: Settings, content: ContentItem) -> list[dict]:
+def _transcript(db: Session, settings: Settings, content: ContentItem, media_id: int | None = None) -> list[dict]:
     """The service recording's transcript lines ({start, end, text}), or [] without one."""
     if not content.media_id:
         return []
-    rows = [m for m in db.query(MediaItem).filter(MediaItem.parent_id == content.media_id, MediaItem.filename == "transcript.json",
-                                                    MediaItem.removed_at.is_(None)).order_by(MediaItem.id)]
+    from .postplan import source_media
+    from .scope import Scope
+    scope = Scope(db, content.org_id)
+    mid = source_media(scope, media_id or content.media_id)
+    rows = scope.all(MediaItem, MediaItem.parent_id == mid, MediaItem.filename == "transcript.json",
+                     MediaItem.removed_at.is_(None), order_by=MediaItem.id)
     if not rows:
         return []
     try:
@@ -190,10 +194,10 @@ def _transcript(db: Session, settings: Settings, content: ContentItem) -> list[d
     return out
 
 
-def suggest(db: Session, settings: Settings, content: ContentItem, rev_data: dict | None) -> dict:
+def suggest(db: Session, settings: Settings, content: ContentItem, rev_data: dict | None, *, media_id: int | None = None) -> dict:
     """Where the service most likely begins after its own intro, and why. The picture-based end of the intro (found by
     the cinematic add-on) wins; otherwise the first words heard, less a second of lead-in."""
-    lines = _transcript(db, settings, content)
+    lines = _transcript(db, settings, content, media_id)
     intro = ((rev_data or {}).get("cinematic") or {}).get("intro") or {}
     end = intro.get("end") if isinstance(intro, dict) else None
     if isinstance(end, (int, float)) and end > 0:
@@ -365,15 +369,28 @@ def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | No
     """What plays, in order: [{role, media_id, file, inpoint, seconds, ready}], the total and plain-words notes.
 
     `build` makes missing intro/closing files now (slow: the prime and pre-flight threads do it). `air` is the running
-    order that actually goes out: pieces that aren't ready are left out (and the recording then keeps its own intro)."""
-    from . import airs
+    order that actually goes out. An unavailable piece is omitted without undoing approved trims."""
+    from . import airs, approved_program
+    from .scope import Scope
 
-    s = get_settings(db, org_id)
-    rev_data = rev.data if rev is not None else None
-    ch = choice(s, airs.of(content, rev, s["intro_default"]))
-    hidden = airs.on_air(db, org_id, content, rev, s["intro_default"])
+    scope = Scope(db, org_id)
     main_path = media_path(settings.media_dir, main)
     main_s = probe_duration(find_tool("ffprobe", settings.ffprobe), main_path) or 0.0
+    pinned = approved_program.saved(scope, rev)
+    snapshot = pinned or (approved_program.resolve(scope, settings, content, rev, duration=main_s) if content and rev else None)
+    if snapshot:
+        if snapshot["media_id"] != main.id or (snapshot["sha256"] and snapshot["sha256"] != main.sha256):
+            raise Invalid("This file no longer matches the service approved for broadcast")
+        s = {role: snapshot["assets"].get(role, {"media_id": None}) for role in ROLES}
+        s["intro_default"] = snapshot["intro_default"]
+        ch = snapshot["choice"]
+    else:
+        s = get_settings(db, org_id)
+        ch = choice(s, airs.of(content, rev, s["intro_default"]))
+    hidden = airs.on_air(db, org_id, content, rev, s["intro_default"],
+                         blackouts=snapshot.get("blackouts") if snapshot else None)
+    if air and not main_s and (hidden or ch["start_s"] or ch["end_s"]):
+        raise Invalid("Unable to verify the protected running order")
     end = min(main_s, ch["end_s"]) if ch["end_s"] and main_s else main_s
     sig = probe(settings, main_path) if (ch["intro"] == "slot" or ch["closing"] or hidden) else {}
     notes: list[str] = []
@@ -381,7 +398,8 @@ def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | No
 
     def piece(role: str) -> dict | None:
         slot = usable(db, settings, org_id, s[role]["media_id"])
-        if slot is None:
+        expected_hash = snapshot["hashes"].get(str(slot.id)) if slot and snapshot else None
+        if slot is None or (expected_hash and expected_hash != slot.sha256):
             if s[role]["media_id"]:
                 notes.append(f"The {role} file is missing from the library, so it was left out.")
             return None
@@ -397,38 +415,45 @@ def plan(db: Session, settings: Settings, org_id: int, content: ContentItem | No
             return None
         return p
 
-    start = 0.0
-    want = ch["start_s"]
+    want = snapshot["wanted"] if snapshot else ch["start_s"]
     if ch["intro"] == "slot":
         intro = piece("intro") if s["intro"]["media_id"] else None
         if intro is None and not s["intro"]["media_id"]:
-            notes.append("No intro is set in Settings, so the recording plays from its start with its own intro.")
+            notes.append("No intro was chosen in Settings, so the recording keeps its own intro.")
         if intro is not None:
             parts.append(intro)
             if want is None:
-                want = suggest(db, settings, content, rev_data)["at"] if content is not None else None
-            if want is None:
                 notes.append("Where the message starts isn't known yet, so the recording plays from its first second.")
-        else:
-            want = None  # never cut the recording's own intro without the replacement
-    if want is not None and want > 0:
-        kf = keyframe_before(settings, main_path, min(want, max(0.0, end - 1)))
-        if kf is None:
-            notes.append("No clean cut point was found before the start, so the recording plays from its first second.")
-        else:
-            start = kf
+        elif snapshot is None:
+            want = None
+    start = snapshot["start"] if snapshot else (keyframe_before(settings, main_path, min(want, max(0.0, end - 1))) if want else 0.0)
+    if start is None:
+        if air and want:
+            raise Invalid("The approved starting point couldn't be verified")
+        notes.append("No clean cut point was found before the start. Review the first seconds of the recording.")
+        start = 0.0
     main_part = {"role": "main", "media_id": main.id, "title": main.title, "image": False, "file": str(main_path),
                  "inpoint": round(start, 3), "seconds": round(max(0.0, end - start), 3), "ready": main_path.is_file()}
     if end < main_s - 0.05:
         main_part["outpoint"] = round(end, 6)
     # Blackouts (blackout.py) split the service around each hidden stretch.
-    parts.extend(blackout.split(db, settings, org_id, hidden, main, main_part, end, sig, build, air, notes))
+    presets = dict(snapshot["presets"]) if snapshot else None
+    for key, card in (presets or {}).items():
+        if not card.get("media_id"):
+            continue
+        asset = scope.get(MediaItem, card["media_id"])
+        expected = snapshot["hashes"].get(str(card["media_id"]))
+        if not asset or asset.removed_at or (expected and asset.sha256 != expected):
+            presets[key] = blackout.DEFAULT_PRESET
+            notes.append("An approved cover picture was unavailable. Its hidden section uses silent black.")
+    parts.extend(blackout.split(db, settings, org_id, hidden, main, main_part, end, sig, build, air, notes, presets))
     if ch["closing"] and s["closing"]["media_id"]:
         closing = piece("closing")
         if closing is not None:
             parts.append(closing)
     return {"parts": parts, "total": round(sum(p["seconds"] for p in parts), 3), "start": round(start, 3),
-            "choice": ch, "notes": notes, "plain": len(parts) == 1 and start == 0 and end >= main_s - 0.05,
+            "choice": ch, "notes": notes, "snapshot": snapshot, "presets": presets, "pinned": bool(pinned),
+            "plain": len(parts) == 1 and parts[0]["role"] == "main" and not hidden and start == 0 and end >= main_s - 0.05,
             "duration": round(main_s, 3), "end": round(end, 3), "hidden": hidden}
 
 

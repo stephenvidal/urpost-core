@@ -116,7 +116,16 @@ def stage(scope: Scope, c: ContentItem, latest: Revision | None, approved: set[i
     return "ready"
 
 
-def view(scope: Scope, c: ContentItem, intro_default: str = "own") -> dict:
+def review_changes(scope: Scope, c: ContentItem, on: Revision | None, latest: Revision | None,
+                   intro_default: str, snapshot: dict | None) -> list[str]:
+    from . import approved_program
+    labels = changes(c, on, latest, intro_default)
+    if on and latest and on.id != latest.id:
+        labels.extend(approved_program.changes(approved_program.saved(scope, on), snapshot))
+    return list(dict.fromkeys(labels))
+
+
+def view(scope: Scope, c: ContentItem, intro_default: str = "own", *, settings=None) -> dict:
     """The service in one answer: stage, approval (with what changed), the revision that airs, emergency hides."""
     svc = ensure(scope, c)
     revs, approved = revisions(scope, c)
@@ -124,7 +133,11 @@ def view(scope: Scope, c: ContentItem, intro_default: str = "own") -> dict:
     on = airing(scope, c, revs, approved)
     entry = open_entry(scope, c)
     bc = scope.one(Broadcast, Broadcast.entry_id == entry.id) if entry is not None else None
-    diff = changes(c, on, latest, intro_default)
+    from . import approved_program
+    snapshot = None
+    if settings and latest and on and on.id != latest.id:
+        snapshot = approved_program.saved(scope, latest) or approved_program.resolve(scope, settings, c, latest)
+    diff = review_changes(scope, c, on, latest, intro_default, snapshot)
     hides = [airs_mod.hide_row(h) for h in airs_mod.hides(scope.db, scope.org_id, c.id)]
     return {
         "id": svc.id if svc else None, "content_id": c.id, "title": title_of(c, latest),

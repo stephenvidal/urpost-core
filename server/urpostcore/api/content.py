@@ -47,6 +47,7 @@ class SeriesTag(BaseModel):
 
 class RevisionIn(BaseModel):
     body: str
+    expected_rev: int | None = Field(default=None, ge=1)
     title: str | None = None  # left out: keeps the last one's. The title YouTube and Facebook show; part of what is approved
     data: dict | None = None  # left out: the next revision keeps the last one's (an AI draft's moment, a clip's cut)
     thumbnail_id: int | None = None  # left out: keeps the last one's; null removes it
@@ -135,7 +136,7 @@ def airs(auth: Auth, c: ContentItem) -> dict | None:
         e = entries[0]
         r = auth.scope.get(Revision, e.revision_id)
         return {"state": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id, "rev": r.rev if r else None,
-                "series": _series_name(auth, c.series_id), "destinations": e.destinations}
+                "series": _series_name(auth, c.series_id), "destinations": e.destinations, "privacy": e.privacy}
     # Already went out (or tried to): a service airs once, and `series.candidates` never gives it another weekly date,
     # so say where it went instead of naming an open date it will never take.
     done = [e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at)
@@ -144,7 +145,7 @@ def airs(auth: Auth, c: ContentItem) -> dict | None:
         e = done[-1]
         r = auth.scope.get(Revision, e.revision_id)
         return {"state": "aired", "status": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id,
-                "rev": r.rev if r else None, "series": _series_name(auth, c.series_id), "destinations": e.destinations}
+                "rev": r.rev if r else None, "series": _series_name(auth, c.series_id), "destinations": e.destinations, "privacy": e.privacy}
     if c.series_id is not None:
         s = auth.scope.get(Series, c.series_id)
         if s is not None and not s.removed_at:
@@ -152,11 +153,13 @@ def airs(auth: Auth, c: ContentItem) -> dict | None:
             mine = auth.scope.get(Slot, c.slot_id) if c.slot_id else None
             if mine is not None and mine.series_id == s.id and mine.status == "open":
                 return {"state": "waiting", "at": as_utc(mine.scheduled_at).isoformat(), "slot_id": mine.id, "series": s.name,
-                        "destinations": s.destinations or [], "paused": not s.active}
+                        "destinations": s.destinations or [], "privacy": s.privacy, "paused": not s.active}
+            from ..series import reserved
+            held = reserved(auth.scope, s)
             for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "open", order_by=Slot.scheduled_at):
-                if floor is None or as_utc(x.scheduled_at) >= floor:
+                if not c.slot_id and x.id not in held and (floor is None or as_utc(x.scheduled_at) >= floor):
                     return {"state": "waiting", "at": as_utc(x.scheduled_at).isoformat(), "slot_id": x.id, "series": s.name,
-                            "destinations": s.destinations or [], "paused": not s.active}
+                            "destinations": s.destinations or [], "privacy": s.privacy, "paused": not s.active}
             return {"state": "no_date", "series": s.name}
     return {"state": "none"}
 
@@ -487,10 +490,18 @@ def _open(auth: Auth, content_id: int) -> ContentItem:
 
 @router.post("/{content_id}/revisions", status_code=201)
 def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("content.write"))):
+    result = edit_in_transaction(content_id, body, auth)
+    auth.scope.db.commit()  # a wizard advancing to the next step must immediately see the revision
+    return result
+
+
+def edit_in_transaction(content_id: int, body: RevisionIn, auth: Auth):
     """An edit never changes an existing revision. It writes the next one, which needs approval again."""
     auth.scope.lock_content(content_id)  # two saves at once make revisions N+1 and N+2, never two N+1s
     c = _open(auth, content_id)
     prev = _latest(auth, c.id)
+    if body.expected_rev is not None and body.expected_rev != prev.rev:
+        raise HTTPException(409, "Another version was saved. Check the latest words before saving again.")
     title = prev.title
     if body.title is not None:
         title = body.title.strip()
@@ -656,22 +667,63 @@ def follow_approval(auth: Auth, bcaster, c: ContentItem, r: Revision) -> int:  #
     return moved
 
 
-@router.post("/{content_id}/revisions/{rev}/approve")
-def approve(content_id: int, rev: int, request: Request, auth: Auth = Depends(require("content.approve"))):
-    """Approves exactly this revision, as the signed-in person. Nothing else can call this."""
-    r = find_revision(auth, content_id, rev)
-    if not auth.scope.one(Approval, Approval.revision_id == r.id):
-        auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id))
-        auth.scope.audit("content.approve", str(content_id), rev=rev)
-        addons.emit(auth.scope, "revision.approved", content_id=content_id, rev=rev)
-        c = auth.scope.get(ContentItem, content_id)
-        if follow_approval(auth, request.app.state.broadcaster, c, r) and c.kind == "broadcast":
-            # What airs is part of the revision now (airs.py): make its intro, closing and blackout pieces at once.
-            from .program import _open_broadcasts
-            auth.scope.db.commit()
-            request.app.state.broadcaster.prepare_soon(_open_broadcasts(auth, c.id))
-        if c.series_id is not None:  # meant for a weekly service: it takes the next empty week now, not a minute from now
-            from .. import series as svc
+def prepare_approval(auth: Auth, request: Request, c: ContentItem, rev: Revision) -> None:
+    """After commit, prebuild only if this service actually needs additional files."""
+    from .. import airs as program_airs, approved_program
+    from .program import _open_broadcasts
+    snapshot = approved_program.saved(auth.scope, rev)
+    if snapshot and (snapshot["assets"] or snapshot["presets"] or program_airs.hides(auth.scope.db, c.org_id, c.id)):
+        request.app.state.broadcaster.prepare_soon(_open_broadcasts(auth, c.id))
 
+
+class ReviewIn(BaseModel):
+    review_key: str | None = Field(default=None, max_length=64)
+    timings_checked: bool = False
+
+
+def record_approval(auth: Auth, request: Request, c: ContentItem, r: Revision, review: ReviewIn) -> bool:
+    """The caller holds the write lock. Both review and the schedule wizard approve exactly what was checked."""
+    from .. import approved_program, services
+
+    if not _can(auth.role, "content.approve"):
+        raise HTTPException(403, "Only an Admin can approve this version")
+    if auth.scope.one(Approval, Approval.revision_id == r.id):
+        return False  # a retried approval never moves an entry backwards
+    if r.rev != _latest(auth, c.id).rev:
+        raise HTTPException(409, "A newer revision is waiting. Review that version before approving.")
+    snapshot = None
+    if services.is_service(c):
+        snapshot = approved_program.resolve(auth.scope, request.app.state.settings, c, r)
+        if review.review_key is not None and review.review_key != approved_program.review_key(auth.scope, c, r, snapshot, airs(auth, c)):
+            raise HTTPException(409, "The program, hidden sections or date changed. Review the service again.")
+        if approved_program.needs_timing_check(auth.scope, c, r) and not (review.review_key and review.timings_checked):
+            raise HTTPException(409, "The video changed. Check the start, end and hidden sections on this recording before approving.")
+    auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id, air_snapshot=snapshot))
+    auth.scope.audit("content.approve", str(c.id), rev=r.rev, **({"timings_checked": True} if review.timings_checked else {}))
+    addons.emit(auth.scope, "revision.approved", content_id=c.id, rev=r.rev)
+    return True
+
+
+@router.post("/{content_id}/revisions/{rev}/approve")
+def approve(content_id: int, rev: int, request: Request, body: ReviewIn | None = None,
+            auth: Auth = Depends(require("content.approve"))):
+    auth.scope.lock_content(content_id)
+    c = _open(auth, content_id)
+    r = find_revision(auth, content_id, rev)
+    prepare = False
+    reviewed = airs(auth, c) if body and body.review_key else None
+    if record_approval(auth, request, c, r, body or ReviewIn()):
+        follow_approval(auth, request.app.state.broadcaster, c, r)
+        prepare = c.kind == "broadcast" and bool(c.media_id)
+        if c.series_id is not None:
+            from .. import series as svc
             svc.tick_org(auth.scope, request.app.state.broadcaster)
-    return detail(auth, auth.scope.get(ContentItem, content_id))
+            if reviewed and reviewed["state"] in ("waiting", "no_date"):
+                placed = airs(auth, c)
+                if placed["state"] == "scheduled" and any(placed.get(k) != reviewed.get(k) for k in ("at", "destinations", "privacy")):
+                    raise HTTPException(409, "That date or its channels changed. Review the service again.")
+    result = detail(auth, c)
+    auth.scope.db.commit()
+    if prepare:
+        prepare_approval(auth, request, c, r)
+    return result

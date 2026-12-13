@@ -62,6 +62,7 @@ export async function sendFile(file: File, kind: string, onProgress: (p: Progres
   try {
     let tries = 0
     while (received < file.size) {
+      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
       const end = Math.min(file.size, received + start.chunk_bytes)
       try {
         const at = received
@@ -79,6 +80,7 @@ export async function sendFile(file: File, kind: string, onProgress: (p: Progres
       }
       report(received)
     }
+    if (signal.aborted) throw new DOMException('Cancelled', 'AbortError')
     return await api.finishUpload(start.id)
   } catch (e) {
     void api.cancelUpload(start.id).catch(() => undefined)

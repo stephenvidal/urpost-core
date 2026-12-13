@@ -23,6 +23,7 @@ CHOICES = 12  # the newest library videos offered
 
 class RecordingIn(BaseModel):
     media_id: int
+    expected_rev: int | None = None
 
 
 def _service(auth: Auth, content_id: int) -> ContentItem:
@@ -105,6 +106,8 @@ def replace(content_id: int, body: RecordingIn, request: Request, auth: Auth = D
     want = None if m.id == c.media_id else m.id
     if (prev.media_id or None) == want:
         return {**detail(auth, c), "changed": False, "format_problem": None}
+    if body.expected_rev is not None and prev.rev != body.expected_rev:
+        raise HTTPException(409, "The service changed. Check the latest recording before replacing it.")
     if m.kind != "recording":
         m.kind = "recording"  # an upload whose type the browser didn't name; the broadcaster airs recordings only
     data = {k: v for k, v in (prev.data or {}).items() if k != "cinematic"}  # that note described the other video
@@ -116,4 +119,6 @@ def replace(content_id: int, body: RecordingIn, request: Request, auth: Auth = D
     addons.emit(auth.scope, "revision.created", content_id=c.id, rev=prev.rev + 1, by="user")
     settings = request.app.state.settings
     problem = live_problem(probe_codecs(find_tool("ffprobe", settings.ffprobe), media_path(settings.media_dir, m)))
-    return {**detail(auth, c), "changed": True, "format_problem": problem or None}
+    result = {**detail(auth, c), "changed": True, "format_problem": problem or None}
+    auth.scope.db.commit()
+    return result

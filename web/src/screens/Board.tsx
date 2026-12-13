@@ -3,6 +3,8 @@ import { aiOf, api, can, type Content, type PlanProgress, type PlanService } fro
 import { STAGE_LABEL, stageOf, useStore, type Stage } from '../store'
 import { ChannelTag, Empty, Icon, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad } from '../ui'
 
+import { ReviewSheet } from './Review'
+
 const COLUMNS: { key: string; title: string; stages: Stage[]; hint: string }[] = [
   { key: 'needs', title: 'To review', stages: ['needs', 'edited'], hint: 'An Admin approves each one before it can go out.' },
   { key: 'ready', title: 'Ready to schedule', stages: ['approved'], hint: 'Approved. Pick a day, or use the suggested time.' },
@@ -23,6 +25,7 @@ export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake
   const { me, content, entries, channels, refresh } = useStore()
   const { busy, run } = useDo()
   const tz = me.org.timezone
+  const [review, setReview] = useState<number | null>(null)
   const live = content.filter((c) => !c.archived_at)
   const mayApprove = can(me, 'content.approve')
   const maySchedule = can(me, 'schedule.edit')
@@ -33,6 +36,7 @@ export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake
   )
   return (
     <div className="board">
+      {review !== null && <ReviewSheet startId={review} onClose={() => setReview(null)} />}
       {COLUMNS.map((col) => {
         const cards = live.filter((c) => col.stages.includes(stageOf(c, entries)))
         return (
@@ -62,7 +66,7 @@ export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake
                   )}
                   <span className="cluster">
                     {(st === 'needs' || st === 'edited') && mayApprove && (
-                      <button className="btn sm primary" disabled={busy} onClick={() => void run(async () => { await api.approve(c.id, last.rev); await refresh() }, 'Approved')}>Approve</button>
+                      <button className="btn sm primary" disabled={busy} onClick={() => setReview(c.id)}>Review</button>
                     )}
                     {st === 'approved' && maySchedule && at && at.channels.length > 0 && (
                       <button className="btn sm primary" disabled={busy} onClick={() => void run(async () => { await api.schedule({ content_id: c.id, rev: last.rev, scheduled_at: at.at!, destinations: at.channels }); await refresh() }, 'Scheduled')}>Use suggested time</button>

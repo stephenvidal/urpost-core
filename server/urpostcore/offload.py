@@ -44,6 +44,9 @@ def file_sha256(path: Path) -> str:
 
 def in_use_soon(scope: Scope, media_id: int) -> str | None:
     """Why this file may not leave now: something that is going to play it. None when nothing is waiting on it."""
+    from .approved_program import asset_users
+    if asset_users(scope, media_id):
+        return "An approved service needs it on this server"
     via_rev = {r.content_id for r in scope.all(Revision, Revision.media_id == media_id)}
     items = [c for c in scope.all(ContentItem, ContentItem.archived_at.is_(None))
              if c.media_id == media_id or c.id in via_rev]

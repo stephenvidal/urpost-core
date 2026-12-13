@@ -29,3 +29,9 @@ Stephen: the minister previews each service before it goes out the next week. `s
 ## Approve closes the Review sheet (fixed, Dec 10, 2026)
 
 Stephen approved the cinematic revision from the Review sheet: the "Approved" toast showed, but the sheet stayed open on "Edited, needs approval" with Approve until he left the service. `ReviewSheet.approve` checked `run(...)`'s answer to know it worked, and the function it ran returned nothing, so it always looked like a failure and the sheet never moved on or closed (the approval itself was saved). It now returns true. The service page's What airs data and the Overview's Cinematic version card also reload when the approval changes, not only when the revision does. Browser test with faked API: `web/tests/test_review_approve.py` (fails without the fix).
+
+## Protect the opened revision (Dec 13, 2026)
+
+An approval of a superseded draft returns a conflict. Retrying an existing approval cannot move a schedule backwards. Service review supplies an opaque fingerprint for the programme, active hides and plan. Approval validates it again while holding the content write lock. Legacy API clients can still approve the newest revision by number alone when no timing check is needed. The browser always uses the fingerprint for a playable service.
+
+Changing the video while keeping cuts, blackouts or emergency hides requires an explicit timing check against the new recording. Approval records the check. The old approved version stays in place until then. Review and approval remain separate from editing, uploads and AI suggestions. See the [service flow](services.md#review-the-exact-service-dec-13-2026) and [running order](live.md#preserve-approved-running-orders-dec-13-2026).

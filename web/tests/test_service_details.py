@@ -85,17 +85,30 @@ def run(browser, width, mode, size, change):
         page.keyboard.press("Escape")
     page.locator(".sheet").wait_for(state="detached")
     if change:
+        # Stay on this date for the upload. This must give the Producer a draft only.
+        special_row = page.locator(".slot-row").filter(has_text="An evening of gratitude")
+        special_row.get_by_role("button", name="Choose a video").click()
+        check("choose-video")
+        data = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=navy:s=320x180:d=3",
+                                      "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264",
+                                      "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"])
+        page.locator(".sheet input[type=file]").set_input_files({"name": "camera.mp4", "mimeType": "video/mp4", "buffer": data})
+        special_row.get_by_role("button", name="Open service").wait_for()
+        uploaded, = [c for c in request.get(BASE + "/api/content").json() if c["title"] == "An evening of gratitude"]
+        assert uploaded["latest_rev"] == 1 and uploaded["latest_approved_rev"] is None
+        assert uploaded["revisions"][0]["body"] == "Bring a friend and a story of kindness to share."
+        assert uploaded["airs"]["slot_id"] == special["slots"][0]["id"]
         row = page.locator(".slot-row").filter(has_text="A Faith That Listens")
         row.get_by_role("button", name="Choose a video").click()
         page.locator(".sheet").get_by_text("Bible Study, Part 6", exact=True).click()
         btn("Use prepared words").wait_for()
         check("choose-words")
         btn("Use prepared words").click()
-        btn("Open service").wait_for()
+        row.get_by_role("button", name="Open service").wait_for()
         current, = [c for c in request.get(BASE + "/api/content").json() if c["title"] == "A Faith That Listens"]
         assert current["latest_rev"] == 2 and current["latest_approved_rev"] is None
-        assert current["airs"]["state"] == "waiting" and current["revisions"][-1]["body"].startswith("What changes")
-        btn("Open service").click()
+        assert current["airs"]["state"] == "waiting" and current["revisions"][-1]["body"].startswith("What changes"), current
+        row.get_by_role("button", name="Open service").click()
         page.get_by_role("tab", name="Words and thumbnail").click()
         expect(page.locator(".page-head")).to_contain_text("A Faith That Listens")
         assert btn("Review and approve").count() == 0

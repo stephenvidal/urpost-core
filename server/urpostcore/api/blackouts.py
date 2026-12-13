@@ -80,7 +80,7 @@ def _view(auth: Auth, request: Request, c: ContentItem) -> dict:
         for w in p.get("windows") or []:
             ready[w["id"]] = bool(p["ready"])
     s = blackout.get_settings(auth.scope.db, auth.scope.org_id)
-    rows = [{**b, "preset_name": blackout.preset(s, b["preset"])["name"], "ready": ready.get(b["id"], False),
+    rows = [{**b, "preset_name": blackout.effective(b, pl["snapshot"]["presets"])["name"], "ready": ready.get(b["id"], False),
              "skipped": b["end_s"] <= pl["start"]} for b in airs.of(c, rev, program.get_settings(auth.scope.db, auth.scope.org_id)["intro_default"])["blackouts"]]
     return {"possible": True, "items": rows, "presets": [{k: p[k] for k in ("id", "name", "fade_s", "look", "mute", "message")} for p in s["presets"]],
             "default": s["default"], "duration": pl["duration"], "start": pl["start"], "video_id": main.id,
