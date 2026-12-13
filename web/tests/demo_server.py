@@ -6,6 +6,7 @@ Use --preview only behind a private cloud preview. All changes affect the sample
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from datetime import timedelta
@@ -114,6 +115,9 @@ def seed(c, app):
 
 
 def answer(system, user):
+    if "For this planning request" in system:
+        return {"weeks": [{"title": title, "description": line} for title, line in zip(
+            ["The open table", "A wider invitation", "The first move", "An extra chair", "The gift of listening", "A shared meal"], LINES)]}
     return {"titles": ["A Place at the Table", "The Extra Chair"], "description": "A reflection on the invitation in Luke 14.",
             "evidence": [s for s in LINES if s in user], "options": [
                 {"label": "Warm", "hook": LINES[0], "text": LINES[0] + " Join us as we reflect on hospitality."},
@@ -129,6 +133,10 @@ def main():
         raise SystemExit("Use a new empty sample directory.")
     marker.touch()
     settings = Settings(_env_file=None, data_dir=DATA, publisher=False, backup_every_h=0, port=PORT, environment="demo")
+    if "--preview" in sys.argv:
+        # Keep assets referenced by open tabs available across preview rebuilds.
+        shutil.copytree(settings.web_root, DATA / "site", dirs_exist_ok=True)
+        settings.web_dir = DATA / "site"
     fresh = not settings.db_path.exists()
     app = create_app(settings, engine=make_engine(settings))
     fake_ai(app, answer)

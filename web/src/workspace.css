@@ -187,3 +187,11 @@
   .overline { letter-spacing: .05em; }
   .work-grid .row:not(.split-row) { gap: 9px; }
 }
+
+.workspace-fold { border: 1px solid var(--line); padding: 13px 16px; border-radius: var(--r-m); }
+.workspace-fold > summary { cursor: pointer; font-weight: 670; color: var(--brand-ink); font-size: .94rem; }
+.workspace-fold > summary svg { vertical-align: middle; margin-right: 7px; }
+.workspace-fold[open] > summary { margin-bottom: 16px; }
+.feedback { padding: 12px 15px; background: var(--bg); border-radius: var(--r-m); }
+.feedback p { white-space: pre-line; overflow-wrap: anywhere; margin: 5px 0 0; }
+.feedback .pill { margin-left: 5px; }

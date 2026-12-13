@@ -1,3 +1,4 @@
+import { TeamWork } from '../workspace/Team'
 import { useEffect, useState } from 'react'
 import { aiOf, api, can, plainJobError, type Content, type Platform } from '../api'
 import { deliverySummary, STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
@@ -99,6 +100,7 @@ function Overview({ c, readyBlock, onTab, onReview }: { c: Content; readyBlock: 
         <ServiceWhen c={c} airs={airs} onSchedule={() => go('calendar', { schedule: c.id })} />
         {!onCalendar && !c.archived_at && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
       </Card>
+      {!c.archived_at && <TeamWork key={c.id} item={c} />}
       <Card title="Approval">
         <div className="cluster">{last.approved ? <Pill tone="ok">Revision {last.rev} approved</Pill> : <Pill tone="warn">Revision {last.rev} needs approval</Pill>}</div>
         {!last.approved && can(me, 'content.approve') && <ApproveHint c={c} airs={airs} />}

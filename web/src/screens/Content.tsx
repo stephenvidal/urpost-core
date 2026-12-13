@@ -1,3 +1,4 @@
+import { TeamWork } from '../workspace/Team'
 import { readDraft, useAutosave, type Snapshot } from '../workspace/Autosave'
 import { ReviewSheet } from './Review'
 import { EntrySheet } from './Calendar'
@@ -162,6 +163,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
       {svcEntry && <ServiceTabBar tab={tab} onTab={setTab} b={bc} />}
       {svcEntry && tab !== 'details' ? (tab === 'preflight' ? <PreflightTab entryId={svcEntry.id} b={bc} reload={reloadBc} /> : <ReceiptTab entryId={svcEntry.id} b={bc} reload={reloadBc} />) : <>
       <Path steps={steps} />
+      {!editing && <TeamWork key={c.id} item={c} />}
       {!service && receipt && <div className="cluster">
         <Pill tone={STAGE_TONE[deliveryStage(receipt)]}>Revision {receipt.rev} · {STAGE_LABEL[deliveryStage(receipt)]}</Pill>
         {deliverySummary(receipt) && <span className="faint">{deliverySummary(receipt)}</span>}

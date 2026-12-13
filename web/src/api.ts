@@ -100,6 +100,7 @@ export type Slot = {
   default_title?: string | null
   speaker?: string | null
   description?: string | null
+  prefill_speaker?: string | null
   prefill_title?: string | null
   prefill_description?: string | null
   schedule_title?: string | null
@@ -119,7 +120,9 @@ export type PlanProgress = {
   made?: { id: number; title: string; kind: string; archived: boolean }[]; notes?: string[]; finished_at?: string; updated_at?: string
 }
 export type PlanService = { broadcast_id: number; title: string; series: string | null; ended_at: string; plan_lines: number } & PlanProgress
+export type AirDefaults = { intro: 'own' | 'slot' | null; closing: boolean | null }
 export type Series = {
+  air_defaults?: AirDefaults | null
   id: number
   name: string
   weekday: number
@@ -139,6 +142,7 @@ export type Series = {
   slots: Slot[]
 }
 export type SeriesBody = {
+  air_defaults?: AirDefaults | null; template_id?: number; include_follow_up?: boolean
   name: string; weekday: number; time: string; destinations: number[]; privacy: string
   kind?: ScheduleKind; one_date?: string | null; default_title?: string | null; default_speaker?: string | null; default_description?: string | null; recording_cadence?: Cadence; look_design_id?: number | null
 }
@@ -649,8 +653,8 @@ export const api = {
   removeFeed: (id: number) => call('DELETE', `/api/streambox/feeds/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
-  saveSlotDetails: (slot: Slot, title: string | null, description: string | null) =>
-    call<Slot>('PATCH', `/api/series/slots/${slot.id}/details`, { expected_key: slot.details_key, title, description }),
+  saveSlotDetails: (slot: Slot, title: string | null, description: string | null, speaker?: string | null) =>
+    call<Slot>('PATCH', `/api/series/slots/${slot.id}/details`, { expected_key: slot.details_key, title, description, speaker }),
   useSlot: (id: number, content_id: number, review?: { expected_key: string; expected_rev: number; apply_details?: boolean; approve?: boolean } & Partial<ReviewCheck>) =>
     call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id, ...review }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),

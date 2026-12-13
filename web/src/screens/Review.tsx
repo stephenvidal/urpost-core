@@ -1,3 +1,4 @@
+import { TeamWork } from '../workspace/Team'
 import { useRef, useState } from 'react'
 import { ApiError, api, can, type Content, type Platform, type ReviewCheck, type ServiceAirs } from '../api'
 import { useStore } from '../store'
@@ -115,6 +116,7 @@ export function ReviewDecision({ live, choice, onBack, onSkip, onConfirm, onRelo
           {rev.thumbnail_id ? <img className="review-cover" src={`/api/library/${rev.thumbnail_id}/file`} alt="Upcoming thumbnail" /> : <span className="faint">No thumbnail selected. YouTube can use a frame from the video.</span>}
         </div>
       )}
+      <TeamWork key={c.id} item={c} review />
       <VersionsView data={rev.data} />
       {approve && v?.timing_review && <Notice tone="warn"><span className="stack-s">
         <b>These timings came from a different recording.</b>

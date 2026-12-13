@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import askai, brand, plans, postai, service_source
+from .. import askai, brand, plans, postai, service_source, writing
 from ..deps import Auth, current, require
 from ..models import Channel, ContentItem, ContentPlan, MediaItem, Organization, Revision, Series
 
@@ -105,12 +105,7 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
         facts += _service_facts(auth, content)
     user = postai.ask_for(body.task, idea=body.idea.strip(), text=transcript or body.text.strip(), how=body.how, hint=body.hint.strip(),
                           platforms=platforms or (["youtube"] if body.task == "describe" else []), facts="\n".join(facts))
-    try:
-        text, tin, tout = askai.chat(cfg, system, user, getattr(request.app.state, "ai_transport", None),
-                                     max_tokens=2500 if body.task in ("write", "versions", "describe") else 1200)
-    except askai.AIError as e:
-        raise HTTPException(422, str(e)) from e
-    askai.add_spent(db, auth.org_id, askai.cost(cfg, tin, tout))  # counted whether or not the answer is usable
+    text, usage = writing.chat(auth, request, cfg, system, user, 2500 if body.task in ("write", "versions", "describe") else 1200)
     try:
         raw = postai.parse(text)
         out = postai.check(body.task, raw, b[1] if b else None, platforms)
@@ -127,7 +122,7 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
         if current_source != source:
             raise HTTPException(409, "The recording or the available transcript changed. Ask again for the updated service.")
         out["source"] = {**source, "evidence": service_source.citations(raw, evidence)}
-    return {**out, "task": body.task, "brand_rev": b[0] if b else None, "ai": _ai_state(request, auth)}
+    return {**out, "usage": usage, "task": body.task, "brand_rev": b[0] if b else None, "ai": _ai_state(request, auth)}
 
 
 def _service_transcript(request: Request, auth: Auth, content_id: int | None, expected_rev: int | None):

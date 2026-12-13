@@ -345,9 +345,9 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
     c = auth.scope.add(ContentItem(kind="broadcast", title=title[:300], media_id=m.id, series_id=series.id if series else None,
                                    not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None,
                                    slot_id=slot.id if slot else None, created_by=auth.user.id))
-    speaker = series.default_speaker if series else None
+    speaker = (slot.prefill_speaker if slot else None) or (series.default_speaker if series else None)
     auth.scope.add(Revision(content_id=c.id, rev=1, body=description or "",
-                            data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
+                            airs=series.air_defaults if series else None, data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
     auth.scope.audit("content.from_media", str(c.id), media_id=m.id, series=series.id if series else None, slot=slot.id if slot else None)
     problem = "Sound only: make its cinematic version and approve that to air it." if sound else \
         live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))

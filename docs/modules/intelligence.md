@@ -53,3 +53,7 @@ Verified with synthetic markers and an in-process provider in `test_service_sour
 ## Current provider settings (Dec 13, 2026)
 
 Missing keys, refused keys and monthly limits now point to **Settings → AI providers → Writing** or **Pictures**. The settings page explains that some add-ons can use their own keys. Check the two tabs and the no-key guidance on an isolated church without credentials. No generation request is needed.
+
+## Reserve writing costs before a provider call (Dec 13, 2026)
+
+The writing API, plan assistant and topic suggestions share an organization-wide allowance. A conservative estimate includes input bytes, framing, output and the model's reasoning allowance. A short SQLite transaction reserves it before provider I/O. Completion releases the hold and records usage. An ambiguous timeout or missing usage counts at the reserved estimate. A crashed process can leave a hold. Review usage before releasing it. Image pricing and separately operated add-ons have their own budgets. Amounts depend on the rates the church configured.

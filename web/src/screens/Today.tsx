@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, can, expiringSoon, expiryWords } from '../api'
+import { TeamWork } from '../workspace/Team'
 import { OnAirBar } from './LiveRoom'
 import { PlanBSheet } from './PlanB'
 import { ReviewSheet } from './Review'
@@ -156,6 +157,7 @@ export function TodayScreen() {
       )}
 
       {ready && next && !next.live && can(me, 'schedule.edit') && <NextDate />}
+      <TeamWork />
       <div className="work-grid">
       <div>
       <Section title="Needs you" count={needs.length || undefined}>

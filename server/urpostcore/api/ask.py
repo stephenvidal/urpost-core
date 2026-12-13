@@ -174,11 +174,11 @@ def ai_test(body: TryIn, request: Request, auth: Auth = Depends(require("library
     c["model"] = c["model"] or askai.DEFAULTS[c["provider"]]["model"]
     if not c["model"]:
         return {"ok": False, "message": "Pick a model first."}
+    from .. import writing
     try:
-        text, tin, tout = askai.chat(c, "Reply with one JSON object only.", 'Reply with {"ok": true} as JSON.', getattr(request.app.state, "ai_transport", None), max_tokens=50)
-    except askai.AIError as e:
-        return {"ok": False, "message": str(e)}
-    askai.add_spent(auth.scope.db, auth.org_id, askai.cost(c, tin, tout))
+        writing.chat(auth, request, c, "Reply with one JSON object only.", 'Reply with {"ok": true} as JSON.', 50)
+    except HTTPException as e:
+        return {"ok": False, "message": str(e.detail)}
     auth.scope.audit("ask.ai.test", "", provider=c["provider"], model=c["model"])
     auth.scope.db.commit()
     return {"ok": True, "message": f"Works: {c['model']} answered. This used a few tokens of this month's limit."}
@@ -220,11 +220,8 @@ def make_plan(body: PlanIn, request: Request, auth: Auth = Depends(require("libr
         raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › AI providers › Writing.")
     import json
     user = ("Workspace data (JSON):\n" + json.dumps(asksteps.digest(auth), ensure_ascii=False) + "\n\nThe person's sentence:\n" + " ".join(body.text.split()))
-    try:
-        text, tin, tout = askai.chat(cfg, asksteps.system_prompt(), user, getattr(request.app.state, "ai_transport", None))
-    except askai.AIError as e:
-        raise HTTPException(422, str(e)) from e
-    askai.add_spent(db, auth.org_id, askai.cost(cfg, tin, tout))  # counted whether or not the answer is usable
+    from .. import writing
+    text, _ = writing.chat(auth, request, cfg, asksteps.system_prompt(), user)
     try:
         raw = askai.parse_json(text)
     except askai.AIError as e:
