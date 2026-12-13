@@ -7,6 +7,10 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useI
 
 // ---- Icons: one stroke set, so every screen shares weight and corners -----------------------------------
 const PATHS = {
+  insights: 'M4 4v16h16M9 15v-4M14 15V5M19 15V9',
+  compose: 'M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M9 15l1-4 8-8a2.1 2.1 0 0 1 3 3l-8 8zM16 5l3 3',
+  arrow: 'M4 12h16M14 6l6 6-6 6',
+  broadcast: 'M8 6l10 6-10 6zM5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14',
   today: 'M3 11l9-8 9 8M5 9.5V20h14V9.5M10 20v-6h4v6',
   content: 'M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',

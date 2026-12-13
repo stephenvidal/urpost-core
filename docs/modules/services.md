@@ -92,3 +92,9 @@ In the upload wizard, the three nearest open dates and Another day come first. *
 When the chosen recording keeps its own words, the scheduler's copy stays available. Use **Words and thumbnail → Edit the words** to copy either field into the editor. The same choices appear when editing a linked service from Posts. Undo is available while the field still contains what was copied. Only saving creates a revision. A weekly default later matching the date's title or description never clears an existing override on its own.
 
 Preparing words alone does not reserve a particular recording or change the automatic scheduling order. Use **Choose a video** to assign a specific recording. On a test church, keep a video's words, retrieve just the prepared description, then cancel. Reopen to check the saved title, revision and approval did not move. Check an additional date in the wizard and switch to the next week after typing your own title.
+
+## Copy service templates and prepare several dates (Dec 13, 2026)
+
+From Services → Schedules, save a named template. New schedule and Plan without a video can copy the time, channels, privacy, recording cadence, thumbnail design and running order. The follow-up plan is optional. Each schedule owns its copy. Intro and closing choices seed new recordings from dates or Streambox. Existing recordings keep their reviewed running order and sound choices. An Admin reviews the assets and timings on each revision.
+
+Plan several dates previews exceptions before saving. A stale key or a newly chosen recording cancels the whole batch. The speaker on one date can override the schedule speaker. The schedule description accepts `{speaker}` and `{date}`. AI topic ideas appear beside the dates and require an explicit choice. Test a two-date batch after changing the last date in another tab.

@@ -146,6 +146,7 @@ class Publisher:
                 scope = Scope(db, entry.org_id)
                 rev, content = db.get(Revision, entry.revision_id), db.get(ContentItem, entry.content_id)
                 existing = {d.channel_id: d for d in scope.all(Delivery, Delivery.entry_id == entry.id)}
+                from .creative import blocked
                 from .service_source import raw_blocked
                 files = [mid for mid in (rev.media_id or content.media_id, rev.thumbnail_id) if mid]
                 item, media = self._item(scope, content, rev, entry.privacy or "public")
@@ -158,12 +159,22 @@ class Publisher:
                     if d is None:
                         d = scope.add(Delivery(entry_id=entry.id, channel_id=cid, revision_id=rev.id))
                     # Earlier destinations may have taken minutes to send. Recheck before each release.
-                    if any(raw_blocked(scope, scope.get(MediaItem, mid), self.settings) for mid in files):
+                    if blocked(scope, self.settings, content.id, rev) or any(raw_blocked(scope, scope.get(MediaItem, mid), self.settings) for mid in files):
                         d.status, d.error = "failed", "This source has protected sections. Choose a cleared video before publishing."
                         db.commit()
                         continue
                     ch = scope.get(Channel, cid)
-                    self._deliver(db, scope, d, ch, for_channel(item, rev, ch), media)
+                    specific = dataclasses.replace(for_channel(item, rev, ch))
+                    if ch and ch.provider == "wordpress":
+                        from .website import prepare
+                        try:
+                            prepare(scope, self.settings, entry, ch, specific)
+                        except ProviderError as exc:
+                            d.status, d.error = "failed", str(exc)
+                            scope.audit("delivery.failed", f"{d.entry_id}:{d.channel_id}")
+                            db.commit()
+                            continue
+                    self._deliver(db, scope, d, ch, specific, media)
                 self._finish(db, entry)
             except Exception:
                 log.exception("publishing run crashed")
@@ -208,8 +219,12 @@ class Publisher:
                 error = f"Unexpected error: {e}"
                 break
         if result is not None:
+            if item.website:
+                item.website["save"](external_id=result["external_id"])
             d.status, d.external_id, d.url, d.sent_at = "sent", result.get("external_id"), result.get("url"), self.clock()
             d.detail = {"text": item.text[:5000]} | ({"thumbnail": result["thumbnail"]} if result.get("thumbnail") else {})
+            if result.get("website"):
+                d.detail = {**d.detail, "website": result["website"]}
         else:
             d.status, d.error = "failed", (error or "Failed")[:2000]
         scope.audit("delivery." + d.status, f"{d.entry_id}:{d.channel_id}")

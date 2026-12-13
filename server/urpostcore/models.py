@@ -228,6 +228,7 @@ class CalendarEntry(Base):
     scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     destinations: Mapped[list] = mapped_column(JSON, default=list)  # channel ids
     privacy: Mapped[str] = mapped_column(String(20), default="public")  # who can watch a YouTube video; live broadcasts too
+    website: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # revision-specific WordPress delivery intent
     # scheduled | publishing | published | partial | failed | held (missed its time by over 2 h) | cancelled
     status: Mapped[str] = mapped_column(String(20), default="scheduled")
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -297,6 +298,8 @@ class Series(Base):
     recording_cadence: Mapped[str] = mapped_column(String(10), default="off")
     # Studio (M3): the saved design this schedule's thumbnails start from (its words are refilled each week).
     look_design_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # New recordings start with these choices. Existing revisions keep their own programme.
+    air_defaults: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Posts (M4): what to draft after a service airs, see postplan.py. None = nothing is drafted by itself.
     post_plan: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
@@ -317,6 +320,7 @@ class Slot(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     feed_alerted: Mapped[bool] = mapped_column(Boolean, default=False)  # no streambox feed arrived for it, and the team was told
     # Optional words for one date, before a recording exists. Null follows the schedule, independently per field.
+    prefill_speaker: Mapped[str | None] = mapped_column(String(200), nullable=True)
     prefill_title: Mapped[str | None] = mapped_column(String(100), nullable=True)
     prefill_description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -472,6 +476,7 @@ class ReachStat(Base):
     live_now: Mapped[int | None] = mapped_column(Integer, nullable=True)   # viewers at the last live read
     peak_live: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the most seen at one read
     peak_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    views_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # only a successful view count
     views: Mapped[int | None] = mapped_column(Integer, nullable=True)      # total views of the video (live and replay)
     likes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     comments: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -802,6 +807,60 @@ class ShareLink(Base):
     last_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class StudioOrigin(Base):
+    """Server-owned provenance. Client-editable revision metadata cannot override the link to reviewed speech."""
+
+    __tablename__ = "studio_origins"
+    __table_args__ = (UniqueConstraint("org_id", "signature"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    source_id: Mapped[int] = mapped_column(Integer, index=True)
+    source_rev: Mapped[int] = mapped_column(Integer)
+    source_created: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    content_id: Mapped[int] = mapped_column(Integer, index=True)
+    signature: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(32))
+    proof: Mapped[dict] = mapped_column(JSON)
+    created_by: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WorkRequest(Base):
+    """A private request about one immutable revision or a specific date still waiting for a recording."""
+
+    __tablename__ = "work_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    content_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rev: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    slot_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    slot_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    title: Mapped[str] = mapped_column(String(300))
+    task: Mapped[str] = mapped_column(String(40))
+    assignee: Mapped[int] = mapped_column(Integer)
+    requested_by: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    messages: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class WorkspaceNote(Base):
+    """One account's unfinished work or an explicitly shared team setting. Each API owns its schema."""
+
+    __tablename__ = "workspace_notes"
+    __table_args__ = (UniqueConstraint("org_id", "user_id", "topic", "subject"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer)  # 0 is shared, positive is private
+    topic: Mapped[str] = mapped_column(String(48))
+    subject: Mapped[str] = mapped_column(String(128), default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by: Mapped[int] = mapped_column(Integer)
+
+
 class ServerState(Base):
     """Small values the server keeps for itself, such as how far the alerts have read. Not organization data."""
 
@@ -815,7 +874,7 @@ ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
     AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed, LiveComment, Invite,
-    TranscriptReview, ContentPlan, ShareLink, ReachStat, Service, AirHide,
+    TranscriptReview, ContentPlan, ShareLink, ReachStat, Service, AirHide, WorkspaceNote, WorkRequest, StudioOrigin,
 )
 
 

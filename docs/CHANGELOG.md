@@ -3,6 +3,24 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- [Keep ordered lookups inside the organization scope](modules/org.md#keep-ordered-lookups-inside-the-organization-scope-dec-13-2026).
+- [Verify downloads and expedite the workspace rollout](modules/ops.md#verify-downloads-and-expedite-the-workspace-rollout-dec-13-2026).
+- [Refresh the weekly review across devices](modules/publishing.md#refresh-the-weekly-review-across-devices-dec-13-2026).
+- [Check original tracks before releasing a teaching](modules/library.md#check-original-tracks-before-releasing-a-teaching-dec-13-2026).
+- [Preview topic costs and reuse completed suggestions](modules/intelligence.md#preview-topic-costs-and-reuse-completed-suggestions-dec-13-2026).
+- [Load the workspace on demand](modules/org.md#load-the-workspace-on-demand-dec-13-2026).
+- [Prepare an isolated installation and manage its capacity](modules/org.md#prepare-an-isolated-installation-and-manage-its-capacity-dec-13-2026).
+- [Compare matching services and try one writing change](modules/intelligence.md#compare-matching-services-and-try-one-writing-change-dec-13-2026).
+- [Release and withdraw a searchable teaching](modules/library.md#release-and-withdraw-a-searchable-teaching-dec-13-2026).
+- [Schedule a WordPress article with its own receipt](modules/publishing.md#schedule-a-wordpress-article-with-its-own-receipt-dec-13-2026).
+- [Rehearse incidents and hand off a service](modules/live.md#rehearse-incidents-and-hand-off-a-service-dec-13-2026).
+- [Select individual approved drafts for scheduling](modules/publishing.md#select-individual-approved-drafts-for-scheduling-dec-13-2026).
+- [Build a week from permitted transcript moments](modules/intelligence.md#build-a-week-from-permitted-transcript-moments-dec-13-2026).
+- [Reserve writing costs before a provider call](modules/intelligence.md#reserve-writing-costs-before-a-provider-call-dec-13-2026).
+- [Assign work and review an exact version](modules/org.md#assign-work-and-review-an-exact-version-dec-13-2026).
+- [Copy service templates and prepare several dates](modules/services.md#copy-service-templates-and-prepare-several-dates-dec-13-2026).
+- [Resume private drafts across devices](modules/content.md#resume-private-drafts-across-devices-dec-13-2026).
+- [Navigate the week on a phone or desktop](modules/org.md#navigate-the-week-on-a-phone-or-desktop-dec-13-2026).
 - Separate local rehearsal results from the remaining rollout checks ([operations](modules/ops.md#rehearsal-evidence-dec-13-2026)).
 - Point AI setup and budget messages to the current settings tabs ([intelligence](modules/intelligence.md#current-provider-settings-dec-13-2026)).
 - Choose a date before writing and reuse either saved field after selecting a recording ([services](modules/services.md#choose-a-date-before-writing-dec-13-2026)).

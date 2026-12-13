@@ -15,11 +15,11 @@ export function PasswordInput({ value, onChange, autoComplete, minLength, label 
   )
 }
 
-export function Auth({ onDone, needsSetup }: { onDone: () => void; needsSetup: boolean }) {
+export function Auth({ onDone, needsSetup, slug, codeRequired }: { onDone: () => void; needsSetup: boolean; slug?: string; codeRequired?: boolean }) {
   const [token] = useState(inviteToken)
   const [invite, setInvite] = useState<InviteInfo | null>(null)
   const [inviteError, setInviteError] = useState('')
-  const [f, setF] = useState({ org_name: '', slug: '', email: '', name: '', password: '' })
+  const [f, setF] = useState({ org_name: '', slug: slug ?? '', setup_code: '', email: '', name: '', password: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
@@ -81,8 +81,9 @@ export function Auth({ onDone, needsSetup }: { onDone: () => void; needsSetup: b
           {inviteError && <Notice tone="warn">{inviteError} You can still sign in below if you already joined.</Notice>}
           {mode === 'setup' && (
             <>
-              <Field label="Church or organization name"><input className="input" value={f.org_name} onChange={(e) => setF({ ...f, org_name: e.target.value, slug: slugOf(e.target.value) })} autoComplete="organization" required /></Field>
-              <Field label="Short name for addresses"><input className="input" value={f.slug} onChange={set('slug')} pattern="[a-z0-9][a-z0-9\-]{1,62}" required /></Field>
+              <Field label="Church or organization name"><input className="input" value={f.org_name} onChange={(e) => setF({ ...f, org_name: e.target.value, slug: slug ?? slugOf(e.target.value) })} autoComplete="organization" required /></Field>
+              {codeRequired && <Field label="Installation setup code"><input className="input" type="password" required autoComplete="off" value={f.setup_code} onChange={set('setup_code')} /></Field>}
+              <Field label="Short name for addresses"><input className="input" readOnly={!!slug} value={f.slug} onChange={set('slug')} pattern="[a-z0-9][a-z0-9\-]{1,62}" required /></Field>
             </>
           )}
           {mode !== 'login' && <Field label="Your name"><input className="input" value={f.name} onChange={set('name')} autoComplete="name" /></Field>}

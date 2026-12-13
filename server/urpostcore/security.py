@@ -13,6 +13,7 @@ ROLES = ("owner", "admin", "producer", "reviewer", "contributor", "viewer", "mon
 # Who may do what. Fixed roles, no plans or feature gates. Approval is a permission only people hold:
 # add-on tokens (a later phase) will never be given it.
 PERMISSIONS: dict[str, set[str]] = {
+    "organization.manage": {"owner"},  # exports, plan and isolated recovery drills
     "people.manage": {"owner", "admin"},
     "library.write": {"owner", "admin", "producer", "contributor"},
     "library.delete": {"owner", "admin"},

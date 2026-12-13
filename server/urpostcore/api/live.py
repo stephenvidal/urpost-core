@@ -89,7 +89,8 @@ def room(request: Request, auth: Auth = Depends(current)):
             "status": d.status, "phase": phase, "drops": live.get("drops", detail.get("drops", 0)) or 0,
             "off_air_s": live.get("off_air_s", detail.get("off_air_s", 0)) or 0, "behind_s": live.get("behind_s"),
             "watch_url": d.watch_url, "error": d.error, "outcome": detail.get("outcome"), "summary": detail.get("summary"),
-            "stale": stale and b.status == "live",
+            "stale": (stale or (not live.get("at") and pos is not None and pos > 60)) and b.status == "live",
+            "missing_video": bool(live.get("missing_video")) and b.status == "live",
             "can_stop": running and phase in {"up", "down", "pending"},
             "can_rejoin": running and phase == "stopped",
             # viewers as the reach reader last saw them (about once a minute); none once it is stale or over
@@ -112,8 +113,12 @@ def room(request: Request, auth: Auth = Depends(current)):
         log.append({"id": e.id, "at": e.at.isoformat(), "t": max(0, round((as_utc(e.at) - started).total_seconds())) if started else None,
                     "tone": "problem" if w[0] in {"dropped", "retrying", "failed", "problem"} else "ok" if w[0] == "back" else "info",
                     "text": w[1]})
+    readers = []
+    if b.status == "live" and comments.get_settings(auth.scope.db, auth.org_id)["on"]:
+        ids = [d.id for d in auth.scope.all(BroadcastDestination, BroadcastDestination.broadcast_id == b.id)]
+        readers = [r["channel"] for r in request.app.state.comments.state(ids) if not r["ok"]]
     return {"broadcast": {
-        "id": b.id, "entry_id": b.entry_id, "status": b.status, "title": (title_of(content, auth.scope.get(Revision, b.revision_id)) if content else "") or "Live service",
+        "reader_issues": readers, "id": b.id, "entry_id": b.entry_id, "status": b.status, "title": (title_of(content, auth.scope.get(Revision, b.revision_id)) if content else "") or "Live service",
         "privacy": b.privacy, "duration_s": dur, "position_s": pos, "ended": b.status == "completed", "running": running,
         "started_at": as_utc(b.started_at).isoformat() if b.started_at else None,
         "ends_at": (as_utc(b.started_at) + timedelta(seconds=dur)).isoformat() if b.started_at and dur else None,

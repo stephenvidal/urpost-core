@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 import type { Channel, Content, Entry, Me } from './api'
 
-export type Tab = 'today' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account' | 'church' | 'cinematic' | 'program' | 'blackouts' | 'shares' | 'limits' | 'storage' | 'service' | 'presets' | 'ai' | 'health'
+export type Tab = 'today' | 'create' | 'insights' | 'practice' | 'week' | 'teaching' | 'services' | 'calendar' | 'content' | 'library' | 'settings' | 'channels' | 'addons' | 'people' | 'brand' | 'streambox' | 'live' | 'pictures' | 'askai' | 'alerts' | 'appearance' | 'bin' | 'cutover' | 'backups' | 'account' | 'church' | 'cinematic' | 'program' | 'blackouts' | 'shares' | 'limits' | 'storage' | 'service' | 'presets' | 'ai' | 'health' | 'pilot'
 
-export type Open = { content?: number; entry?: number; schedule?: boolean | number; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean; makePosts?: number; studio?: 'thumbnails' | 'files' | 'templates' | 'brand' | 'voice'; svc?: SvcPage; sub?: string }
+export type Open = { rev?: number; content?: number; entry?: number; schedule?: boolean | number; view?: 'upcoming' | 'past' | 'month' | 'schedules'; review?: boolean; waiting?: boolean; makePosts?: number; studio?: 'thumbnails' | 'files' | 'templates' | 'brand' | 'voice'; svc?: SvcPage; sub?: string }
 
 /** The five tabs of one service's page, in the order the week happens. */
 export type SvcPage = 'overview' | 'airs' | 'words' | 'golive' | 'after'

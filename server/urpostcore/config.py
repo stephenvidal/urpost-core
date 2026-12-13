@@ -72,8 +72,21 @@ class Settings(BaseSettings):
     r2_prefix: str = ""
     r2_budget_gb: float = 8.0  # recording copies are removed (deleted or on the NAS first) to keep the bucket under this
     r2_free_gb: float = 10.0  # Cloudflare R2's free storage; the Limits page measures the bucket against it
+    # Optional controls for an isolated installation. Existing churches stay self-managed.
+    setup_code: str | None = None
+    installation_slug: str | None = None
+    pilot_seats: int = 0  # 0 means no extra cap
+    pilot_library_mb: int = 0
+    billing_mode: str = "off"  # off | test | live
+    stripe_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    stripe_price: str | None = None
+    team_seats: int = 0
+    team_library_mb: int = 0
     # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
     web_dir: Path | None = None
+    # Optional local KJV data in the same format used by the cinematic worker.
+    scripture_file: Path | None = None
 
     @property
     def web_root(self) -> Path:

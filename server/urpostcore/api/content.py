@@ -22,6 +22,7 @@ KINDS = ("post", "broadcast")
 
 
 class ContentIn(BaseModel):
+    compose_version: int | None = Field(None, ge=0)
     kind: str = "post"
     title: str = ""
     body: str = ""
@@ -127,6 +128,15 @@ def _rows(auth: Auth, items: list[ContentItem], *, all_items: bool = False, comp
     plans_by_id = {p["id"]: p for p in plans.rows(scope, selected, items if all_items else None)}
     placements = _placements(auth, items, {r.id: r.rev for r in revs})
     rows = [_render(c, by_content[c.id], approvals, names, placements.get(c.id), plans_by_id.get(c.plan_id)) for c in items]
+    from ..models import StudioOrigin
+    formats = {o.content_id: o.kind for o in scope.columns(StudioOrigin, *(
+        () if all_items else (StudioOrigin.content_id.in_([c.id for c in items]),)
+    ), fields=(StudioOrigin.content_id, StudioOrigin.kind))}
+    for row in rows:
+        row["format"] = formats.get(row["id"])
+        if not row["format"] and any(v["author_kind"] == "addon" and isinstance((v["data"] or {}).get("ai"), dict)
+                                     and v["data"]["ai"].get("part") == "article" for v in row["revisions"]):
+            row["format"] = "article"
     if compact:
         for row in rows:
             if len(row["revisions"]) < row["latest_rev"]:
@@ -231,6 +241,10 @@ def list_content(auth: Auth = Depends(current), compact: bool = False):
 
 @router.post("", status_code=201)
 def create(body: ContentIn, request: Request, auth: Auth = Depends(require("content.write"))):
+    if body.compose_version is not None:
+        from ..workspace import write
+        # Consume the private draft and create the shared post in one transaction.
+        write(auth, "compose", {}, body.compose_version, private=True)
     if body.kind not in KINDS:
         raise HTTPException(422, "Unknown kind")
     if body.series_id is not None:
@@ -340,9 +354,9 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
     c = auth.scope.add(ContentItem(kind="broadcast", title=title[:300], media_id=m.id, series_id=series.id if series else None,
                                    not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None,
                                    slot_id=slot.id if slot else None, created_by=auth.user.id))
-    speaker = series.default_speaker if series else None
+    speaker = (slot.prefill_speaker if slot else None) or (series.default_speaker if series else None)
     auth.scope.add(Revision(content_id=c.id, rev=1, body=description or "",
-                            data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
+                            airs=series.air_defaults if series else None, data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
     auth.scope.audit("content.from_media", str(c.id), media_id=m.id, series=series.id if series else None, slot=slot.id if slot else None)
     problem = "Sound only: make its cinematic version and approve that to air it." if sound else \
         live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
@@ -475,6 +489,11 @@ def delete_for_good(content_id: int, request: Request, auth: Auth = Depends(requ
     for r in revs:
         db.delete(r)
     db.flush()
+    from ..models import StudioOrigin, WorkRequest
+    for origin in auth.scope.all(StudioOrigin, StudioOrigin.content_id == c.id):
+        db.delete(origin)
+    for thread in auth.scope.all(WorkRequest, WorkRequest.content_id == c.id):
+        db.delete(thread)
     db.delete(c)
     db.flush()
     removed, kept = 0, 0
@@ -733,6 +752,9 @@ def record_approval(auth: Auth, request: Request, c: ContentItem, r: Revision, r
         return False  # a retried approval never moves an entry backwards
     if r.rev != _latest(auth, c.id).rev:
         raise HTTPException(409, "A newer revision is waiting. Review that version before approving.")
+    from ..creative import blocked
+    if blocked(auth.scope, request.app.state.settings, c.id, r):
+        raise HTTPException(409, "Check the studio source. A clip must finish rendering and the transcript must still match.")
     snapshot = None
     if services.is_service(c):
         snapshot = approved_program.resolve(auth.scope, request.app.state.settings, c, r)

@@ -1,3 +1,4 @@
+import { TeamWork } from '../workspace/Team'
 import { useEffect, useState } from 'react'
 import { aiOf, api, can, plainJobError, type Content, type Platform } from '../api'
 import { deliverySummary, STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
@@ -16,7 +17,7 @@ import { ReviewSheet } from './Review'
 import { PlanBSheet } from './PlanB'
 import { MakePostsSheet } from './Board'
 import { EntrySheet } from './Calendar'
-import { useLiveRoom } from './LiveRoom'
+import { useLiveRoom } from './LiveStatus'
 
 const TABS: { id: SvcPage; label: string }[] = [
   { id: 'overview', label: 'Overview' }, { id: 'airs', label: 'What airs' }, { id: 'words', label: 'Words and thumbnail' },
@@ -99,6 +100,7 @@ function Overview({ c, readyBlock, onTab, onReview }: { c: Content; readyBlock: 
         <ServiceWhen c={c} airs={airs} onSchedule={() => go('calendar', { schedule: c.id })} />
         {!onCalendar && !c.archived_at && <SeriesTag contentId={c.id} seriesId={c.series_id} />}
       </Card>
+      {!c.archived_at && <TeamWork key={c.id} item={c} />}
       <Card title="Approval">
         <div className="cluster">{last.approved ? <Pill tone="ok">Revision {last.rev} approved</Pill> : <Pill tone="warn">Revision {last.rev} needs approval</Pill>}</div>
         {!last.approved && can(me, 'content.approve') && <ApproveHint c={c} airs={airs} />}
@@ -290,6 +292,7 @@ function After({ c, entryId, broadcastId }: { c: Content; entryId: number | null
   const review = cin.data?.review
   return (
     <>
+      {can(me, 'content.write') && <div className="cluster"><button className="btn primary" onClick={() => go('week', { content: c.id, rev: entries.find(e => e.id === entryId && e.status === 'published')?.rev ?? c.latest_rev })}><Icon name="spark" size={18} />Open weekly studio</button></div>}
       <Card title="Transcript">
         {!cin.data ? <Skeleton rows={1} /> : t ? (
           <p className="muted">{review?.status === 'open' ? 'A transcript is ready, and some places need a look before it is used.' : review ? 'Transcript checked.' : 'A transcript is ready.'} {t.words ? '' : 'It has no word times, so a cinematic version needs a fresh one.'}</p>

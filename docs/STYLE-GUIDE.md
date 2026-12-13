@@ -4,6 +4,12 @@ Version 1, 27 Nov 2026. Built from the approved "urPost Advent" prototype (https
 The visual guide with live examples and the white-label playground: https://claude.ai/artifact/Md5WcSXLhAvcN5uocBgxkA
 When this file and the code disagree, this file wins; change this file first, then the code.
 
+## Workspace revision · Dec 13, 2026
+
+This revision takes precedence where earlier navigation and Home examples differ. Home, Services, Create, Calendar and Insights form the primary navigation. Settings lives in the phone header and desktop rail. Preserve the existing type, church accent, motion and contrast preferences. Keep editor controls within a comfortable reading width.
+
+Use a single illustrated dawn over the water for the next service, a solid dark backdrop under white type, and a short countdown beside the scheduled time. Use a separate strip for the scheduled revision and required readiness checks. Reserve amber for action and red for failures or live signals. A later edit can wait for review while the scheduled revision remains ready. Place work requiring a decision alongside the next seven days on desktop and first on a phone. Label all simulations and keep practice separate from real operations.
+
 ## 1. Principles
 
 1. **The church's week is the structure.** Screens are ordered by time (what's next, what's this week, what went out), not by system object.

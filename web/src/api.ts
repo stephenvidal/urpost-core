@@ -31,6 +31,7 @@ export type Revision = {
 export type ThumbnailSettings = { upcoming_thumbnail_id: number | null; version: number }
 export type CoversUpdate = { expected_rev: number; upcoming_mode?: 'inherit' | 'custom' | 'leave_unchanged'; upcoming_thumbnail_id?: number | null; thumbnail_default_version?: number; replay_thumbnail_id?: number | null }
 export type Content = {
+  format?: string | null
   id: number
   kind: 'post' | 'broadcast'
   title: string
@@ -100,6 +101,7 @@ export type Slot = {
   default_title?: string | null
   speaker?: string | null
   description?: string | null
+  prefill_speaker?: string | null
   prefill_title?: string | null
   prefill_description?: string | null
   schedule_title?: string | null
@@ -119,7 +121,9 @@ export type PlanProgress = {
   made?: { id: number; title: string; kind: string; archived: boolean }[]; notes?: string[]; finished_at?: string; updated_at?: string
 }
 export type PlanService = { broadcast_id: number; title: string; series: string | null; ended_at: string; plan_lines: number } & PlanProgress
+export type AirDefaults = { intro: 'own' | 'slot' | null; closing: boolean | null }
 export type Series = {
+  air_defaults?: AirDefaults | null
   id: number
   name: string
   weekday: number
@@ -139,6 +143,7 @@ export type Series = {
   slots: Slot[]
 }
 export type SeriesBody = {
+  air_defaults?: AirDefaults | null; template_id?: number; include_follow_up?: boolean
   name: string; weekday: number; time: string; destinations: number[]; privacy: string
   kind?: ScheduleKind; one_date?: string | null; default_title?: string | null; default_speaker?: string | null; default_description?: string | null; recording_cadence?: Cadence; look_design_id?: number | null
 }
@@ -208,7 +213,9 @@ export type DesignRow = { id: number; name: string; width: number; height: numbe
 export type BrandKit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null; saved: boolean; updated_at: string | null }
 export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string; updated_at?: string; version?: number; used_by?: number; can_change?: boolean }
 export type DesignFull = DesignRow & { doc: Doc }
+export type Website = { publish: boolean; category: number | null; featured: boolean }
 export type Delivery = {
+  website?: "draft" | "publish" | null
   channel_id: number
   status: 'sending' | 'sent' | 'failed' | 'skipped' | 'unknown'
   url: string | null
@@ -217,6 +224,7 @@ export type Delivery = {
   sent_at: string | null
 }
 export type Entry = {
+  website?: Website | null
   id: number
   content_id: number
   rev: number | null
@@ -242,7 +250,7 @@ export type Broadcast = {
 export type LiveDest = {
   channel_id: number; channel: string; provider: string; status: string; phase: string; drops: number; off_air_s: number
   behind_s: number | null; watch_url: string | null; error: string | null; outcome: string | null; summary: string | null
-  stale: boolean; can_stop: boolean; can_rejoin: boolean; viewers?: number | null; peak_viewers?: number | null
+  missing_video?: boolean; stale: boolean; can_stop: boolean; can_rejoin: boolean; viewers?: number | null; peak_viewers?: number | null
 }
 export type LearnOffer = { suggestions: { id: string; label: string; detail: string }[]; done: boolean; can: boolean }
 export type ReachChannel = {
@@ -257,6 +265,7 @@ export type Reach = {
 }
 export type LiveLog = { id: number; at: string; t: number | null; tone: 'ok' | 'problem' | 'info'; text: string }
 export type LiveRoomData = {
+  reader_issues?: string[]
   id: number; entry_id: number; status: string; title: string; privacy: string; duration_s: number; position_s: number | null
   ended: boolean; running: boolean; started_at: string | null; ends_at: string | null; reason: string | null; content_id: number | null
   destinations: LiveDest[]; log: LiveLog[]; can_control: boolean
@@ -473,7 +482,7 @@ export type StorageReport = {
 }
 export type LimitsReport = { meters: LimitMeter[]; parts: StatusPart[]; near: string[]; broken: string[]; thresholds: { near: number; over: number } }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData
   const res = await fetch(path, {
     method,
@@ -507,13 +516,13 @@ export const api = {
     call<{ total: number; fonts: { id: string; family: string; category: string }[]; suggested: { id: string; family: string; category: string }[] }>('GET', `/api/appearance/fonts?kind=${kind}&q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}&offset=${offset}&limit=40`),
   getGoogleFont: (id: string, kind: 'display' | 'body') => call<GoogleFont>('POST', `/api/appearance/fonts/${id}`, { kind }),
   savePrefs: (b: Partial<Prefs>) => call<Prefs>('PUT', '/api/appearance/me', b),
-  setupStatus: () => call<{ needs_setup: boolean }>('GET', '/api/setup/status'),
+  setupStatus: () => call<{ needs_setup: boolean; code_required?: boolean; slug?: string }>('GET', '/api/setup/status'),
   setup: (b: Record<string, string>) => call('POST', '/api/setup', b),
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),
   logout: () => call('POST', '/api/auth/logout'),
   content: () => call<Content[]>('GET', '/api/content?compact=true'),
   contentHistory: (id: number) => call<Content>('GET', `/api/content/${id}`),
-  createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
+  createContent: (b: { compose_version?: number; kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
   useAsService: (media_id: number, slot_id?: number, expected_key?: string) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id, expected_key } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
@@ -649,15 +658,15 @@ export const api = {
   removeFeed: (id: number) => call('DELETE', `/api/streambox/feeds/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
-  saveSlotDetails: (slot: Slot, title: string | null, description: string | null) =>
-    call<Slot>('PATCH', `/api/series/slots/${slot.id}/details`, { expected_key: slot.details_key, title, description }),
+  saveSlotDetails: (slot: Slot, title: string | null, description: string | null, speaker?: string | null) =>
+    call<Slot>('PATCH', `/api/series/slots/${slot.id}/details`, { expected_key: slot.details_key, title, description, speaker }),
   useSlot: (id: number, content_id: number, review?: { expected_key: string; expected_rev: number; apply_details?: boolean; approve?: boolean } & Partial<ReviewCheck>) =>
     call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id, ...review }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
-  schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
+  schedule: (b: { website?: Website; content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
     call<Entry & { warnings?: string[] }>('POST', '/api/calendar', b),
   acknowledgeEntry: (id: number, undo = false) => call<Entry>('POST', `/api/calendar/${id}/acknowledge`, { undo }),
   retryEntry: (id: number) => call('POST', `/api/calendar/${id}/retry`),

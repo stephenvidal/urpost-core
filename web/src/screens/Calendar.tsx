@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, can, type Entry, type Series, type Slot } from '../api'
+import { api, can, type Entry, type Series, type Slot, type Website } from '../api'
 import { deliveryStage, deliverySummary, STAGE_LABEL, STAGE_TONE, useStore } from '../store'
 import { SlotDetails } from './SlotDetails'
 import { OpenSlot, SchedulesPanel } from './Services'
@@ -13,14 +13,15 @@ function entryTone(e: Entry): Tone {
   return e.status === 'cancelled' ? '' : e.live && e.status === 'publishing' ? 'live' : STAGE_TONE[deliveryStage(e)]
 }
 function entryLabel(e: Entry) {
+  if (e.status === 'published' && e.deliveries.length > 0 && e.deliveries.every(d => d.website === 'draft')) return 'Draft delivered'
   return e.status === 'cancelled' ? 'Cancelled' : e.live && e.status === 'publishing' ? 'On air' : STAGE_LABEL[deliveryStage(e)]
 }
 
 type Upcoming = Entry | { s: Series; slot: Slot; scheduled_at: string }
 
-export function ServicesScreen() {
+export function ServicesScreen({ calendar = false }: { calendar?: boolean }) {
   const { me, content, entries, channels, ready, open, clearOpen, go } = useStore()
-  const [view, setView] = useState<View>('upcoming')
+  const [view, setView] = useState<View>(calendar ? 'month' : 'upcoming')
   const dates = useLoad(() => api.series())
   const [entryId, setEntryId] = useState<number | null>(null)
   const [scheduling, setScheduling] = useState<boolean | number | 'classic'>(false)
@@ -59,7 +60,7 @@ export function ServicesScreen() {
 
   return (
     <>
-      <PageHead eyebrow={me.org.name} title="Services" help={`services.${view}`}>
+      <PageHead eyebrow={me.org.name} title={calendar ? 'Calendar' : 'Services'} help={`services.${view}`}>
         {can(me, 'schedule.edit') && <button className="btn primary" onClick={() => setScheduling(true)}><Icon name="plus" size={18} />Schedule a service</button>}
       </PageHead>
       <Tabs label="Services" tabs={VIEWS} value={view} onChange={setView} />
@@ -145,8 +146,8 @@ export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
               <Glyph name="send" tone={d?.status === 'sent' ? 'ok' : d?.status === 'failed' || d?.status === 'unknown' ? 'bad' : ''} />
               <span className="row-main">
                 <span className="row-title"><ChannelTag provider={channels.find((c) => c.id === id)?.provider} name={channelName(id)} label /></span>
-                <span className="muted">{d?.status === 'unknown' ? 'Check whether this post appeared' : d ? d.status[0].toUpperCase() + d.status.slice(1) : finished || e.status === 'published' ? 'No receipt' : 'Waiting'}{d?.error ? ` · ${d.error}` : ''}</span>
-                {d?.url && <a href={d.url} target="_blank" rel="noreferrer">Open the post</a>}
+                <span className="muted">{d?.website === 'draft' ? 'Draft saved in WordPress' : d?.website === 'publish' ? 'Published on your website' : d?.status === 'unknown' ? 'Check whether this post appeared' : d ? d.status[0].toUpperCase() + d.status.slice(1) : finished || e.status === 'published' ? 'No receipt' : 'Waiting'}{d?.error ? ` · ${d.error}` : ''}</span>
+                {d?.url && <a href={d.url} target="_blank" rel="noreferrer">{d.website === 'draft' ? 'View draft in WordPress' : 'Open the post'}</a>}
                 {edit && finished && d && (d.status === 'unknown' || d.status === 'failed') && (
                   <span className="cluster" style={{ marginTop: 6 }}>
                     {d.status === 'unknown' && <button className="btn sm" disabled={busy} onClick={() => void act(() => api.resolve(e.id, id, 'sent'), 'Marked as posted')}>It was posted</button>}
@@ -190,7 +191,7 @@ function ChangeForm({ e, onDone }: { e: Entry; onDone: () => void }) {
   const providers = useLoad(() => api.providers())
   const live = new Set((providers.data ?? []).filter((p) => p.live).map((p) => p.key))
   // A live broadcast can only move to channels that take a live stream.
-  const channels = all.filter((c) => !c.removed && (!e.live || live.has(c.provider) || e.destinations.includes(c.id)))
+  const channels = all.filter((c) => !c.removed && (c.provider !== 'wordpress' || e.destinations.includes(c.id)) && (!e.live || live.has(c.provider) || e.destinations.includes(c.id)))
   const [f, setF] = useState({ at: isoToZoned(e.scheduled_at, tz), dest: e.destinations.filter((id) => channels.some((c) => c.id === id)) })
   const { busy, run } = useDo()
   return (
@@ -220,7 +221,9 @@ function ChangeForm({ e, onDone }: { e: Entry; onDone: () => void }) {
 
 function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClose: () => void; onOpenEntry: (entryId: number) => void }) {
   const { me, content, entries, channels: all, refresh, go } = useStore()
-  const channels = all.filter((c) => !c.removed)
+  const defaults: Website = { publish: false, featured: false, category: null }
+  const [web, setWeb] = useState(defaults)
+  const connected = all.filter((c) => !c.removed)
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const toast = useToast()
@@ -235,8 +238,13 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
   const [f, setF] = useState(() => {
     const c = content.find((x) => x.id === start)
     const series = c?.airs && 'destinations' in c.airs ? c.airs.destinations : []
-    return { key: first?.key ?? '', at: '', dest: series.filter((id) => channels.some((ch) => ch.id === id)), privacy: me.org.church?.default_privacy ?? 'public' }
+    return { key: first?.key ?? '', at: '', dest: series.filter((id) => connected.some((ch) => ch.id === id && ch.provider !== 'wordpress')), privacy: me.org.church?.default_privacy ?? 'public' }
   })
+  const [choice, number] = f.key.split(':').map(Number)
+  const item = ok.find(c => c.id === choice)
+  const revision = item?.revisions.find(x => x.rev === number)
+  const channels = connected.filter(c => c.provider !== 'wordpress' || item?.format === 'article')
+  const website = channels.some(c => c.provider === 'wordpress' && f.dest.includes(c.id))
   const isLive = (() => { const c = content.find((x) => x.id === Number(f.key.split(':')[0])); return !!c && live(c) })()
   const alreadyList = already.length > 0 && (
     <div className="stack-s">
@@ -254,9 +262,9 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
           e.preventDefault()
           const [id, rev] = f.key.split(':').map(Number)
           let warn: string | undefined
-          if (await run(async () => { const r = await api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(askPrivacy ? { privacy: f.privacy } : {}) }); warn = r.warnings?.[0]; return true }, 'Scheduled')) { if (warn) toast(warn, 'bad'); await refresh(); onClose() }
+          if (await run(async () => { const r = await api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(website ? { website: web } : {}), ...(askPrivacy ? { privacy: f.privacy } : {}) }); warn = r.warnings?.[0]; return true }, 'Scheduled')) { if (warn) toast(warn, 'bad'); await refresh(); onClose() }
         }}>
-          <Field label="What"><select className="select" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} required>
+          <Field label="What"><select className="select" value={f.key} onChange={(e) => { setF({ ...f, key: e.target.value, dest: [] }); setWeb(defaults) }} required>
             <option value="" disabled>Choose…</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
           {alreadyList}
           <Field label={`When (${tz})`}><input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} required /></Field>
@@ -265,11 +273,19 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
           <div className="stack-s"><span className="eyebrow">Where</span>
             {channels.length === 0 ? <p className="muted">Add a channel first.</p> : channels.map((c) => (
               <label className="check" key={c.id}>
-                <input type="checkbox" checked={f.dest.includes(c.id)} onChange={(e) => setF({ ...f, dest: e.target.checked ? [...f.dest, c.id] : f.dest.filter((x) => x !== c.id) })} />
+                <input type="checkbox" checked={f.dest.includes(c.id)} onChange={(e) => { setF({ ...f, dest: e.target.checked ? [...f.dest, c.id] : f.dest.filter((x) => x !== c.id) }); setWeb({ ...web, publish: false }) }} />
                 <ChannelTag provider={c.provider} name={c.name} label />{c.status !== 'connected' && <span className="faint">login not checked</span>}
               </label>
             ))}
           </div>
+          {website && <div className="card stack">
+            <div className="spread"><strong>Website article · Revision {number}</strong><Pill tone={web.publish ? 'warn' : 'ok'}>{web.publish ? 'Public' : 'Draft'}</Pill></div>
+            <details><summary>Preview approved article</summary><h3>{revision?.title || item?.title}</h3><p className="week-text">{revision?.body}</p></details>
+            <Field label="WordPress category ID (optional)"><input className="input" type="number" min={1} max={2147483647} placeholder="Site default" value={web.category ?? ''} onChange={e => setWeb({ ...web, category: e.target.value ? Number(e.target.value) : null })} /></Field>
+            {!!(revision?.thumbnail_id || revision?.media_id || item?.media_id) && <label className="check"><input type="checkbox" checked={web.featured} onChange={e => setWeb({ ...web, featured: e.target.checked })} />Use the approved picture as the featured image</label>}
+            <p className="muted">WordPress saves a draft by default. Uploaded images may have a public URL, even for a draft.</p>
+            {can(me,'content.approve') && <label className="check"><input type="checkbox" checked={web.publish} onChange={e => setWeb({ ...web, publish: e.target.checked })} />Publish this version publicly at the scheduled time. Replace any changes to its WordPress draft.</label>}
+          </div>}
           {ready.length < channels.length && <p className="faint">A channel must pass "Check login" before anything is sent to it.</p>}
           <p className="muted">It goes out at that time exactly as approved. If it is missed by more than 2 hours it is held for you instead.</p>
           <button className="btn primary block" disabled={busy || !f.key || !f.at || f.dest.length === 0}>Schedule</button>

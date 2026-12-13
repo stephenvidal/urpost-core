@@ -55,11 +55,12 @@ export function ChannelsScreen() {
   )
 }
 
-type Step = 'choose' | 'youtube' | 'facebook' | 'manual'
+type Step = 'choose' | 'youtube' | 'facebook' | 'manual' | 'wordpress'
 
 /** First choice: sign in (the usual way) or paste a key by hand (stream keys, tokens you already hold). */
 function ConnectSheet({ providers, onClose, onAdded }: { providers: Provider[]; onClose: () => void; onAdded: () => void }) {
   const [step, setStep] = useState<Step>('choose')
+  if (step === 'wordpress') return <AddSheet providers={providers.filter(p => p.key === 'wordpress')} onClose={onClose} onAdded={onAdded} />
   if (step === 'manual') return <AddSheet providers={providers} onClose={onClose} onAdded={onAdded} />
   if (step !== 'choose') return <SignInSheet provider={step} onBack={() => setStep('choose')} onClose={onClose} />
   return (
@@ -75,6 +76,11 @@ function ConnectSheet({ providers, onClose, onAdded }: { providers: Provider[]; 
           <span className="row-main"><span className="row-title">Facebook Page</span><span className="muted">Sign in with Facebook and pick the Page.</span></span>
           <Icon name="chevron" size={18} />
         </button>
+        {providers.some(p => p.key === 'wordpress') && <button className="row" onClick={() => setStep('wordpress')}>
+          <Glyph name="content" />
+          <span className="row-main"><span className="row-title">Website (WordPress)</span><span className="muted">Send approved articles as drafts. An Owner or Admin can choose public delivery.</span></span>
+          <Icon name="chevron" size={18} />
+        </button>}
         <button className="row" onClick={() => setStep('manual')}>
           <Glyph name="link" />
           <span className="row-main"><span className="row-title">Paste a key or token</span><span className="muted">A stream key, or a token you already have.</span></span>
@@ -181,18 +187,21 @@ export function PagePickSheet({ nonce, onClose, onDone }: { nonce: string; onClo
   )
 }
 
+const loginLabel = (k: string) => ({ site_url: 'Site address (https://…)', username: 'WordPress username', app_password: 'Application password' } as Record<string, string>)[k] ?? k.replace(/_/g, ' ')
+const loginType = (k: string) => k === 'site_url' ? 'url' : k === 'username' ? 'text' : 'password'
+
 function AddSheet({ providers, onClose, onAdded }: { providers: Provider[]; onClose: () => void; onAdded: () => void }) {
-  const [f, setF] = useState({ provider: providers[0]?.key ?? '', name: '', external_id: '', secrets: {} as Record<string, string> })
+  const [f, setF] = useState({ provider: providers[0]?.key ?? '', name: providers[0]?.key === 'wordpress' ? 'Church website' : '', external_id: '', secrets: {} as Record<string, string> })
   const { busy, run } = useDo()
   return (
     <Sheet title="Add a channel" eyebrow="Channels" onClose={onClose}>
       <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.addChannel({ provider: f.provider, name: f.name, external_id: f.external_id, secrets: f.secrets }), 'Channel added. Check its login next.')) onAdded() }}>
         <Field label="Kind"><select className="select" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value, secrets: {} })}>{providers.map((p) => <option key={p.key} value={p.key}>{p.label}{p.live ? ' · live' : ''}</option>)}</select></Field>
         <Field label="Name you'll recognize"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
-        <Field label="Page or account ID"><input className="input" value={f.external_id} onChange={(e) => setF({ ...f, external_id: e.target.value })} /></Field>
+        {f.provider === 'wordpress' ? <Notice>In WordPress, open Users → Profile → Application Passwords. Create a dedicated password for urPost. Use your site address without /wp-admin.</Notice> : <Field label="Page or account ID"><input className="input" value={f.external_id} onChange={(e) => setF({ ...f, external_id: e.target.value })} /></Field>}
         {(providers.find((p) => p.key === f.provider)?.fields ?? ['token']).map((k) => (
-          <Field key={k} label={k.replace(/_/g, ' ')}>
-            <input className="input" type="password" autoComplete="off" value={f.secrets[k] ?? ''} onChange={(e) => setF({ ...f, secrets: { ...f.secrets, [k]: e.target.value } })} />
+          <Field key={k} label={loginLabel(k)}>
+            <input className="input" type={loginType(k)} autoComplete="off" required={['username','site_url','app_password'].includes(k)} value={f.secrets[k] ?? ''} onChange={(e) => setF({ ...f, secrets: { ...f.secrets, [k]: e.target.value } })} />
           </Field>
         ))}
         <p className="faint">Logins and stream keys are sealed on the server and never shown again.</p>
@@ -249,8 +258,8 @@ function ChannelSheet({ c, provider, onClose }: { c: Channel; provider?: Provide
               }
             }}>
               {fields.map((k) => (
-                <Field key={k} label={k.replace(/_/g, ' ')}>
-                  <input className="input" type="password" autoComplete="off" value={secrets[k] ?? ''} onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
+                <Field key={k} label={loginLabel(k)}>
+                  <input className="input" type={loginType(k)} autoComplete="off" required={['username','site_url','app_password'].includes(k)} value={secrets[k] ?? ''} onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
                 </Field>
               ))}
               <p className="faint">The new login replaces the old one and is checked straight away. It must point at the same account; a different one is refused.</p>

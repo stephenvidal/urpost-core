@@ -8,6 +8,14 @@ time it met the real world. Work down the open list on **staging** (deploy/stagi
 Keep this page current: when a feature first works for real, move it to "Proven" with the date and the evidence, and
 take "not yet run" out of its module page.
 
+## Workspace release, local rehearsal on Dec 13, 2026
+
+`web/tests/test_workspace_demo.py` runs two cross-device checks against one temporary church. Build the web app and sync the server dependencies first. Run the script with Python, Playwright, a local Chromium browser (set `CHROME` when needed), FFmpeg and ffprobe. This demo has no publisher, no outside connections and no real AI credentials.
+
+- A Producer at 390 px saved two upcoming dates. An Owner on a 1440 px desktop reopened the exact title, description, guest speaker and selected sample topic.
+- With both devices open, the desktop prepared two posts. The phone approved and scheduled one to Test and left the other pending. Additional local checks covered a vertical clip, selective scheduling, a simulated incident, a synthetic recording in the demo archive, timed search, withdrawal, a matched reach series, export and restore.
+- Automated provider tests use local substitutes. They do not establish vendor access, an external alert receipt, a real payment, production throughput or an on-air result. Use staging with Test destinations to check the new settings and booked versions. Keep public release and billing off unless explicitly configuring them.
+
 ## Service preparation and approval, local rehearsal on Dec 13, 2026
 
 These checks used synthetic churches, Test destinations, temporary files and local Chromium. No church account, external AI provider, real alert destination or staging instance was used. The staging and production checks below remain open.

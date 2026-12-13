@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import offload
-from .models import Approval, CalendarEntry, Channel, ContentItem, Organization, Revision, Series, Slot, as_utc
+from .models import Approval, CalendarEntry, Channel, ContentItem, Organization, Revision, Series, Slot, WorkRequest, as_utc
 from .scope import Scope
 
 log = logging.getLogger("urpost.series")
@@ -87,11 +87,13 @@ def reschedule(scope: Scope, s: Series, now: datetime) -> None:
     upcoming = {at.astimezone(tz).date(): at for at in occurrences(s, tz, now)}
     occupied = {as_utc(x.scheduled_at) for x in scope.all(Slot, Slot.series_id == s.id)}
     kept = reserved(scope, s)
+    # A request references an exact date. Keep its row even when a new weekly time is chosen.
+    assigned = {w.slot_id for w in scope.all(WorkRequest, WorkRequest.slot_id.is_not(None))}
     for slot in scope.all(Slot, Slot.series_id == s.id, Slot.status == "open"):
         at = as_utc(slot.scheduled_at)
         if at <= now or slot.id in kept:
             continue
-        if slot.prefill_title or slot.prefill_description:
+        if slot.prefill_title or slot.prefill_description or slot.prefill_speaker or slot.id in assigned:
             target = upcoming.get(at.astimezone(tz).date())
             if target and target not in occupied:
                 slot.scheduled_at = target
@@ -276,5 +278,7 @@ def fill_text(text: str | None, at: datetime, tz: ZoneInfo) -> str | None:
 def slot_words(s: Series, slot: Slot, tz: ZoneInfo) -> tuple[str | None, str | None]:
     """One date's words win field by field. The template date is always the *air* date in the church's zone."""
     at = as_utc(slot.scheduled_at)
-    return (slot.prefill_title or fill_text(s.default_title, at, tz),
-            slot.prefill_description or fill_text(s.default_description, at, tz))
+    def expand(value):
+        text = fill_text(value, at, tz)
+        return text.replace("{speaker}", slot.prefill_speaker or s.default_speaker or "") if text else text
+    return (slot.prefill_title or expand(s.default_title), slot.prefill_description or expand(s.default_description))

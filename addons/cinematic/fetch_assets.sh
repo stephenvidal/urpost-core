@@ -5,7 +5,7 @@ set -e
 D="${1:-assets}"
 mkdir -p "$D/fonts" "$D/bible"
 G=https://raw.githubusercontent.com/google/fonts/main/ofl
-get() { curl -fsSL --retry 4 -o "$1" "$2"; }
+get() { curl -fsSL --retry 4 --retry-all-errors -o "$1" "$2"; }
 get "$D/fonts/NotoSerif.ttf"          "$G/notoserif/NotoSerif%5Bwdth%2Cwght%5D.ttf"
 get "$D/fonts/NotoSerif-Italic.ttf"   "$G/notoserif/NotoSerif-Italic%5Bwdth%2Cwght%5D.ttf"
 get "$D/fonts/Inter.ttf"              "$G/inter/Inter%5Bopsz%2Cwght%5D.ttf"

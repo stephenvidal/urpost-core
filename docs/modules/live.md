@@ -70,3 +70,9 @@ Plan B gets the words and thumbnail from the scheduled revision. For an unedited
 Recording a manual send serializes with automatic start and commits the stand-down before destination cleanup. A partially completed handoff stays partial. The operation only records what a person did. It cannot stop an already running broadcast or recover a file after the host goes down.
 
 Rehearse on private test destinations before Sunday. Download in advance, sample the transitions and any muted interval, check sound either side, add a test hide and confirm the old address stops working. Replace any older local copies. Verify a manual handoff records only the chosen channels and that a second automatic start cannot win. See `test_fixed_preview.py` and `test_planb_heartbeat.py`.
+
+## Rehearse incidents and hand off a service (Dec 13, 2026)
+
+Use Rehearse for a first-service walkthrough or an incident. Each exercise uses a private sample, a named approver, an on-screen alert and a recovery decision. It creates no calendar entry and contacts no provider. Writers keep up to twenty personal receipts. Viewers can practice for this session.
+
+The preflight and control room can sample local recordings for missing streams, black frames or very quiet audio. Checks cover a short window and never change playout. A remote viewer may see something different. Complex orders report unavailable when the sample cannot be placed reliably. The control room prioritizes the affected destination and marks unavailable comment readers. Shift notes stay with that service and carry its clock position when known. Never place credentials or confidential pastoral information in a shift note.

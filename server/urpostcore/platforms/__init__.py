@@ -29,6 +29,7 @@ class OutItem:
     media_url: str | None = None  # a temporary public https address, for channels that fetch the file themselves
     thumbnail_path: Path | None = None  # the approved thumbnail, for channels that show one before play (YouTube)
     thumbnail_mime: str | None = None
+    website: dict | None = None  # trusted article delivery options, supplied only by the publisher
 
 
 class PostProvider:
@@ -58,5 +59,6 @@ def registry() -> dict[str, PostProvider]:
     from .instagram import InstagramPosts
     from .testing import TestProvider
     from .youtube import YouTubePosts
+    from .wordpress import WordPressPosts
 
-    return {p.key: p for p in (FacebookPosts(), InstagramPosts(), YouTubePosts(), TestProvider())}
+    return {p.key: p for p in (FacebookPosts(), InstagramPosts(), YouTubePosts(), WordPressPosts(), TestProvider())}

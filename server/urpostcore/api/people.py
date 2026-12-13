@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import security, teammail
+from .. import capacity, security, teammail
 from ..deps import Auth, get_db, require
 from ..models import Invite, LoginSession, Membership, Organization, User, as_utc, now
 
@@ -50,6 +50,7 @@ def add_person(body: PersonIn, request: Request, auth: Auth = Depends(require("p
         db.flush()
     if auth.scope.one(Membership, Membership.user_id == user.id):
         raise HTTPException(409, "Already a member")
+    capacity.check_seat(auth.scope, request.app.state.settings)
     m = auth.scope.add(Membership(user_id=user.id, role=body.role))
     auth.scope.audit("person.add", user.email, role=body.role)
     row = _row(m, user)
@@ -66,11 +67,11 @@ def _member(auth: Auth, user_id: int) -> Membership:
 
 
 def _last_owner(auth: Auth, m: Membership) -> bool:
-    return m.role == "owner" and len(auth.scope.all(Membership, Membership.role == "owner")) <= 1
+    return m.active and m.role == "owner" and len(auth.scope.all(Membership, Membership.role == "owner", Membership.active.is_(True))) <= 1
 
 
 @router.patch("/{user_id}")
-def change(user_id: int, body: RoleIn, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
+def change(user_id: int, body: RoleIn, request: Request, auth: Auth = Depends(require("people.manage")), db: Session = Depends(get_db)):
     m = _member(auth, user_id)
     if body.role is not None and body.role != m.role:
         if body.role not in security.ROLES:
@@ -83,6 +84,8 @@ def change(user_id: int, body: RoleIn, auth: Auth = Depends(require("people.mana
         auth.scope.audit("person.role", str(user_id), role=body.role)
     user = db.get(User, user_id)
     if body.active is not None and body.active != m.active:
+        if body.active:
+            capacity.check_seat(auth.scope, request.app.state.settings)
         if m.role == "owner" and auth.role != "owner":
             raise HTTPException(403, "Only an owner can switch an owner off")
         if not body.active:
@@ -183,6 +186,7 @@ def make_invite(body: InviteIn, request: Request, auth: Auth = Depends(require("
     user = db.query(User).filter_by(email=email).first()
     if user and auth.scope.one(Membership, Membership.user_id == user.id):
         raise HTTPException(409, "Already on the team")
+    capacity.check_seat(auth.scope, request.app.state.settings)
     for old in _open_invites(auth):  # a new link for the same address replaces the old one
         if old.email == email:
             old.revoked_at = now()

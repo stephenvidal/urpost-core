@@ -43,6 +43,8 @@ def check_size(scope: Scope, settings: Settings, size: int) -> None:
     if size > limit * MB:
         raise HTTPException(413, f"This file is {size_words(size)}; the largest file allowed is {size_words(limit * MB)}. "
                                  "An owner or admin can raise the limit in Library.")
+    from .capacity import check_space
+    check_space(scope, settings, size)
     free = free_bytes(settings)
     if free - size < settings.disk_reserve_mb * MB:
         raise HTTPException(507, f"Not enough space on the server for this file: {size_words(free)} free, and "

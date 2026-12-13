@@ -85,6 +85,8 @@ def _save_image(request: Request, auth: Auth, file: UploadFile, name: str, desig
     kind = IMAGE_TYPES.get(file.content_type or "")
     if not kind or not data.startswith(kind[0]):
         raise HTTPException(422, "Save the design as a JPEG or PNG picture")
+    from ..capacity import check_space
+    check_space(auth.scope, request.app.state.settings, len(data))
     m = auth.scope.add(MediaItem(kind="image", title=name, filename=f"{safe_name(name)}.{kind[1]}", content_type=file.content_type,
                                  size=len(data), sha256=hashlib.sha256(data).hexdigest(), created_by=auth.user.id))
     path = media_path(request.app.state.settings.media_dir, m)

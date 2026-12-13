@@ -46,3 +46,27 @@ Five spaces from the approved mockup: Home is the one Needs you inbox; a live se
 ## First request after sign-in (Dec 13, 2026)
 
 Setup and sign-in commit the session before returning a cookie. A real local server with a deliberately slow commit reproduced a 401 on the first request for Services. The same request now succeeds in `test_upload_commit.py`. Check that a newly signed-in producer can open Services immediately.
+
+## Navigate the week on a phone or desktop (Dec 13, 2026)
+
+The five sections are Home, Services, Create, Calendar and Insights. Posts and Studio live under Create and have desktop shortcuts. Settings uses the top-right control on a phone and the rail on a desktop. Home shows the booked revision and required checks, then actionable reviews and upcoming dates. A contributor sees the work waiting on an Admin. The Rehearse shortcut also appears in setup. Practice creates no service, delivery or approval.
+
+For a private evaluation, build the web app and run `.venv/bin/python ../web/tests/demo_server.py 18294 /tmp/new-empty-sample` from server/. The sample server binds loopback by default. Use only with sample data. It signs the visitor in automatically, uses local test destinations, disables background workers and simulates AI responses. Never expose the fixture publicly. Production has no sample middleware. Inspect Home at 390px and desktop, open revision 2, switch roles, check Settings, return to Create and resume a draft.
+
+## Assign work and review an exact version (Dec 13, 2026)
+
+From an upcoming date, service or post, assign a task and due time to an active writer. Reminders and deadlines appear inside Home. Requests are visible to their creator, assignee and Admins. A contributor can respond to their own request without receiving approval rights. Timestamps refer to the recording clock. Changed or closed work keeps earlier messages attached to that exact revision. A stale request must be closed and replaced. External invitation and mail delivery are separate.
+
+## Prepare an isolated installation and manage its capacity (Dec 13, 2026)
+
+Settings → Church operations is Owner-only. It combines operator coverage, private rehearsal counts, backup and add-on checks, an editorial JSON export and a restore rehearsal. The export contains shared drafts and approved content. It omits private notes, media bytes, identities, platform credentials and signed URLs. Keep it private. The drill restores a fresh database into a temporary folder, verifies integrity and the key, and checksums and decodes one sample recording copied from local media. It never starts a second publisher. Keep real media backups separately.
+
+The [pilot installation guide](../../deploy/pilot/README.md) covers a dedicated Compose project, a high-entropy first-run code, optional seat and library allowances and Stripe configuration. Existing churches default to self-managed, billing off, no extra cap. No automatic change to an approved service, a capture already arriving or a scheduled publication. Only the operator opts into a paid tier.
+
+## Load the workspace on demand (Dec 13, 2026)
+
+Keep Home and on-air status in the first bundle and fetch other screens when needed. Local production builds reduced the JavaScript linked from the initial page from 946 KB to 383 KB, approximately 268 KB to 121 KB with gzip. Sizes exclude fonts, CSS and routes opened later. Existing tabs keep the navigation if a deployment retires an older screen bundle. To check the rollout, open Home and a service, visit the other four primary tabs and return with Back. Repeat with the phone navigation and Settings in the header.
+
+## Keep ordered lookups inside the organization scope (Dec 13, 2026)
+
+Use the same scoped single-row helper when an assignment needs the newest revision and an experiment needs the next date. Ordering and the row limit run in the database. The route guard can check both paths without any exceptions. Verify that assignments show the latest words and that each church sees only its own roster, posts and service dates.

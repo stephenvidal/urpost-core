@@ -5,6 +5,10 @@ import json
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from typing import Literal
+from uuid import uuid4
+
+from ..workspace import write, lock
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -13,14 +17,23 @@ from .. import postplan
 from .. import series as svc
 from ..streambox import CADENCES
 from ..deps import Auth, current, require
-from ..models import CalendarEntry, Channel, ContentItem, Design, Revision, Series, Slot, as_utc, now, title_of
+from ..models import CalendarEntry, Channel, ContentItem, Design, Revision, Series, Slot, WorkspaceNote, as_utc, now, title_of
 
 router = APIRouter(prefix="/api/series", tags=["series"])
 
 SHOW_SLOTS = 8  # upcoming slots shown with each series
 
 
+class AirDefaults(BaseModel):
+    intro: Literal["own", "slot"] | None = None
+    closing: bool | None = None
+
+
 class SeriesIn(BaseModel):
+    air_defaults: AirDefaults | None = None
+    look_design_id: int | None = None
+    template_id: int | None = None
+    include_follow_up: bool = True
     name: str = Field(min_length=1, max_length=200)
     weekday: int = Field(ge=0, le=6)  # 0 = Monday
     time: str = Field(pattern=r"^\d\d:\d\d$")  # HH:MM in the organization's zone
@@ -35,6 +48,7 @@ class SeriesIn(BaseModel):
 
 
 class SeriesPatch(BaseModel):
+    air_defaults: AirDefaults | None = None
     name: str | None = Field(default=None, min_length=1, max_length=200)
     weekday: int | None = Field(default=None, ge=0, le=6)
     time: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
@@ -95,7 +109,7 @@ def _channels(request: Request, auth: Auth, ids: list[int]) -> list[int]:
 def _details_key(x: Slot, s: Series, words: tuple, chosen: dict | None) -> str:
     """A date can be rescheduled, claimed or edited while the scheduler has the sheet open."""
     state = [s.id, x.id, as_utc(x.scheduled_at).isoformat(), s.active, x.status, x.prefill_title,
-             x.prefill_description, words, s.default_title, s.default_description, s.destinations, s.privacy, chosen and chosen["content_id"]]
+             x.prefill_description, x.prefill_speaker, s.default_speaker, s.air_defaults, words, s.default_title, s.default_description, s.destinations, s.privacy, chosen and chosen["content_id"]]
     return hashlib.sha256(json.dumps(state).encode()).hexdigest()
 
 
@@ -108,7 +122,7 @@ def _slot_row(auth: Auth, x: Slot) -> dict:
 def _slot_data(x: Slot, sr: Series | None, tz: ZoneInfo, title: str | None, chosen: dict | None) -> dict:
     words = svc.slot_words(sr, x, tz) if sr else (None, None)
     return {
-        "default_title": words[0], "speaker": sr.default_speaker if sr else None, "description": words[1],
+        "default_title": words[0], "speaker": x.prefill_speaker or (sr.default_speaker if sr else None), "prefill_speaker": x.prefill_speaker, "description": words[1],
         "prefill_title": x.prefill_title, "prefill_description": x.prefill_description,
         "details_key": _details_key(x, sr, words, chosen) if sr else None,
         "schedule_title": svc.fill_text(sr.default_title, as_utc(x.scheduled_at), tz) if sr else None,
@@ -182,7 +196,7 @@ def _series_data(s: Series, tagged: list[int], slots: list[dict], designs: set[i
         "recording_cadence": s.recording_cadence or "off",
         # A look whose design was deleted is simply gone; nothing else changes.
         "look_design_id": s.look_design_id if s.look_design_id in designs else None,
-        "post_plan": s.post_plan,
+        "post_plan": s.post_plan, "air_defaults": s.air_defaults,
         "tagged": tagged,
         "slots": slots,
     }
@@ -204,16 +218,75 @@ def list_series(auth: Auth = Depends(current)):
     return _rows(auth, svc.live_series(auth.scope))
 
 
+def _look(auth: Auth, design_id: int | None) -> int | None:
+    if design_id is not None:
+        d = auth.scope.get(Design, design_id)
+        if not d or (d.width, d.height) != (1280, 720):
+            raise HTTPException(422, "Choose an available 1280 × 720 thumbnail design")
+    return design_id
+
+
+class SaveTemplate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+@router.get("/templates")
+def templates(auth: Auth = Depends(require("schedule.edit"))):
+    return [{"id": note.id, **note.value} for note in auth.scope.all(WorkspaceNote, WorkspaceNote.topic == "schedule",
+                                                                    WorkspaceNote.user_id == 0, order_by=WorkspaceNote.id.desc())]
+
+
+@router.post("/{series_id}/templates", status_code=201)
+def save_template(series_id: int, body: SaveTemplate, auth: Auth = Depends(require("schedule.edit"))):
+    lock(auth)
+    s = _own(auth, series_id)
+    name = body.name.strip()
+    if not name or any(t["name"].casefold() == name.casefold() for t in templates(auth)):
+        raise HTTPException(409, "Choose a unique name for this template")
+    fields = ("weekday", "time", "destinations", "privacy", "kind", "default_title", "default_speaker",
+              "default_description", "recording_cadence", "look_design_id", "post_plan", "air_defaults")
+    template = write(auth, "schedule", {"name": name, **{k: getattr(s, k) for k in fields}}, 0, str(uuid4()))
+    auth.scope.audit("template.create", str(template.id), series_id=series_id)
+    return {"id": template.id, **template.value}
+
+
+def _template(auth: Auth, template_id: int) -> WorkspaceNote:
+    t = auth.scope.get(WorkspaceNote, template_id)
+    if not t or t.topic != "schedule" or t.user_id != 0:
+        raise HTTPException(404, "Template unavailable")
+    return t
+
+
+@router.delete("/templates/{template_id}")
+def remove_template(template_id: int, auth: Auth = Depends(require("schedule.edit"))):
+    lock(auth)
+    note = _template(auth, template_id)
+    note.topic, note.value = "removed_schedule", {}
+    auth.scope.audit("template.delete", str(template_id))
+    return {"removed": True}
+
+
 @router.post("", status_code=201)
 def create(body: SeriesIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     _check_time(body.time)
     _check_privacy(body.privacy)
     _check_kind(body.kind)
     _check_cadence(body.recording_cadence)
+    follow_up = None
+    if body.template_id:
+        template = _template(auth, body.template_id)
+        if body.include_follow_up:
+            try:
+                follow_up = postplan.clean(auth.scope, template.value["post_plan"])
+            except postplan.PlanError as err:
+                raise HTTPException(422, str(err)) from err
     weekday = _one_date_weekday(body.one_date) if body.one_date else body.weekday
     s = auth.scope.add(Series(name=body.name.strip(), weekday=weekday, time=body.time,
                               destinations=_channels(request, auth, body.destinations), privacy=body.privacy,
-                              kind=body.kind, one_date=body.one_date, default_title=body.default_title or None,
+                              kind=body.kind, one_date=body.one_date, post_plan=follow_up,
+                              look_design_id=_look(auth, body.look_design_id),
+                              air_defaults=body.air_defaults.model_dump() if body.air_defaults else None,
+                              default_title=body.default_title or None,
                               default_speaker=body.default_speaker or None, default_description=body.default_description or None,
                               recording_cadence=body.recording_cadence, created_by=auth.user.id))
     if s.one_date and not svc.occurrences(s, svc.org_tz(auth.scope.db, auth.org_id), now()):
@@ -249,6 +322,8 @@ def change(series_id: int, body: SeriesPatch, request: Request, auth: Auth = Dep
     if body.recording_cadence is not None:
         _check_cadence(body.recording_cadence)
         s.recording_cadence = body.recording_cadence
+    if "air_defaults" in body.model_fields_set:
+        s.air_defaults = body.air_defaults.model_dump() if body.air_defaults else None
     if "look_design_id" in body.model_fields_set:
         if body.look_design_id is not None:
             d = auth.scope.get(Design, body.look_design_id)
@@ -324,6 +399,7 @@ def _slot(auth: Auth, slot_id: int) -> Slot:
 
 
 class SlotDetails(BaseModel):
+    speaker: str | None = Field(default=None, max_length=200)
     expected_key: str = Field(min_length=1, max_length=64)
     title: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=5000)
@@ -331,7 +407,13 @@ class SlotDetails(BaseModel):
 
 @router.patch("/slots/{slot_id}/details")
 def prepare_details(slot_id: int, body: SlotDetails, auth: Auth = Depends(require("schedule.edit"))):
-    """Prepare words for one open date. This never creates, edits or approves content or schedules a broadcast."""
+    row = _prepare(auth, slot_id, body)
+    auth.scope.db.commit()
+    return row
+
+
+def _prepare(auth: Auth, slot_id: int, body: SlotDetails):
+    """No commits here. The whole batch must succeed or roll back together."""
     auth.scope.lock_slot(slot_id)
     x = _slot(auth, slot_id)
     s = _own(auth, x.series_id)
@@ -345,7 +427,7 @@ def prepare_details(slot_id: int, body: SlotDetails, auth: Auth = Depends(requir
     if body.title and ("\n" in body.title or "\r" in body.title):
         raise HTTPException(422, "Keep the title on one line")
     changed = []
-    for field in ("title", "description"):
+    for field in ("title", "description", "speaker"):
         if field in body.model_fields_set:
             value = (getattr(body, field) or "").strip() or None
             key = f"prefill_{field}"
@@ -354,9 +436,30 @@ def prepare_details(slot_id: int, body: SlotDetails, auth: Auth = Depends(requir
                 changed.append(field)
     if changed:
         auth.scope.audit("series.slot_details", str(x.id), series_id=s.id, fields=changed)
-    result = _slot_row(auth, x)
+    return _slot_row(auth, x)
+
+
+class Week(SlotDetails):
+    slot_id: int
+
+
+class Batch(BaseModel):
+    weeks: list[Week] = Field(min_length=1, max_length=12)
+
+
+@router.put("/{series_id}/weeks")
+def prepare_batch(series_id: int, body: Batch, auth: Auth = Depends(require("schedule.edit"))):
+    if len({x.slot_id for x in body.weeks}) != len(body.weeks):
+        raise HTTPException(422, "Choose each date once")
+    lock(auth)
+    _own(auth, series_id)
+    rows = []
+    for week in body.weeks:
+        if _slot(auth, week.slot_id).series_id != series_id:
+            raise HTTPException(404, "No such date in this schedule")
+        rows.append(_prepare(auth, week.slot_id, week))
     auth.scope.db.commit()
-    return result
+    return rows
 
 
 @router.post("/slots/{slot_id}/skip")

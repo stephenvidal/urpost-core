@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { AssignmentButton } from '../workspace/Team'
+import { getTemplates, Planning, type Template } from '../workspace/Planning'
 import { RecordingUpload } from './RecordingUpload'
 import { prepared, SlotDetails } from './SlotDetails'
-import { api, can, type Content, type Cadence, type PlanLine, type PostPlan, type ScheduleKind, type Series, type Slot } from '../api'
+import { api, call, can, type AirDefaults, type Content, type Cadence, type PlanLine, type PostPlan, type ScheduleKind, type Series, type Slot } from '../api'
 import { useStore } from '../store'
 import { clockLabel } from '../design/standins'
 import { ChannelTag, Empty, Field, Icon, Notice, Pill, Sheet, Skeleton, dateShort, dayKey, timeOf, useDo, useLoad, useToast, type Tone } from '../ui'
@@ -46,6 +48,7 @@ export function OpenSlot({ s, x, reload, compact }: { s: Series; x: Slot; reload
           {edit && <>
             {!x.chosen && <button className="btn sm" disabled={busy} onClick={() => setEditing(x)}><Icon name="edit" size={16} />{prepared(x) || s.one_date ? 'Edit details' : 'Add details'}</button>}
             <button className={`btn sm${x.chosen ? '' : ' primary'}`} disabled={busy} onClick={() => setChoosing({ s, x })}><Icon name="video" size={16} />{x.chosen ? 'Change video' : 'Choose a video'}</button>
+            {!compact && <AssignmentButton compact target={{ slot: x }} />}
             {!compact && <button className="btn sm quiet" disabled={busy} onClick={() => void run(async () => {
               await api.skipSlot(x.id); await refresh(); await reload()
               toast('Date skipped', undefined, { label: 'Undo', run: async () => { await api.reopenSlot(x.id); await refresh(); await reload() } })
@@ -199,6 +202,7 @@ function SeriesBlock({ s, edit, onEdit, onChanged }: { s: Series; edit: boolean;
         ? s.destinations.map((id) => <ChannelTag key={id} provider={channels.find((c) => c.id === id)?.provider} name={channels.find((c) => c.id === id)?.name ?? `Channel ${id}`} />)
         : <span className="faint">No channel yet</span>}</span>
       <p className="faint">{tagged.length ? `${tagged.length} live broadcast${tagged.length === 1 ? '' : 's'} tagged${waiting ? `, ${waiting} waiting for approval` : ''}.` : 'No live broadcast is tagged for it yet. Open a live broadcast in Content and choose this service.'}</p>
+      {edit && <Planning schedule={s} reload={onChanged} />}
       <PlanSummary s={s} edit={edit} onOpen={() => setPlanning(true)} />
       {editing && <SlotDetails series={s} slot={editing} onClose={() => { setEditing(null); onChanged() }} onSaved={() => { setEditing(null); onChanged() }} />}
       {planning && <Sheet title={`Posts after ${s.name}`} eyebrow="Post plan" onClose={() => setPlanning(false)}><PostPlanForm s={s} onDone={() => { setPlanning(false); onChanged() }} /></Sheet>}
@@ -292,14 +296,44 @@ export function SeriesForm({ series, onDone, quick = false }: { series: Series |
   const channels = all.filter((c) => !c.removed && live.has(c.provider))
   const { busy, run } = useDo()
   const [f, setF] = useState({ kind: (series?.kind ?? 'service') as ScheduleKind, oneDate: series?.one_date ?? '', repeat: !quick && !series?.one_date, title: series?.default_title ?? '', speaker: series?.default_speaker ?? '', desc: series?.default_description ?? '', name: series?.name ?? '', weekday: series?.weekday ?? me.org.church.service_day, time: series?.time ?? me.org.church.service_time, privacy: (series?.privacy ?? me.org.church.default_privacy) as string, dest: series?.destinations ?? ([] as number[]), cadence: (series?.recording_cadence ?? 'off') as Cadence, look: series?.look_design_id ?? null as number | null })
+  const templates = useLoad(() => series ? Promise.resolve([]) : getTemplates())
+  const [template, setTemplate] = useState<Template | null>(null)
+  const [remove, setRemove] = useState(false)
+  const [follow, setFollow] = useState(true)
+  const [air, setAir] = useState<AirDefaults>(series?.air_defaults ?? { intro: null, closing: null })
+  const choose = (id: number) => {
+    const t = templates.data?.find(t => t.id === id)
+    setRemove(false)
+    setTemplate(t ?? null)
+    if (!t) { setFollow(false); return }
+    setFollow(true)
+    setF({ ...f, name: t.name, kind: t.kind, title: t.default_title ?? '', speaker: t.default_speaker ?? '',
+      desc: t.default_description ?? '', weekday: t.weekday, time: t.time, privacy: t.privacy,
+      dest: t.destinations, cadence: t.recording_cadence, look: t.look_design_id ?? null })
+    setAir(t.air_defaults ?? { intro: null, closing: null })
+  }
   const designs = useLoad(() => quick ? Promise.resolve([]) : api.designs())
   const wide = (designs.data ?? []).filter((d) => d.width === 1280 && d.height === 720)
   return (
     <form className="stack" onSubmit={async (e) => {
       e.preventDefault()
-      const body = { name: quick ? f.title.trim() : f.name, weekday: f.weekday, time: f.time, privacy: f.privacy, destinations: f.dest, kind: f.kind, default_title: f.title.trim(), default_speaker: f.speaker, default_description: f.desc.trim(), recording_cadence: f.cadence, look_design_id: f.look, ...(series ? {} : { one_date: f.repeat ? null : f.oneDate }) }
+      const body = { template_id: template?.id, include_follow_up: follow, air_defaults: air.intro === null && air.closing === null ? null : air, name: quick ? f.title.trim() : f.name, weekday: f.weekday, time: f.time, privacy: f.privacy, destinations: f.dest, kind: f.kind, default_title: f.title.trim(), default_speaker: f.speaker, default_description: f.desc.trim(), recording_cadence: f.cadence, look_design_id: f.look, ...(series ? {} : { one_date: f.repeat ? null : f.oneDate }) }
       if (await run(() => (series ? api.changeSeries(series.id, body) : api.createSeries(body)), series ? 'Saved' : quick ? 'Date saved. Add a recording when it’s ready.' : 'Schedule added')) { await refresh(); onDone() }
     }}>
+      {!series && !!templates.data?.length && <div className="stack-s">
+        <Field label="Start from a template"><select className="select" value={template?.id ?? ''} onChange={e => choose(Number(e.target.value))}>
+          <option value="">Use current fields</option>{templates.data.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select></Field>
+        {template && <>
+          <p className="faint">This is a copy. Changes apply to this {quick ? 'date' : 'schedule'} only.</p>
+          {template.post_plan && <label className="check"><input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} />Copy follow-up plan ({template.post_plan.lines.length} items{template.post_plan.enabled ? '' : ', paused'})</label>}
+          {f.dest.some(id => !channels.some(c => c.id === id)) && <Notice tone="warn">Some channels are no longer available. <button className="link-btn" type="button" onClick={() => setF({ ...f, dest: f.dest.filter(id => channels.some(c => c.id === id)) })}>Remove missing channels</button></Notice>}
+          <button type="button" className="link-btn" disabled={busy} onClick={async () => {
+            if (!remove) { setRemove(true); return }
+            if (await run(() => call<{removed: boolean}>('DELETE', '/api/series/templates/' + template.id), 'Template removed')) { choose(0); void templates.reload() }
+          }}>{remove ? 'Confirm template removal' : 'Remove saved template'}</button>
+        </>}
+      </div>}
       {quick ? <>
         <p className="muted">Set aside one date now and add a recording later in Upcoming. An Admin will review the finished service.</p>
         <Field label="Title"><input className="input" value={f.title} placeholder="What’s the service called?" onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={100} required /></Field>
@@ -334,8 +368,19 @@ export function SeriesForm({ series, onDone, quick = false }: { series: Series |
       <p className="faint">Each week's Build thumbnail starts from this design with that week's title, speaker, date and picture.</p>
       <Field label="Default title (optional)"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={200} /></Field>
       <Field label="Speaker (optional)"><input className="input" value={f.speaker} onChange={(e) => setF({ ...f, speaker: e.target.value })} maxLength={200} /></Field>
-      <Field label="Description (optional, {date} becomes each date)"><textarea className="textarea" rows={3} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} maxLength={5000} /></Field>
+      <Field label="Description (optional, use {date} and {speaker})"><textarea className="textarea" rows={3} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} maxLength={5000} /></Field>
       </>}
+      {(!quick || template) && <details className="workspace-fold"><summary>Running order · New recordings</summary>
+        <div className="stack-s">
+          <Field label="Intro"><select className="select" value={air.intro ?? ''} onChange={e => setAir({ ...air, intro: (e.target.value || null) as AirDefaults['intro'] })}>
+            <option value="">Church default</option><option value="own">Keep the recording’s intro</option><option value="slot">Use the church intro</option>
+          </select></Field>
+          <Field label="Closing"><select className="select" value={air.closing === null ? '' : String(air.closing)} onChange={e => setAir({ ...air, closing: e.target.value === '' ? null : e.target.value === 'true' })}>
+            <option value="">Church default</option><option value="true">Use the church closing</option><option value="false">End with the recording</option>
+          </select></Field>
+          <p className="faint">A recording added from a date or Streambox starts with these choices. Check timings, audio and hidden sections for each recording before approval.</p>
+        </div>
+      </details>}
       {series && !series.one_date && <p className="faint">Changing the day or time remakes empty weeks. Prepared dates stay on their day. A date with a recording keeps its time.</p>}
       <div className="cluster">
         <button className="btn primary" disabled={busy || (quick ? !f.title.trim() : !f.name.trim() || f.dest.length === 0) || (!f.repeat && !f.oneDate)}>{series ? 'Save changes' : quick ? 'Save date' : 'Add schedule'}</button>

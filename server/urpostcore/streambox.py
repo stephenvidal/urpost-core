@@ -273,19 +273,19 @@ def ensure_content(scope: Scope, feed: StreamboxFeed, series: Series | None, tar
         return
     due = as_utc(target.scheduled_at) - timedelta(minutes=1)
     # A prepared date is specific to this service. Don't borrow its words if another video has claimed it.
-    prepared = bool(target.prefill_title or target.prefill_description)
+    prepared = bool(target.prefill_title or target.prefill_description or target.prefill_speaker)
     reserved = scope.one(ContentItem, ContentItem.slot_id == target.id, ContentItem.archived_at.is_(None)) if prepared else None
     use_date = prepared and target.status == "open" and (reserved is None or reserved == c)
     if c is None:
         title = _title(series, as_utc(target.scheduled_at if "{date}" in (series.default_title or "") else feed.started_at), tz)
         description = fill_text(series.default_description, as_utc(target.scheduled_at), tz)
-        if use_date:
-            _, description = slot_words(series, target, tz)
-            title = target.prefill_title or title
+        if use_date or ("{speaker}" in (series.default_description or "") + (series.default_title or "") and not prepared):
+            slot_title, description = slot_words(series, target, tz)
+            title = slot_title or title
         c = scope.add(ContentItem(kind="broadcast", title=title, media_id=feed.media_id,
                                   series_id=series.id, not_before=due, slot_id=target.id if use_date else None))
-        speaker = series.default_speaker
-        scope.add(Revision(content_id=c.id, rev=1, body=description or "",
+        speaker = (target.prefill_speaker if use_date else None) or series.default_speaker
+        scope.add(Revision(content_id=c.id, rev=1, body=description or "", airs=series.air_defaults,
                            data={"speaker": speaker} if speaker else {}, author_kind="streambox", author_id=None))
         feed.content_id = c.id
         return

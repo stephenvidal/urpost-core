@@ -1,3 +1,4 @@
+import { ShiftLog } from '../workspace/Operations'
 import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry, type Reach } from '../api'
 import { useStore } from '../store'
@@ -65,6 +66,7 @@ export function PreflightTab({ entryId, b, reload }: { entryId: number; b: Broad
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>urPost checks the recording, the logins, each platform's event and the stream servers the day before, an hour before and 15 minutes before. Nothing goes on air late.</p>
+      {canRun && <ShiftLog entryId={entryId} stage={b.status} />}
       {runs.length === 0 && <div className="notice"><Icon name="clock" size={18} /><div>No checks have run yet. The first runs the day before the service.</div></div>}
       {runs.map(([stage, c]) => (
         <div className="stack-s" key={stage}>
@@ -86,7 +88,8 @@ export function PreflightTab({ entryId, b, reload }: { entryId: number; b: Broad
 
 /** What happened on each channel (live health while on air, the honest receipt after) and the reach numbers. */
 export function ReceiptTab({ entryId, b, reload }: { entryId: number; b: Broadcast | null; reload: () => Promise<unknown> }) {
-  const { me, channels, refresh } = useStore()
+  const { me, channels, refresh, go, entries } = useStore()
+  const aired = entries.find(e => e.id === entryId)
   const tz = me.org.timezone
   const { busy, run } = useDo()
   if (!b) return <Skeleton rows={2} />
@@ -98,8 +101,10 @@ export function ReceiptTab({ entryId, b, reload }: { entryId: number; b: Broadca
         <Pill tone={b.status === 'live' ? 'live' : b.status === 'completed' ? 'ok' : b.status === 'recovery_required' ? 'bad' : 'gold'}>{BC_LABEL[b.status] ?? b.status}</Pill>
         <span className="faint">{b.duration_s ? `${fmtDur(b.duration_s)} long` : 'Length unknown'} · {b.privacy}{b.started_at ? ` · started ${timeOf(b.started_at, tz)}` : ''}{b.ended_at ? `, ended ${timeOf(b.ended_at, tz)}` : ''}</span>
       </div>
+      {b.status === 'completed' && aired && can(me, 'content.write') && <div><button className="btn primary" onClick={() => go('week', { content: aired.content_id, rev: aired.rev ?? undefined })}><Icon name="spark" size={18} />Open weekly studio</button></div>}
       {before && <p className="muted" style={{ margin: 0 }}>The receipt is written when the service ends. While it's on air this shows each channel's health and how many are watching.</p>}
       {b.reason && <div className="notice warn"><Icon name="alert" size={18} /><div>{b.reason}</div></div>}
+      {!before && <ShiftLog entryId={entryId} stage={b.status} />}
       {!before && <ReachStats entryId={entryId} live={b.status === 'live'} />}
       <p className="eyebrow" style={{ margin: 0 }}>Channels</p>
       <div className="list">

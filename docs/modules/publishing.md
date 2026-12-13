@@ -39,3 +39,17 @@ Home, the board, list, calendar, service page and receipt distinguish a new draf
 An operator checks the destination before marking an unknown outcome as posted or explicitly confirming a retry. The server checks the organization, booked approval, channel and receipt under the writer lock. The resulting retry is restricted to the selected channel. A bulk retry leaves successful, skipped and uncertain receipts alone. A manual live handoff is never eligible for a post retry. Interrupted sends get a verification prompt, and a missing receipt counts separately.
 
 Test with multiple Test destinations. Give one a receipt, one an unknown result and one a failure. Compare Home, Posts and the calendar. Confirm the uncertain channel by hand. Check that no new send happened. In a separate rehearsal retry one failure and confirm the other channels' attempt counts remain unchanged. See `test_publishing.py` and `web/tests/test_delivery.py`.
+
+## Select individual approved drafts for scheduling (Dec 13, 2026)
+
+The weekly studio takes a pinned list of post revisions, channels and timezone-aware dates. It checks the current transcript, account role, every channel, duplicate entries and approved versions again inside the write transaction. A rejected or unfinished item outside the selection has no impact. Test an approved quote next to an unrendered clip and verify that only the quote is booked.
+
+## Schedule a WordPress article with its own receipt (Dec 13, 2026)
+
+Channels → Website (WordPress) accepts a direct HTTPS site URL, username and application password. Give a dedicated user only the permissions needed. Check login pins the identity to that URL and user. No redirects or private network addresses. The weekly studio sends approved articles as drafts. Calendar lets you choose a category ID and the picture attached to the approved revision. The media library of a website may expose uploaded pictures even for a draft. An Owner or Admin must explicitly choose public delivery for that exact revision. Other post types and protected recordings cannot go to WordPress.
+
+A stable slug and a durable create marker let retries find a post after a lost response. A retry that cannot resolve an uncertain create stops with a warning. Check the REST result, drafts and trash before proceeding. Publishing from a matching draft replaces its content with the approved revision. It never silently changes a published post back to a draft. A different urPost revision has a different slug. Receipts keep draft and public delivery distinct. Staging still needs a real disposable WordPress installation and application password.
+
+## Refresh the weekly review across devices (Dec 13, 2026)
+
+Opening Review & schedule or returning to the tab refreshes both the studio and the shared post list. Review actions require matching revisions. With a phone session already open, prepare two drafts on desktop, approve just one on the phone and schedule it to Test. Confirm the other revision is still waiting for review.

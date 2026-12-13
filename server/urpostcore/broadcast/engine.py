@@ -928,7 +928,7 @@ class Broadcaster:
                 d = db.get(BroadcastDestination, p.dest_id)
                 off = p.off_air_s + ((now - p.off_since) if p.off_since is not None else 0.0)
                 up = p.phase == "up"
-                live = {"phase": p.phase, "drops": p.drops, "off_air_s": round(off),
+                live = {"phase": p.phase, "drops": p.drops, "missing_video": p.health_bad > 0, "off_air_s": round(off),
                         "position_s": round(p.media_pos(now)) if up else None,
                         "behind_s": max(0, round(pos - p.media_pos(now))) if up else None,
                         "at": utcnow().isoformat()}
