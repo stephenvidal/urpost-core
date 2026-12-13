@@ -1,10 +1,8 @@
 """Picture generation with the organization's own key (M4).
 
 Any service that speaks the OpenAI image API works (OpenAI itself, or a compatible server). The key is saved in the app
-(sealed, shown only as set/not set) or taken from URPOST_IMAGE_* as a fallback, like the other logins. Pictures are
-backgrounds for posts and thumbnails: the prompt asks for no lettering, because words are added in the designer, and
-a switch ("Only backgrounds and typography") stops every request that asks for people. Each picture lands in the library
-marked as generated, with a description for people who can't see it (alt text).
+(sealed, shown only as set/not set) or taken from URPOST_IMAGE_* as a fallback. Each request uses the current
+description, the organization's visible picture rules and an optional explicitly selected palette.
 """
 
 from __future__ import annotations
@@ -41,7 +39,9 @@ def load(settings, db, box, org_id: int) -> dict:  # noqa: ANN001
     env = {"base_url": settings.image_base_url, "model": settings.image_model, "api_key": settings.image_api_key}
     out = {k: (saved.get(k) or env.get(k) or "") for k in env}
     out["no_faces"] = bool(saved.get("no_faces", False))
-    out["monthly_cap"] = int(saved.get("monthly_cap") or DEFAULT_CAP)
+    out["no_text"] = bool(saved.get("no_text", True))
+    out["guidelines"] = str(saved.get("guidelines") or "").strip()
+    out["monthly_cap"] = int(saved.get("monthly_cap", DEFAULT_CAP))
     return out
 
 
@@ -57,9 +57,9 @@ def save(db, box, org_id: int, values: dict) -> None:  # noqa: ANN001
 
 
 def forget_key(db, box, org_id: int, settings) -> None:  # noqa: ANN001
-    """Takes the saved key away; the faces switch and the cap stay."""
+    """Disconnect the service while keeping the team's picture rules and limit."""
     cur = load(settings, db, box, org_id)
-    save(db, box, org_id, {"base_url": "", "model": "", "api_key": "", "no_faces": cur["no_faces"], "monthly_cap": cur["monthly_cap"]})
+    save(db, box, org_id, {**cur, "base_url": "", "model": "", "api_key": ""})
 
 
 def _month() -> str:
@@ -86,21 +86,35 @@ def add_used(db, org_id: int, n: int) -> None:  # noqa: ANN001
         row.value = value
 
 
-def build_prompt(prompt: str, colors: dict | None, no_faces: bool) -> str:
-    """The brief sent to the model: the person's words, the church's colours, no lettering, and the faces rule."""
-    prompt = " ".join(prompt.split())[:600]
+def picture_rules(cfg: dict) -> str:
+    """All standing instructions are visible in the composer. They never suggest a subject or style."""
+    rules = []
+    if cfg.get("guidelines"):
+        rules.append(cfg["guidelines"].strip())
+    if cfg["no_text"]:
+        rules.append("No text, letters, numbers, logos or watermarks.")
+    if cfg["no_faces"]:
+        rules.append("No people, faces, hands or portraits.")
+    return "\n".join(rules)
+
+
+def palette_rule(colors: dict | None) -> str:
+    """Use only saved swatches. Studio display defaults are not generation instructions."""
+    colors = colors or {}
+    swatches = [colors[key] for key in ("primary", "dark", "accent", "light")
+                if re.fullmatch(r"#[0-9a-fA-F]{6}", str(colors.get(key, "")))]
+    return "Use these brand colours: " + ", ".join(dict.fromkeys(swatches)) + "." if swatches else ""
+
+
+def build_prompt(prompt: str, rules: str, no_faces: bool) -> str:
+    """Preserve the user's wording, punctuation and line breaks, including intentional scenery."""
+    prompt = prompt.strip()
+    if len(prompt) < 3:
+        raise ImageError("Describe the picture you want in at least three characters.")
     if no_faces and PEOPLE.search(prompt):
         raise ImageError("Your setting only allows backgrounds and typography, so a picture of people can't be made. "
-                         "Describe a scene, light or texture instead, or change the setting.")
-    parts = ["A background image for a church social post or video thumbnail.", prompt]
-    pal = [v for k, v in (colors or {}).items() if k in ("primary", "dark", "accent") and re.fullmatch(r"#[0-9a-fA-F]{6}", str(v))]
-    if pal:
-        parts.append("Use this colour palette: " + ", ".join(pal) + ".")
-    parts.append("No text, letters, numbers, logos or watermarks anywhere in the image; words are added separately. "
-                 "Leave calm space for a headline.")
-    if no_faces:
-        parts.append("No people, faces, hands or portraits: only light, landscapes, textures and abstract shapes.")
-    return " ".join(parts)
+                         "Change the description or ask an admin to review the setting.")
+    return prompt + ("\n\n" + rules if rules else "")
 
 
 def _explain(r: httpx.Response, key: str) -> str:

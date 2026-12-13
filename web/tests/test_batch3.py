@@ -245,7 +245,7 @@ try:
             assert studio.get_by_text('hard to read', exact=False).count() == 0
             studio.locator('.layout-pick').first.click(); page.wait_for_timeout(800)
             studio.get_by_role('button', name='Make a background with AI').click(); page.wait_for_timeout(300)
-            studio.get_by_placeholder('e.g. sunrise', exact=False).scroll_into_view_if_needed()
+            studio.get_by_role('textbox', name='Image prompt', exact=True).scroll_into_view_if_needed()
             shot(page, f'10-designer-new-layout-{tag}')
             assert wide()
             assert not errs, errs
