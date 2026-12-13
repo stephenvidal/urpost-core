@@ -84,3 +84,11 @@ When a scheduler has no upcoming live service booked, Home offers the earliest a
 Home shows the title and readiness of the scheduled version. A newer edit names what stays scheduled. Missing optional words or a thumbnail do not create a blocking task. The preparation checklist on the service shows the latest revision. A date change opens its controls directly.
 
 Check with two producer sessions. Have one editor change the description while another changes the title. Keep the local title, confirm the other description is present, then save and reopen. Attach a recording and check that approval is still separate. See `web/tests/test_service_details.py` and `web/tests/test_review_flow.py`.
+
+## Choose a date before writing (Dec 13, 2026)
+
+In the upload wizard, the three nearest open dates and Another day come first. **All open dates** shows the other dates offered by the church's active schedules, including distant one-off services. A selected later date stays visible when the list folds up. The weekly generation window is unchanged. Changing the date updates suggestions only in untouched fields.
+
+When the chosen recording keeps its own words, the scheduler's copy stays available. Use **Words and thumbnail → Edit the words** to copy either field into the editor. The same choices appear when editing a linked service from Posts. Undo is available while the field still contains what was copied. Only saving creates a revision. A weekly default later matching the date's title or description never clears an existing override on its own.
+
+Preparing words alone does not reserve a particular recording or change the automatic scheduling order. Use **Choose a video** to assign a specific recording. On a test church, keep a video's words, retrieve just the prepared description, then cancel. Reopen to check the saved title, revision and approval did not move. Check an additional date in the wizard and switch to the next week after typing your own title.

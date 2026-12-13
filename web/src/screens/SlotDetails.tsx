@@ -22,9 +22,14 @@ export function SlotDetails({ series, slot: initial, onClose, onSaved }: {
   const [conflict, setConflict] = useState('')
   const baseTitle = (slot.prefill_title ? slot.schedule_title : slot.default_title) || ''
   const baseDescription = (slot.prefill_description ? slot.schedule_description : slot.description) || ''
-  const override = (value: string, base: string) => value.trim() === base.trim() ? null : value.trim() || null
-  const nextTitle = override(title, baseTitle)
-  const nextDescription = override(description, baseDescription)
+  // A later schedule change can make an existing date override identical to the new default.
+  // Opening or editing the other field must not silently remove that override.
+  const override = (value: string, base: string, original?: string | null) => {
+    const text = value.trim()
+    return text && (text === original || text !== base.trim()) ? text : null
+  }
+  const nextTitle = override(title, baseTitle, slot.prefill_title)
+  const nextDescription = override(description, baseDescription, slot.prefill_description)
   const changedTitle = nextTitle !== (slot.prefill_title ?? null)
   const changedDescription = nextDescription !== (slot.prefill_description ?? null)
   const changed = changedTitle || changedDescription
@@ -42,7 +47,7 @@ export function SlotDetails({ series, slot: initial, onClose, onSaved }: {
     setSlot(saved); setNewer(null); setConflict(''); setDiscard(false)
   }
   const hasDefault = !!(baseTitle || baseDescription)
-  const reset = () => { setTitle(baseTitle); setDescription(baseDescription) }
+  const reset = () => { setTitle(''); setDescription('') }
   return (
     <Sheet title="Service details" eyebrow={series.name} onClose={close}>
       <form className="stack" onSubmit={async (e) => {

@@ -72,6 +72,22 @@ def run(browser, width, mode, size, change):
         btn("Save for this date").click()
         page.locator(".sheet").wait_for(state="detached")
         expect(row).to_contain_text(fresh)
+        # A new weekly default can match an earlier override. Just opening it must not clear it.
+        series_path = BASE + f"/api/series/{current['series_id']}"
+        original = current["schedule_title"]
+        assert request.patch(series_path, data={"default_title": "A Faith That Listens"}).ok
+        page.reload()
+        btn("Edit details").click()
+        expect(btn("Save for this date")).to_be_disabled()
+        btn("Use schedule defaults").click()
+        expect(btn("Save for this date")).to_be_enabled()
+        btn("Cancel").click()
+        btn("Discard changes").click()
+        assert request.patch(series_path, data={"default_title": original}).ok
+        page.reload()
+        expect(row).to_contain_text(fresh)
+    page.locator(".slot-row").filter(has_text="A Faith That Listens").first.evaluate(
+        "el => el.scrollIntoView({block:'center', behavior:'instant'})")
     check("upcoming")
     if width < 560:
         assert page.locator(".calendar-entry .row-main").first.bounding_box()["width"] >= width - 80
@@ -136,6 +152,25 @@ def run(browser, width, mode, size, change):
         page.get_by_role("tab", name="Words and thumbnail").click()
         expect(page.locator(".page-head")).to_contain_text("A Faith That Listens")
         assert btn("Review and approve").count() == 0
+        # The original plan stays available after choosing the video. Each field can be restored on its own.
+        btn("Edit the words").click()
+        title = page.get_by_role("textbox", name="Title", exact=True)
+        desc = page.get_by_role("textbox", name="Description", exact=True)
+        title.fill("The service video title")
+        desc.fill("The service video description")
+        btn("Use prepared description").click()
+        expect(desc).to_have_value(fresh)
+        expect(title).to_have_value("The service video title")
+        btn("Undo prepared description").click()
+        expect(desc).to_have_value("The service video description")
+        btn("Use prepared title").click()
+        expect(title).to_have_value("A Faith That Listens")
+        title.fill("A different manual edit")
+        expect(btn("Undo prepared title")).to_have_count(0)
+        check("recover-words")
+        btn("Cancel").click()
+        unchanged = request.get(BASE + f"/api/content/{current['id']}").json()
+        assert unchanged["latest_rev"] == 2 and unchanged["title"] == current["title"]
     page.close()
     print(f"OK {width} {mode} {size}%", flush=True)
 

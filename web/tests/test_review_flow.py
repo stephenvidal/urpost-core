@@ -1,5 +1,6 @@
 """Run against a throwaway real server with test destinations after building web/. No network senders."""
 import os
+from datetime import date, timedelta
 from pathlib import Path
 import subprocess
 import sys
@@ -135,6 +136,13 @@ def test_wizard(browser, tmp):
         ok(req.patch(BASE + f"/api/series/slots/{slot['id']}/details", data={
             "expected_key": slot["details_key"], "title": f"Faith in Action, Part {i}",
             "description": f"James {i} with our church family."}))
+    # A special service beyond the first eight dates must still be selectable.
+    for i in range(3):
+        ok(req.post(BASE + "/api/series", data={
+            "name": f"Later date {i}", "weekday": 1, "time": "18:00", "kind": "special",
+            "one_date": (date.today() + timedelta(days=100 + i)).isoformat(),
+            "default_title": f"Later service {i}", "default_description": "Join us later.",
+            "destinations": selected["destinations"]}))
     # A real resumable upload, never a live connection.
     file = Path(tmp) / "camera.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=7:r=25",
@@ -148,6 +156,15 @@ def test_wizard(browser, tmp):
     advance.click()
     dates = sheet.locator(".wz-date")
     title, desc = sheet.get_by_label("Title", exact=True), sheet.get_by_role("textbox", name="Description", exact=True)
+    assert title.bounding_box()["y"] > dates.first.bounding_box()["y"]
+    sheet.get_by_role("button", name="All open dates").click()
+    assert dates.count() > 9
+    dates.filter(has_text="Later service 2").click()
+    expect(title).to_have_value("Later service 2")
+    expect(desc).to_have_value("Join us later.")
+    expect(dates.filter(has_text="Later service 2")).to_have_attribute("aria-pressed", "true")
+    dates.filter(has_text="Another day").click()
+    expect(desc).to_have_value("")
     dates.filter(has_text="Faith in Action, Part 1").click()
     expect(title).to_have_value("Faith in Action, Part 1")
     expect(desc).to_have_value("James 1 with our church family.")

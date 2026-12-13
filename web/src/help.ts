@@ -78,7 +78,7 @@ export const HELP: Record<string, Topic> = {
   'services.upcoming': {
     title: 'Upcoming services',
     what: 'The dates that are coming and what each one still needs.',
-    how: ['A date waiting for a recording says so. Open it to choose one from Studio, or let the streambox fill it.', 'Use Add details to prepare a title and description for just that date. With a recording chosen, edit Words and thumbnail on the service instead.', 'For a new date, choose Schedule a service and then Plan without a video.', 'A date turns ready once its recording is approved by an Admin.'],
+    how: ['A date waiting for a recording says so. Open it to choose one from Studio, or let the streambox fill it.', 'Use Add details to prepare a title and description for just that date. After choosing a recording, open Words and thumbnail and select Edit the words. You can copy back the prepared title or description independently.', 'For a new date, choose Schedule a service and then Plan without a video.', 'A date turns ready once its recording is approved by an Admin.'],
     admin: 'Approve the recording on a date to let it air at its time.',
     producer: 'Attach recordings and edit the details. Ask an Admin to approve.',
     limited: 'Read only.',

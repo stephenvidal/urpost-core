@@ -6,6 +6,7 @@ import { ChannelTag, Field, Icon, Pill, Sheet, Skeleton, dateShort, timeOf, useD
 import { ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
 import { lastThumbnail } from './Readiness'
 import { SeriesForm } from './Services'
+import { PreparedWords } from './PreparedWords'
 import { FromTranscript } from './FromTranscript'
 import { ReviewDecision } from './Review'
 import './ScheduleWizard.css'
@@ -25,6 +26,7 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
   const [step, setStep] = useState(0)
   const [uploading, setUploading] = useState(false)
   const [planning, setPlanning] = useState(false)
+  const [allDates, setAllDates] = useState(false)
   const typed = useRef({ title: false, desc: false })
   const source = useRef({ title: '', desc: '', autoTitle: false, rev: 0 })
   const [cid, setCid] = useState<number | null>(null)
@@ -42,7 +44,12 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
 
   // Open dates on every active schedule, soonest first; the first one is "the next empty date".
   const open = useMemo(() => (series.data ?? []).filter((s) => s.active).flatMap((s) => s.slots.filter((x) => x.status === 'open' && (!x.chosen || x.chosen.content_id === cid)).map((slot) => ({ slot, series: s })))
-    .sort((a, b) => a.slot.scheduled_at.localeCompare(b.slot.scheduled_at)).slice(0, 8), [series.data, cid])
+    .sort((a, b) => a.slot.scheduled_at.localeCompare(b.slot.scheduled_at)), [series.data, cid])
+  // Keep the chosen date on screen after collapsing the full list, even for a distant one-off service.
+  const pickedDate = when && 'slot' in when ? when : null
+  const nearest = open.slice(0, 3)
+  const visible = allDates ? open : pickedDate && !nearest.some((o) => o.slot.id === pickedDate.slot.id)
+    ? [...nearest.slice(0, 2), pickedDate] : nearest
 
   const pick = (x: Content) => {
     setCid(x.id)
@@ -56,6 +63,7 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
   }
   const choose = (o: When) => {
     setWhen(o)
+    setAllDates(false)
     const base = source.current
     const slot = 'slot' in o ? o.slot : null
     // Switching dates replaces only the previous automatic suggestions, including when leaving for Another day.
@@ -64,11 +72,6 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
   }
   const writeTitle = (value: string) => { typed.current.title = true; setTitle(value) }
   const writeDesc = (value: string) => { typed.current.desc = true; setDesc(value) }
-  const applyPrepared = (slot: Slot) => {
-    if (slot.default_title) writeTitle(slot.default_title)
-    if (slot.description) writeDesc(slot.description)
-  }
-
   const whenWords = !when ? '' : 'slot' in when ? `${dateShort(when.slot.scheduled_at, tz)} at ${timeOf(when.slot.scheduled_at, tz)} · ${when.series.name}`
     : other.date ? `${dateShort(`${other.date}T12:00:00Z`, 'UTC')} at ${other.time}` : ''
   const whenDest = !when ? [] : 'slot' in when ? when.series.destinations : other.dest
@@ -123,31 +126,23 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
 
       {step === 1 && c && (
         <div className="stack">
-          <Field label="Title"><input className="input" value={title} maxLength={100} onChange={(e) => writeTitle(e.target.value)} /></Field>
-          <Field label="Description"><textarea className="textarea" rows={6} value={desc} maxLength={5000} onChange={(e) => writeDesc(e.target.value)} /></Field>
-          <FromTranscript key={c.latest_rev} c={c} title={title} description={desc} onTitle={writeTitle} onDesc={writeDesc} />
           <div className="stack-s">
             <span className="eyebrow">When</span>
             {!series.data ? <Skeleton rows={2} /> : (
               <div className="wz-dates">
-                {open.map((o, i) => (
+                {visible.map((o) => (
                   <button key={o.slot.id} type="button" className="wz-date" aria-pressed={!!when && 'slot' in when && when.slot.id === o.slot.id} onClick={() => choose(o)}>
-                    <b>{dateShort(o.slot.scheduled_at, tz)}</b><span>{timeOf(o.slot.scheduled_at, tz)}</span><span className="faint">{o.slot.default_title || o.series.name}{i === 0 ? ', next open date' : ''}</span>
+                    <b>{dateShort(o.slot.scheduled_at, tz)}</b><span>{timeOf(o.slot.scheduled_at, tz)}</span><span className="faint">{o.slot.default_title || o.series.name}{o.slot.id === open[0]?.slot.id ? ', next open date' : ''}</span>
                   </button>
                 ))}
                 <button type="button" className="wz-date" aria-pressed={!!when && 'other' in when} onClick={() => choose({ other: true })}><b>Another day</b><span>and time</span><span className="faint">A one-off date</span></button>
               </div>
             )}
+            {open.length > 3 && <div><button type="button" className="btn sm quiet" aria-expanded={allDates} onClick={() => setAllDates(!allDates)}>
+              {allDates ? 'Show fewer dates' : `All open dates (${open.length})`}
+            </button></div>}
             {open.length === 0 && series.data && <span className="faint">No schedule has an open date. Pick another day, or add a weekly schedule in Services › Schedules.</span>}
           </div>
-          {when && 'slot' in when && ((when.slot.default_title && when.slot.default_title !== title) || (when.slot.description && when.slot.description !== desc)) && (
-            <div className="wz-ai">
-              <b>Prepared for this date</b>
-              {when.slot.default_title && <span>{when.slot.default_title}</span>}
-              {when.slot.description && <p className="wz-desc">{when.slot.description}</p>}
-              <div><button type="button" className="btn sm" onClick={() => applyPrepared(when.slot)}>Use these words</button></div>
-            </div>
-          )}
           {when && 'other' in when && (
             <div className="stack">
               <div className="cluster">
@@ -164,6 +159,11 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
             </div>
           )}
           {when && 'slot' in when && <span className="cluster faint">Goes live on {when.series.destinations.length ? when.series.destinations.map((id) => { const x = channels.find((ch) => ch.id === id); return <ChannelTag key={id} provider={x?.provider} name={x?.name ?? `Channel ${id}`} /> }) : 'no channel yet (change the schedule)'} · {when.series.privacy}</span>}
+          <Field label="Title"><input className="input" value={title} maxLength={100} onChange={(e) => writeTitle(e.target.value)} /></Field>
+          <Field label="Description"><textarea className="textarea" rows={6} value={desc} maxLength={5000} onChange={(e) => writeDesc(e.target.value)} /></Field>
+          {pickedDate && <PreparedWords key={pickedDate.slot.id} slot={pickedDate.slot} includeDefaults
+            title={title} description={desc} onTitle={writeTitle} onDesc={writeDesc} />}
+          <FromTranscript key={c.latest_rev} c={c} title={title} description={desc} onTitle={writeTitle} onDesc={writeDesc} />
         </div>
       )}
 

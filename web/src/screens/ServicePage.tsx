@@ -5,6 +5,7 @@ import { Card, ChannelTag, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Pr
 import { AIDetails, ApproveHint, ArchiveZone, History, ServiceWhen } from './Content'
 import { CoverPanel } from './CoverPanel'
 import { WhatAirsEditor } from './WhatAirs'
+import { LinkedWords } from './PreparedWords'
 import { FromTranscript } from './FromTranscript'
 import { AiTools } from './PostAI'
 import { ShareButton } from './Share'
@@ -195,6 +196,7 @@ function Words({ c }: { c: Content }) {
           }}>
             <Field label="Title (on YouTube and Facebook)"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required aria-label="Title" /></Field>
             <Field label="Description"><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label="Description" rows={6} /></Field>
+            <LinkedWords key={last.rev} c={c} title={name} description={text} onTitle={setName} onDesc={setText} />
             <FromTranscript key={last.rev} c={c} title={name} description={text} onTitle={setName} onDesc={setText} />
             <AiTools text={text} setText={setText} ctx={{ content_id: c.id }} platforms={(c.content_plan?.channels ?? []) as Platform[]} />
             <p className="muted">Saving makes revision {last.rev + 1}. {last.approved ? 'It needs approval again; until then the approved version is what airs.' : 'An Admin approves once everything looks right.'}</p>
