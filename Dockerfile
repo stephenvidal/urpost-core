@@ -13,7 +13,7 @@ RUN npm run build
 
 FROM python:3.12-slim AS base
 # ffmpeg includes ffprobe: live broadcasts push the recording with it.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 ENV URPOST_DATA_DIR=/data \
     URPOST_HOST=0.0.0.0 \
     URPOST_PORT=8200 \
@@ -38,8 +38,15 @@ RUN uv sync --frozen --group dev
 HEALTHCHECK NONE
 CMD ["python", "-m", "pytest", "-q", "tests"]
 
+# Same public-domain reference edition as Cinematic. Never fetch it during a service.
+FROM python:3.12-slim AS reference
+RUN python -c "from urllib.request import urlopen; from pathlib import Path; Path('/kjv.json').write_bytes(urlopen('https://raw.githubusercontent.com/thiagobodruk/bible/master/json/en_kjv.json', timeout=45).read())" \
+    && echo 'f627b3c24a617013a4514ab24b6dd1bb305b09af237994c018f74cb9c7e71f41  /kjv.json' | sha256sum -c -
+
 # Production is last so an untargeted build can never include pytest. No uv, no source tree, no tests.
 FROM base AS runtime
+COPY --from=reference /kjv.json /app/kjv.json
+ENV URPOST_SCRIPTURE_FILE=/app/kjv.json
 COPY --from=venv /app/server/.venv ./.venv
 COPY --from=web /src/web/dist /app/web/dist
 VOLUME /data

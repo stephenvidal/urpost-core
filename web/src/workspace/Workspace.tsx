@@ -45,7 +45,7 @@ export function CreateScreen() {
   const draft = useLoad(() => writer ? readDraft() : Promise.resolve(null))
   const items: Action[] = []
   if (writer) items.push(['compose', draft.data?.value.kind ? 'Resume draft' : 'New post', draft.data?.value.title || 'Write a message or adapt its wording for each channel.', () => go('content', { sub: 'new' })])
-  if (can(me, 'jobs.create')) items.push(['spark', 'From a recording', 'Use a transcript to make posts, articles and clips.', () => go('content', { waiting: true })])
+  if (writer) items.unshift(['spark', 'Weekly studio', 'Turn one recording into a week of posts, clips, graphics and study notes.', () => go('week')])
   if (can(me, 'schedule.edit')) items.push(['calendar', 'Plan a service', 'Set a date and prepare words, even before a recording arrives.', () => go('services', { schedule: true })])
   items.push(['image', 'Design a thumbnail', 'Open the studio with your saved looks and templates.', () => go('library', { studio: 'templates' })])
   const working = content.filter(c => !c.archived_at && !c.revisions.at(-1)?.approved).slice(0, 4)

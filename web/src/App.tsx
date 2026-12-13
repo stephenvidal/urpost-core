@@ -13,6 +13,7 @@ import { ChannelsScreen, PagePickSheet } from './screens/Channels'
 import { ContentScreen } from './screens/Content'
 import { StudioScreen } from './screens/Studio'
 import { PeopleScreen } from './screens/People'
+import { WeekScreen } from './workspace/Week'
 import { CreateScreen, InsightsScreen, DemoTools, PracticeScreen } from './workspace/Workspace'
 import { TodayScreen } from './screens/Today'
 import { LiveRoomScreen } from './screens/LiveRoom'
@@ -31,13 +32,13 @@ import { Avatar, Icon, type IconName, Logo, Notice, OrgMark, Toasts, useToast } 
 const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
   { id: 'today', label: 'Home', icon: 'home', pages: ['today'] },
   { id: 'services', label: 'Services', icon: 'broadcast', pages: ['services', 'live', 'service', 'practice'] },
-  { id: 'create', label: 'Create', icon: 'compose', pages: ['create', 'content', 'library'] },
+  { id: 'create', label: 'Create', icon: 'compose', pages: ['create', 'content', 'library', 'week'] },
   { id: 'calendar', label: 'Calendar', icon: 'calendar', pages: ['calendar'] },
   { id: 'insights', label: 'Insights', icon: 'insights', pages: ['insights'] },
   { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings', 'account', 'channels', 'addons', 'people', 'streambox', 'alerts', 'appearance', 'bin', 'church', 'shares', 'presets', 'ai', 'health'] },
 ]
 const TITLES: Partial<Record<Tab, string>> = {
-  today: 'Home', services: 'Services', calendar: 'Calendar', create: 'Create', insights: 'Insights', practice: 'Rehearsal', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
+  today: 'Home', services: 'Services', calendar: 'Calendar', create: 'Create', week: 'Weekly studio', insights: 'Insights', practice: 'Rehearsal', live: 'Control room', content: 'Posts', library: 'Studio', settings: 'Settings',
   account: 'Your account', church: 'Church details', cinematic: 'Cinematic Bible study', program: 'Intro and closing', channels: 'Channels', addons: 'Add-ons', people: 'Team', brand: 'Brand voice', streambox: 'Streambox', pictures: 'AI pictures',
   askai: 'Ask urPost', alerts: 'Alerts', cutover: 'Ready for a real service?', backups: 'Backups', appearance: 'Appearance', bin: 'Recently removed', shares: 'Shared links', limits: 'Limits and status', storage: 'Storage',
   service: 'Service', presets: 'Service presets', ai: 'AI providers', health: 'Storage and health',
@@ -50,7 +51,7 @@ const MOVED: Partial<Record<Tab, [Tab, Store['open']]>> = {
   program: ['presets', { sub: 'program' }], blackouts: ['presets', { sub: 'blackouts' }], cinematic: ['presets', { sub: 'cinematic' }],
   brand: ['library', { studio: 'voice' }],
 }
-const PAGE_PERM: Partial<Record<Tab, string>> = { channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', church: 'library.settings', shares: 'library.write', ai: 'library.settings', health: 'limits.read' }
+const PAGE_PERM: Partial<Record<Tab, string>> = { week: 'content.write', channels: 'channels.manage', addons: 'addons.manage', people: 'people.manage', church: 'library.settings', shares: 'library.write', ai: 'library.settings', health: 'limits.read' }
 
 /** The look: the church's colour and fonts (from /api/auth/me, so everyone gets them on their next load) plus this person's
  *  own mode, text size and motion. `preview` shows an unsaved church look on the Appearance page only. */
@@ -301,6 +302,7 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           )}
           {active === 'today' && <TodayScreen />}
           {active === 'create' && <CreateScreen />}
+          {active === 'week' && <WeekScreen />}
           {active === 'insights' && <InsightsScreen />}
           {active === 'practice' && <PracticeScreen />}
           {(active === 'content' || active === 'library') && <button className="back" onClick={() => go('create')}><Icon name="chevron" size={16} />Create</button>}

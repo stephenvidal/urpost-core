@@ -292,6 +292,7 @@ function After({ c, entryId, broadcastId }: { c: Content; entryId: number | null
   const review = cin.data?.review
   return (
     <>
+      {can(me, 'content.write') && <div className="cluster"><button className="btn primary" onClick={() => go('week', { content: c.id, rev: entries.find(e => e.id === entryId && e.status === 'published')?.rev ?? c.latest_rev })}><Icon name="spark" size={18} />Open weekly studio</button></div>}
       <Card title="Transcript">
         {!cin.data ? <Skeleton rows={1} /> : t ? (
           <p className="muted">{review?.status === 'open' ? 'A transcript is ready, and some places need a look before it is used.' : review ? 'Transcript checked.' : 'A transcript is ready.'} {t.words ? '' : 'It has no word times, so a cinematic version needs a fresh one.'}</p>

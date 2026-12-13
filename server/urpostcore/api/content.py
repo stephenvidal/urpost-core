@@ -480,6 +480,11 @@ def delete_for_good(content_id: int, request: Request, auth: Auth = Depends(requ
     for r in revs:
         db.delete(r)
     db.flush()
+    from ..models import StudioOrigin, WorkRequest
+    for origin in auth.scope.all(StudioOrigin, StudioOrigin.content_id == c.id):
+        db.delete(origin)
+    for thread in auth.scope.all(WorkRequest, WorkRequest.content_id == c.id):
+        db.delete(thread)
     db.delete(c)
     db.flush()
     removed, kept = 0, 0
@@ -738,6 +743,9 @@ def record_approval(auth: Auth, request: Request, c: ContentItem, r: Revision, r
         return False  # a retried approval never moves an entry backwards
     if r.rev != _latest(auth, c.id).rev:
         raise HTTPException(409, "A newer revision is waiting. Review that version before approving.")
+    from ..creative import blocked
+    if blocked(auth.scope, request.app.state.settings, c.id, r):
+        raise HTTPException(409, "Check the studio source. A clip must finish rendering and the transcript must still match.")
     snapshot = None
     if services.is_service(c):
         snapshot = approved_program.resolve(auth.scope, request.app.state.settings, c, r)

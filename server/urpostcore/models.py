@@ -805,6 +805,24 @@ class ShareLink(Base):
     last_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class StudioOrigin(Base):
+    """Server-owned provenance. Client-editable revision metadata cannot override the link to reviewed speech."""
+
+    __tablename__ = "studio_origins"
+    __table_args__ = (UniqueConstraint("org_id", "signature"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    source_id: Mapped[int] = mapped_column(Integer, index=True)
+    source_rev: Mapped[int] = mapped_column(Integer)
+    source_created: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    content_id: Mapped[int] = mapped_column(Integer, index=True)
+    signature: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(32))
+    proof: Mapped[dict] = mapped_column(JSON)
+    created_by: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class WorkRequest(Base):
     """A private request about one immutable revision or a specific date still waiting for a recording."""
 
@@ -854,7 +872,7 @@ ORG_OWNED = (
     Membership, MediaItem, ContentItem, Revision, Approval, CalendarEntry, Channel, Delivery, Broadcast,
     BroadcastDestination, AuditEvent, OAuthApp, PendingPick, AddonToken, Job, Event, AddonSetting, ProfileVersion,
     AlertSetting, Alert, AskPlan, Upload, Design, BrandKit, DesignTemplate, Series, Slot, StreamboxKey, StreamboxFeed, LiveComment, Invite,
-    TranscriptReview, ContentPlan, ShareLink, ReachStat, Service, AirHide, WorkspaceNote, WorkRequest,
+    TranscriptReview, ContentPlan, ShareLink, ReachStat, Service, AirHide, WorkspaceNote, WorkRequest, StudioOrigin,
 )
 
 

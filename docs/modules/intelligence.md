@@ -57,3 +57,9 @@ Missing keys, refused keys and monthly limits now point to **Settings → AI pro
 ## Reserve writing costs before a provider call (Dec 13, 2026)
 
 The writing API, plan assistant and topic suggestions share an organization-wide allowance. A conservative estimate includes input bytes, framing, output and the model's reasoning allowance. A short SQLite transaction reserves it before provider I/O. Completion releases the hold and records usage. An ambiguous timeout or missing usage counts at the reserved estimate. A crashed process can leave a hold. Review usage before releasing it. Image pricing and separately operated add-ons have their own budgets. Amounts depend on the rates the church configured.
+
+## Build a week from permitted transcript moments (Dec 13, 2026)
+
+Create → Weekly studio and a completed receipt open a service revision. The writing provider can choose numbered spans and a reflection prompt. Quotes are copied from permitted cues. Editorial introductions and questions are templates. Suggestions are cached by source, model and approved voice. Hand selection works offline. Optional KJV lookup uses the cinematic worker's public-domain edition, pinned in the Core image. It checks recognized chapter and verse addresses. Always check speakers, references and translations before approval.
+
+Choose formats independently. A cover or quote creates an image. A vertical clip or landscape highlight uses the existing Clips worker with captions, cancel and resume. A finished video arrives as a fresh revision. Approval, scheduling and release check the server-owned source and stop if the transcript or permitted lines changed. Capture the selected service version, transcript, timestamps and AI provenance beside each post. Review the suggested day, audience and actual connected channels before scheduling selected approvals. Deleted or unavailable material needs a fresh selection.

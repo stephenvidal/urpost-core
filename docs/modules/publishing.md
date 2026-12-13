@@ -39,3 +39,7 @@ Home, the board, list, calendar, service page and receipt distinguish a new draf
 An operator checks the destination before marking an unknown outcome as posted or explicitly confirming a retry. The server checks the organization, booked approval, channel and receipt under the writer lock. The resulting retry is restricted to the selected channel. A bulk retry leaves successful, skipped and uncertain receipts alone. A manual live handoff is never eligible for a post retry. Interrupted sends get a verification prompt, and a missing receipt counts separately.
 
 Test with multiple Test destinations. Give one a receipt, one an unknown result and one a failure. Compare Home, Posts and the calendar. Confirm the uncertain channel by hand. Check that no new send happened. In a separate rehearsal retry one failure and confirm the other channels' attempt counts remain unchanged. See `test_publishing.py` and `web/tests/test_delivery.py`.
+
+## Select individual approved drafts for scheduling (Dec 13, 2026)
+
+The weekly studio takes a pinned list of post revisions, channels and timezone-aware dates. It checks the current transcript, account role, every channel, duplicate entries and approved versions again inside the write transaction. A rejected or unfinished item outside the selection has no impact. Test an approved quote next to an unrendered clip and verify that only the quote is booked.

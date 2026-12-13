@@ -1,0 +1,63 @@
+from datetime import timedelta
+
+from test_addons import upload
+from test_cinematic import transcript
+from test_postai import fake_ai, with_key
+from test_series import channel
+from urpostcore.models import now
+
+LINES = [
+    "There is a place here for you and the people you love.",
+    "We see a welcome like this in the story of Luke 14.",
+    "Who has taken a few minutes to make you feel at home?",
+    "Sometimes an invitation looks like pulling up a spare chair at our table.",
+    "This week find a way to share the welcome you have received.",
+]
+
+
+def source(c):
+    m = upload(c)
+    transcript(c, m["id"], [{"text": line, "start": i*6, "end": i*6+5.9} for i, line in enumerate(LINES)])
+    item = c.post("/api/content", json={"kind": "broadcast", "media_id": m["id"], "title": "An invitation"}).json()
+    url = "/api/creative/" + str(item["id"])
+    response = c.get(url)
+    assert response.status_code == 200, response.text
+    return url, {"rev": 1, "fingerprint": response.json()["source"]["fingerprint"]}
+
+
+def test_model_may_select_but_cannot_write_a_quote_or_spend_twice(app, owner):
+    url, pin = source(owner)
+    with_key(owner, monthly_cap=0)
+    sent = []
+    fake_ai(app, lambda *_: {"moments": [{"first": 0, "last": 1, "question": 2, "text": "invented quote"},
+                                         {"first": 4, "last": 100, "question": 0}]}, sent)
+    assert owner.post(url + "/suggest", json=pin).status_code == 409 and not sent
+    with_key(owner, monthly_cap=1)
+    moments = owner.post(url + "/suggest", json=pin).json()["moments"]
+    assert moments == [{"first": 0, "last": 1, "question": 2}]
+    assert owner.post(url + "/suggest", json=pin).json()["reused"] and len(sent) == 1
+    data = {**pin, **moments[0], "kind": "quote", "from_suggestion": True}
+    draft = owner.post(url + "/draft", json=data)
+    assert draft.status_code == 201, draft.text
+    assert owner.post(url + "/draft", json=data).json()["reused"]
+    post = owner.get("/api/content/" + str(draft.json()["content_id"])).json()
+    assert post["media_id"] and post["revisions"][0]["body"] == "“" + LINES[0] + "”"
+    assert not post["latest_approved_rev"]
+
+
+def test_partial_week_needs_approval_and_a_fresh_source(owner):
+    url, pin = source(owner)
+    cid = channel(owner)
+    owner.post(f"/api/channels/{cid}/check")
+    def draft(kind):
+        return owner.post(url + "/draft", json={**pin, "first": 0, "last": 1, "kind": kind}).json()["content_id"]
+    article, clip, other = draft("article"), draft("clip"), draft("study")
+    assert owner.post(f"/api/content/{clip}/revisions/1/approve").status_code == 409
+    assert owner.post(f"/api/content/{article}/revisions/1/approve").status_code == 200
+    row = {"id": article, "rev": 1, "channels": [cid], "at": (now()+timedelta(days=1)).isoformat()}
+    assert owner.post(url + "/schedule", json={**pin, "selected": [row, {**row, "id": clip}]}).status_code == 409
+    assert owner.get("/api/calendar").json() == []
+    assert owner.post(url + "/schedule", json={**pin, "selected": [row]}).status_code == 200
+    assert len(owner.get("/api/calendar").json()) == 1
+    owner.post("/api/content/1/archive")
+    assert owner.post(f"/api/content/{other}/revisions/1/approve").status_code == 409

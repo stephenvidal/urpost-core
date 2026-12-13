@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     r2_free_gb: float = 10.0  # Cloudflare R2's free storage; the Limits page measures the bucket against it
     # The built web app. Docker builds it into the image; from a checkout it is ../web/dist.
     web_dir: Path | None = None
+    # Optional local KJV data in the same format used by the cinematic worker.
+    scripture_file: Path | None = None
 
     @property
     def web_root(self) -> Path:

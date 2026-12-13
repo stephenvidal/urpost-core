@@ -1,3 +1,4 @@
+import { Evidence } from '../workspace/Evidence'
 import { TeamWork } from '../workspace/Team'
 import { useRef, useState } from 'react'
 import { ApiError, api, can, type Content, type Platform, type ReviewCheck, type ServiceAirs } from '../api'
@@ -116,6 +117,7 @@ export function ReviewDecision({ live, choice, onBack, onSkip, onConfirm, onRelo
           {rev.thumbnail_id ? <img className="review-cover" src={`/api/library/${rev.thumbnail_id}/file`} alt="Upcoming thumbnail" /> : <span className="faint">No thumbnail selected. YouTube can use a frame from the video.</span>}
         </div>
       )}
+      {!!c.revisions[0]?.data.source && <Evidence key={c.id} item={c} />}
       <TeamWork key={c.id} item={c} review />
       <VersionsView data={rev.data} />
       {approve && v?.timing_review && <Notice tone="warn"><span className="stack-s">
@@ -138,13 +140,13 @@ export function ReviewDecision({ live, choice, onBack, onSkip, onConfirm, onRelo
   return onClose ? <Sheet title={rev.title || c.title || `Content ${c.id}`} eyebrow="Review" onClose={onClose}>{content}</Sheet> : content
 }
 
-export function ReviewSheet({ startId, onClose }: { startId: number; onClose: () => void }) {
+export function ReviewSheet({ startId, onClose, single = false }: { startId: number; onClose: () => void; single?: boolean }) {
   const { content, refresh } = useStore()
   const toast = useToast()
   const [id, setId] = useState(startId)
   const [version, setVersion] = useState(0)
   const c = content.find((x) => x.id === id && !x.archived_at)
-  const next = content.find((x) => x.id !== id && !x.archived_at && !x.revisions[x.revisions.length - 1].approved)
+  const next = !single && content.find((x) => x.id !== id && !x.archived_at && !x.revisions[x.revisions.length - 1].approved)
   if (!c) return <Sheet title="Review" onClose={onClose}><Notice>This item is no longer available.</Notice><button className="btn primary" onClick={onClose}>Done</button></Sheet>
   return <ReviewDecision key={`${id}:${version}`} live={c} onClose={onClose} onSkip={next ? () => setId(next.id) : undefined}
     onReload={() => setVersion((v) => v + 1)}

@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -23,6 +24,7 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "server" / "tests"))
 from seed_server import DATA, FFMPEG, PASSWORD, PORT, ok
+from test_addons import addon_client, make_token
 from test_cinematic import transcript
 from test_postai import fake_ai, with_key
 from urpostcore.app import create_app
@@ -115,6 +117,9 @@ def seed(c, app):
 
 
 def answer(system, user):
+    if "selecting exact moments" in system:
+        return {"moments": [{"first": 3, "last": 4, "question": 3}, {"first": 0, "last": 1, "question": 0},
+                            {"first": 4, "last": 5, "question": 1}]}
     if "For this planning request" in system:
         return {"weeks": [{"title": title, "description": line} for title, line in zip(
             ["The open table", "A wider invitation", "The first move", "An extra chair", "The gift of listening", "A shared meal"], LINES)]}
@@ -148,6 +153,21 @@ def main():
             ok(c.post("/api/auth/login", json={"email": role + "@example.org", "password": PASSWORD}))
             sessions[role] = c.cookies[COOKIE]
 
+        c.cookies.set(COOKIE, sessions["owner"], domain="testserver.local", path="/")
+        token_path = DATA / "demo-clip.key"
+        if not token_path.is_file():
+            token_path.write_text(make_token(c, scopes=["jobs.work", "media.read", "media.attach", "drafts.create"],
+                                             kinds=("clip",), name="Local preview clips")["token"])
+            token_path.chmod(0o600)
+    sys.path.insert(0, str(ROOT / "addons" / "clips"))
+    from clips_addon import work_once
+    worker = addon_client(app, token_path.read_text())
+    render_lock = threading.Lock()
+
+    def render():
+        with render_lock:
+            work_once(worker)
+
     def offline(event, args):
         if event in {"socket.connect", "socket.getaddrinfo"}:
             raise OSError("Sample workspace is offline")
@@ -173,7 +193,10 @@ def main():
                 request.method not in ("GET", "HEAD") and path.startswith(("/api/auth/", "/api/people", "/api/channels", "/api/addon", "/api/streambox",
                 "/api/broadcasts", "/api/ask/ai", "/api/images", "/api/alerts/", "/api/backups", "/api/live", "/api/setup"))):
             return JSONResponse({"detail": "Disabled in this private demo. No external accounts or messages."}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        if request.method == "POST" and path.endswith(("/render", "/clip")) and response.status_code < 300:
+            threading.Thread(target=render, daemon=True).start()
+        return response
 
     print("Sample ready", flush=True)
     uvicorn.run(BaseHTTPMiddleware(app, dispatch=sample_only), host="0.0.0.0" if "--preview" in sys.argv else "127.0.0.1", port=PORT, log_level="warning")

@@ -154,6 +154,9 @@ def _fills_slot(auth: Auth, content: ContentItem, e: CalendarEntry) -> None:
 def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     auth.scope.lock_content(body.content_id)  # a double tap waits here, then is refused as already scheduled
     r = _approved_revision(auth, body.content_id, body.rev)
+    from ..creative import blocked
+    if blocked(auth.scope, request.app.state.settings, body.content_id, r):
+        raise HTTPException(409, "The recording or transcript changed. Revisit the source before scheduling.")
     dest = _channels(auth, body.destinations)
     _needs_files_here(auth, body.content_id, r)
     bcaster = request.app.state.broadcaster
