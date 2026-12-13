@@ -246,7 +246,7 @@ export type Broadcast = {
 export type LiveDest = {
   channel_id: number; channel: string; provider: string; status: string; phase: string; drops: number; off_air_s: number
   behind_s: number | null; watch_url: string | null; error: string | null; outcome: string | null; summary: string | null
-  stale: boolean; can_stop: boolean; can_rejoin: boolean; viewers?: number | null; peak_viewers?: number | null
+  missing_video?: boolean; stale: boolean; can_stop: boolean; can_rejoin: boolean; viewers?: number | null; peak_viewers?: number | null
 }
 export type LearnOffer = { suggestions: { id: string; label: string; detail: string }[]; done: boolean; can: boolean }
 export type ReachChannel = {
@@ -261,6 +261,7 @@ export type Reach = {
 }
 export type LiveLog = { id: number; at: string; t: number | null; tone: 'ok' | 'problem' | 'info'; text: string }
 export type LiveRoomData = {
+  reader_issues?: string[]
   id: number; entry_id: number; status: string; title: string; privacy: string; duration_s: number; position_s: number | null
   ended: boolean; running: boolean; started_at: string | null; ends_at: string | null; reason: string | null; content_id: number | null
   destinations: LiveDest[]; log: LiveLog[]; can_control: boolean

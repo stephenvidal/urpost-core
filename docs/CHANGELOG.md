@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- [Rehearse incidents and hand off a service](modules/live.md#rehearse-incidents-and-hand-off-a-service-dec-13-2026).
 - [Select individual approved drafts for scheduling](modules/publishing.md#select-individual-approved-drafts-for-scheduling-dec-13-2026).
 - [Build a week from permitted transcript moments](modules/intelligence.md#build-a-week-from-permitted-transcript-moments-dec-13-2026).
 - [Reserve writing costs before a provider call](modules/intelligence.md#reserve-writing-costs-before-a-provider-call-dec-13-2026).

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { can, roleLabel } from '../api'
 import { useStore } from '../store'
-import { dateShort, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Section, Sheet, timeOf, useLoad, type IconName } from '../ui'
+import { dateShort, Empty, Glyph, Icon, PageHead, Pill, Section, Sheet, timeOf, useLoad, type IconName } from '../ui'
 import { LastReach } from '../screens/Today'
 import { readDraft } from './Autosave'
 
@@ -86,39 +86,5 @@ export function InsightsScreen() {
         <span className="muted">{dateShort(e.scheduled_at, me.org.timezone)} · {timeOf(e.scheduled_at, me.org.timezone)}</span></span>
         <Pill tone={e.status === 'published' ? 'ok' : 'warn'}>{e.status}</Pill><Icon name="chevron" /></button>)}</div>
     </Section> : <Empty icon="insights" title="Waiting for your first delivery">When a channel returns a receipt, you can inspect it here.</Empty>}
-  </>
-}
-
-export function PracticeScreen() {
-  const { me, go } = useStore()
-  const [step, setStep] = useState(0)
-  const [name, setName] = useState(can(me, 'content.approve') ? me.name || me.email : '')
-  const [title, setTitle] = useState('A place at the table')
-  const [time] = useState(new Date().toISOString())
-  return <>
-    <PageHead title="Rehearsal" eyebrow="Practice only" lede="Walk through a service without connecting a channel." />
-    <Notice>Simulation · Nothing will be sent. No channel login or AI key is needed.</Notice>
-    <div className="card stack">
-      <span className="eyebrow">{step === 3 ? 'Rehearsal receipt' : `Step ${step + 1} of 3`} · {me.org.timezone}</span>
-      <h2 className="h-card">{['Prepare the sample', 'Check this version', 'Test the alert', 'Practice complete'][step]}</h2>
-      {step === 0 ? <>
-        <Field label="Service title"><input className="input" value={title} onChange={e => setTitle(e.target.value)} maxLength={160} /></Field>
-        <Field label="Who would approve?"><input className="input" placeholder="Owner or Admin" value={name} onChange={e => setName(e.target.value)} maxLength={120} /></Field>
-      </> : <>
-        <strong>{title} · Revision 1</strong>
-        <p className="muted">Sample recording · Private simulator · {name} would approve</p>
-      </>}
-      {step === 1 && <p>Check the recording, the audience and the words together. A later edit would need its own approval.</p>}
-      {step === 2 && <Notice tone="warn">Practice alert received on this screen. A live channel would still need its own delivery check.</Notice>}
-      {step === 3 && <>
-        <Pill tone="ok">Simulated · 0 public sends</Pill>
-        <p>Started {dateShort(time, me.org.timezone)} at {timeOf(time, me.org.timezone)} · Sample revision checked · Local alert acknowledged.</p>
-      </>}
-      <div className="cluster">
-        {step < 3 ? <button className="btn primary" disabled={!name.trim() || !title.trim()} onClick={() => setStep(step + 1)}>{['Check sample', 'Simulate alert', 'Acknowledge and finish'][step]}</button>
-          : <button className="btn primary" onClick={() => go('today')}>Back to Home</button>}
-        {step > 0 && <button className="btn" onClick={() => setStep(0)}>Start over</button>}
-      </div>
-    </div>
   </>
 }

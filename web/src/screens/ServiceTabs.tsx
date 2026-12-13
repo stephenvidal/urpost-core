@@ -1,3 +1,4 @@
+import { ShiftLog } from '../workspace/Operations'
 import { useEffect, useState } from 'react'
 import { api, can, type Broadcast, type Entry, type Reach } from '../api'
 import { useStore } from '../store'
@@ -65,6 +66,7 @@ export function PreflightTab({ entryId, b, reload }: { entryId: number; b: Broad
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>urPost checks the recording, the logins, each platform's event and the stream servers the day before, an hour before and 15 minutes before. Nothing goes on air late.</p>
+      {canRun && <ShiftLog entryId={entryId} stage={b.status} />}
       {runs.length === 0 && <div className="notice"><Icon name="clock" size={18} /><div>No checks have run yet. The first runs the day before the service.</div></div>}
       {runs.map(([stage, c]) => (
         <div className="stack-s" key={stage}>
@@ -102,6 +104,7 @@ export function ReceiptTab({ entryId, b, reload }: { entryId: number; b: Broadca
       {b.status === 'completed' && aired && can(me, 'content.write') && <div><button className="btn primary" onClick={() => go('week', { content: aired.content_id, rev: aired.rev ?? undefined })}><Icon name="spark" size={18} />Open weekly studio</button></div>}
       {before && <p className="muted" style={{ margin: 0 }}>The receipt is written when the service ends. While it's on air this shows each channel's health and how many are watching.</p>}
       {b.reason && <div className="notice warn"><Icon name="alert" size={18} /><div>{b.reason}</div></div>}
+      {!before && <ShiftLog entryId={entryId} stage={b.status} />}
       {!before && <ReachStats entryId={entryId} live={b.status === 'live'} />}
       <p className="eyebrow" style={{ margin: 0 }}>Channels</p>
       <div className="list">

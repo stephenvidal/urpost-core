@@ -5,6 +5,7 @@ import { TitleHelp, ChannelTag, Empty, Icon, Pill, Section, Skeleton, useDo, typ
 import { PlanBSheet } from './PlanB'
 import { LiveCommentsCard } from './LiveComments'
 import { ReachStats } from './ServiceTabs'
+import { nextCheck, ShiftLog } from '../workspace/Operations'
 import './LiveRoom.css'
 
 /** The control room's one read. Polls every few seconds while a service is on air, slowly otherwise. */
@@ -65,10 +66,11 @@ export function LiveRoomScreen() {
     return (
       <>
         <h1 className="h-page"><TitleHelp text="Control room" topic="live" /></h1>
-        <Empty icon="video" title="Nothing is on air">When a service goes live, health for each platform, a running log and an End early button show here. It opens on its own from Home.</Empty>
+        <Empty icon="video" title="Nothing is on air" action={<button className="btn primary" onClick={() => go('practice')}><Icon name="shield" size={17} />Rehearse an incident</button>}>When a service goes live, health for each platform, a running log and an End early button show here. It opens on its own from Home.</Empty>
       </>
     )
   }
+  const priority = nextCheck(room, !!error)
   const pct = room.duration_s && room.position_s != null ? Math.min(100, room.position_s / room.duration_s * 100) : 0
   const act = (fn: () => Promise<unknown>, done: string) => void run(async () => { await fn(); reload() }, done)
   return (
@@ -87,16 +89,26 @@ export function LiveRoomScreen() {
         {!room.ended && <p className="faint">It ends by itself when the recording ends.</p>}
       </section>
 
-      {room.status === 'recovery_required' && <p className="notice warn" role="alert">The server restarted during this service and a person needs to check each destination. Open the service in Calendar to close it.</p>}
+      {priority && <section className="card stack-s" role="alert">
+        <span className="eyebrow">Check next</span><strong>{priority.title}</strong>
+        <p className="muted">{priority.detail}</p>
+        <div className="cluster">
+          {priority.dest?.watch_url && <a className="btn sm" target="_blank" rel="noreferrer" href={priority.dest.watch_url}>Check playback</a>}
+          {room.status === 'recovery_required' ? <button className="btn primary sm" onClick={() => go('services', { entry: room.entry_id })}>Open service</button>
+            : <button className="btn sm" onClick={reload}>Refresh status</button>}
+          {priority.dest && <button className="btn sm" onClick={() => document.getElementById('dest-' + priority.dest.channel_id)?.scrollIntoView({ block: 'center' })}>Find channel</button>}
+        </div>
+      </section>}
 
       <Section title="Destinations" count={room.destinations.length}>
         <div className="lr-dests">
-          {room.destinations.map((d) => <DestCard key={d.channel_id} d={d} edit={edit && room.can_control} busy={busy}
+          {room.destinations.map((d) => <DestCard key={d.channel_id} d={d} edit={edit && !error && room.can_control} busy={busy}
             onStop={() => act(() => api.stopDestination(room.entry_id, d.channel_id), `${d.channel} stopped`)}
             onRejoin={() => act(() => api.rejoinDestination(room.entry_id, d.channel_id), `${d.channel} rejoining`)} />)}
         </div>
       </Section>
 
+      <ShiftLog entryId={room.entry_id} stage={room.status} />
       <Section title="Reach">
         <div className="card lr-reach"><ReachStats key={`${room.entry_id}:${room.ended}`} entryId={room.entry_id} live={!room.ended} room /></div>
       </Section>
@@ -143,7 +155,7 @@ function DestCard({ d, edit, busy, onStop, onRejoin }: { d: LiveDest; edit: bool
   const p = PHASE[d.phase] ?? { label: d.phase, tone: '' as Tone }
   const bad = d.phase === 'down' || d.phase === 'failed'
   return (
-    <div className={`card lr-dest ${bad ? 'bad' : ''}`}>
+    <div id={'dest-' + d.channel_id} className={`card lr-dest ${bad ? 'bad' : ''}`}>
       <div className="row-flex">
         <ChannelTag provider={d.provider} name={d.channel} size={24} />
         <Pill tone={p.tone}>{p.label}</Pill>
@@ -157,8 +169,8 @@ function DestCard({ d, edit, busy, onStop, onRejoin }: { d: LiveDest; edit: bool
       {d.stale && <p className="faint">Health last saved over a minute ago.</p>}
       {(d.summary || d.error) && d.phase !== 'up' && <p className="muted">{d.summary || d.error}</p>}
       <div className="cluster">
-        {edit && d.can_rejoin && <button className="btn sm" disabled={busy} onClick={onRejoin}>Rejoin at the service clock</button>}
-        {edit && d.can_stop && <button className="btn sm danger" disabled={busy} onClick={onStop}>Stop this one</button>}
+        {edit && !d.stale && d.can_rejoin && <button className="btn sm" disabled={busy} onClick={onRejoin}>Rejoin at the service clock</button>}
+        {edit && !d.stale && d.can_stop && <button className="btn sm danger" disabled={busy} onClick={onStop}>Stop this one</button>}
         {d.watch_url && <a className="btn sm quiet" href={d.watch_url} target="_blank" rel="noreferrer">Watch<Icon name="chevron" size={16} /></a>}
       </div>
     </div>

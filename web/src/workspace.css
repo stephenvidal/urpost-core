@@ -231,3 +231,14 @@
   .page-week .metric-grid b { font-size: 1.4rem; }
   .page-week .metric-grid .muted { font-size: .76rem; overflow-wrap: anywhere; }
 }
+
+.drill-banner, .simulator { border-radius: var(--r-l); }
+.drill-banner.dawn { min-height: 215px; }
+.drill-banner.dawn h2 { font-size: clamp(1.9rem, 3vw, 2.65rem); margin-bottom: 20px; }
+.simulator { background: linear-gradient(112deg, #241d3c, var(--hero-1)); color: white; padding: clamp(18px, 3vw, 36px); }
+.simulator h2 { font: var(--dstyle) var(--dw) clamp(1.85rem,3.2vw,2.6rem)/1.18 var(--display); margin: 18px 0; overflow-wrap: anywhere; }
+.simulator .lr-bar { background: #ffffff38; margin-bottom: 16px; }
+.simulator .lr-bar i { background: #f3cf92; }
+.btn.drill-choice { justify-content: flex-start; border: 1px solid var(--line); padding: 14px; text-align: left; white-space: normal; height: auto; }
+.drill-choice > span { border-radius: 100%; width: 26px; height: 26px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); flex: none; }
+.page-practice .action-tile { min-height: 104px; }
