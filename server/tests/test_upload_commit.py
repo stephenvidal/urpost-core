@@ -93,3 +93,12 @@ def test_a_refusal_is_reported_in_plain_words():
                        request=httpx.Request("POST", "http://core:8200/api/addon/uploads/16/finish"))
     words = cin.plain_error(httpx.HTTPStatusError("x", request=r.request, response=r))
     assert "mozilla" not in words.lower() and "The file isn't all here yet" in words and words.startswith("urPost")
+
+
+def test_login_cookie_is_usable_before_the_first_page_request(live, slow_commits, served):
+    """A scheduler opens Services immediately after signing in, even when a commit takes time."""
+    from conftest import PASSWORD
+    with httpx.Client(base_url=served, timeout=10) as c:
+        assert c.post("/api/auth/login", json={"email": "owner@example.org", "password": PASSWORD}).is_success
+        r = c.get("/api/series")
+        assert r.status_code == 200, r.text

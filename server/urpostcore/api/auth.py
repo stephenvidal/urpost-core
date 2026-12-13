@@ -45,6 +45,7 @@ def _start_session(request: Request, response: Response, db: Session, user: User
             expires_at=datetime.now(timezone.utc) + timedelta(days=settings.session_days),
         )
     )
+    db.commit()  # The very next page can arrive before a yielded dependency finishes.
     response.set_cookie(
         COOKIE, token, httponly=True, samesite="lax", secure=settings.secure_cookies,
         max_age=settings.session_days * 86400,
