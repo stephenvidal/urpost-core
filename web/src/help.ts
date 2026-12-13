@@ -290,8 +290,8 @@ export const HELP: Record<string, Topic> = {
   pictures: {
     title: 'AI pictures',
     what: 'The service that makes backgrounds for thumbnails and posts. Your own key.',
-    how: ['Add the key and test it.', 'The monthly limit stops runaway cost.', 'No faces keeps results to backgrounds and typography.'],
-    admin: 'You manage the key, the limit and the no-faces switch.',
+    how: ['Describe the image you want. In a post, the words on the picture stay separate unless you copy them into the prompt.', 'Enhance prompt uses the writing provider. Edit the suggestion in place, then accept it or decline to restore your original.', 'Select saved brand colours only when you want to use them.', 'Open Preview exact prompt to check the wording and guidelines before spending a picture credit.'],
+    admin: 'You manage the key, monthly limit, shared guidelines and the settings for people and lettering.',
   },
   addons: {
     title: 'Add-ons',

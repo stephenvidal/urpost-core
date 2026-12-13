@@ -1,4 +1,5 @@
 import '../design/fonts'
+import { blankPicturePrompt, canGenerate, PicturePrompt, pictureRequest } from './PicturePrompt'
 import './PostPreview.css'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { aiOf, api, can, type BrandKit, type Content, type Media, type PictureView } from '../api'
@@ -15,14 +16,14 @@ type Source = 'quote' | 'frame' | 'ai' | 'library'
 const SOURCES: { key: Source; label: string; hint: string }[] = [
   { key: 'quote', label: 'Quote card', hint: 'The words on the church colours' },
   { key: 'frame', label: 'Speaker frame', hint: 'A still from the recording at that moment' },
-  { key: 'ai', label: 'AI picture', hint: 'A new background made for these words' },
+  { key: 'ai', label: 'AI picture', hint: 'Describe the image separately from the words on your post' },
   { key: 'library', label: 'From the library', hint: 'A picture you already have' },
 ]
 /** The layouts each source walks through, boldest first; "Three more" moves along. Words fill the title slot. */
 const LOOKS: Record<Source, string[]> = {
   quote: ['quote', 'bigword', 'script', 'verse', 'sunrise', 'echo', 'blocks', 'centered', 'series'],
   frame: ['quote', 'poster', 'halo', 'editorial', 'centered', 'hero', 'split', 'bigword', 'blocks'],
-  ai: ['quote', 'poster', 'centered', 'bigword', 'echo', 'editorial', 'sunrise', 'hero', 'blocks'],
+  ai: ['quote', 'poster', 'centered', 'bigword', 'echo', 'editorial', 'lower', 'hero', 'blocks'],
   library: ['quote', 'poster', 'centered', 'bigword', 'echo', 'editorial', 'hero', 'halo', 'blocks'],
 }
 const ALL: Template[] = [...TEMPLATES, ...ARTISTIC]
@@ -126,7 +127,8 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
   const [library, setLibrary] = useState<Media[] | null>(null)
   const [frame, setFrame] = useState<{ blob: Blob; at: number; img: HTMLImageElement } | null>(null)
   const [frameAt, setFrameAt] = useState<number>(Math.max(0, (ai?.start ?? 0) + 1))
-  const [made, setMade] = useState<number[]>([]) // AI pictures made here, newest last
+  const [prompt, setPrompt] = useState(blankPicturePrompt)
+  const [generated, setGenerated] = useState<{ id: number; img: HTMLImageElement } | null>(null)
   const [bg, setBg] = useState<{ id: number; img: HTMLImageElement } | null>(null)
   const [logo, setLogo] = useState<HTMLImageElement | null>(null)
   const [status, setStatus] = useState('')
@@ -138,7 +140,7 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
   useEffect(() => { if (!kit?.logo_media_id) { setLogo(null); return }; let live = true; void imageFrom(`/api/library/${kit.logo_media_id}/file`).then((i) => live && setLogo(i)).catch(() => undefined); return () => { live = false } }, [kit?.logo_media_id])
   useEffect(() => { if (source === 'library' && library === null) api.library().then(setLibrary).catch(() => setLibrary([])) }, [source, library])
   const noFaces = !!pictures?.no_faces
-  const sources = SOURCES.filter((s) => (s.key !== 'frame' || (recording && !noFaces)) && (s.key !== 'ai' || pictures?.configured))
+  const sources = SOURCES.filter((s) => (s.key !== 'frame' || (recording && !noFaces)) && (s.key !== 'ai' || pictures?.configured || pictures?.writing_model || window.__URPOST_DEMO__))
 
   // The speaker frame: grabbed once per moment, only when that source is chosen.
   useEffect(() => {
@@ -153,7 +155,7 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
   }, [source, recording, frameAt])
 
   const photo: { id: number; img: HTMLImageElement } | null =
-    source === 'frame' ? (frame ? { id: FRAME, img: frame.img } : null) : source === 'ai' || source === 'library' ? bg : null
+    source === 'frame' ? (frame ? { id: FRAME, img: frame.img } : null) : source === 'ai' ? generated : source === 'library' ? bg : null
   const { w, h } = SHAPES[shape]
   const [ready, setReady] = useState(false)
   useEffect(() => { let live = true; void Promise.all(ALL.map((t) => loadFonts(t.make(w, h)))).then(() => live && setReady(true)); return () => { live = false } }, [w, h])
@@ -176,14 +178,18 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
 
   const makeAi = () => run(async () => {
     setStatus('Making a picture. This takes about half a minute…')
-    const prompt = `A calm, beautiful background for a church social post with this line on it: “${words.trim().slice(0, 300)}”. Leave quiet space in the middle for the words.`
-    const r = await api.makePictures({ prompt, shape: SHAPES[shape].gen, count: 1 })
-    const m = r.items[0]
-    if (!m) throw new Error('The picture service sent nothing back')
-    setPictures(r)
-    setMade((x) => [...x, m.id])
-    setBg({ id: m.id, img: await imageFrom(`/api/library/${m.id}/file`) })
-    setStatus(`AI picture made. ${Math.max(0, r.monthly_cap - r.used)} left this month`)
+    try {
+      const r = await api.makePictures(pictureRequest(prompt, pictures, SHAPES[shape].gen, 1))
+      const m = r.items[0]
+      if (!m) throw new Error('The picture service sent nothing back')
+      setPictures(r)
+      setGenerated({ id: m.id, img: await imageFrom(`/api/library/${m.id}/file`) })
+      setPage(0); setPick(0)
+      setStatus('Image saved in the library. Choose the original or a layout below.')
+    } catch (error) {
+      setStatus('')
+      throw error
+    }
   })
 
   /** Saves the chosen look as a design. A grabbed frame goes up beside it and the server keeps it as a library picture. */
@@ -214,7 +220,7 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
       <div className="seg pp-sources" role="group" aria-label="Picture">
         {sources.map((s) => <button key={s.key} type="button" aria-pressed={source === s.key} onClick={() => { setSource(s.key); setPage(0); setPick(0); setStatus('') }}>{s.label}</button>)}
       </div>
-      <span className="faint">{SOURCES.find((s) => s.key === source)?.hint}.{noFaces && recording ? ' Speaker frames are off: the church chose pictures without faces (Settings › AI providers › Pictures).' : ''}{!pictures?.configured ? ' AI pictures need a key in Settings › AI providers › Pictures.' : ''}</span>
+      <span className="faint">{SOURCES.find((s) => s.key === source)?.hint}.{noFaces && recording ? ' Speaker frames are off: the church chose pictures without faces (Settings › AI providers › Pictures).' : ''}{!window.__URPOST_DEMO__ && !pictures?.configured ? ' AI pictures need a key in Settings › AI providers › Pictures.' : ''}</span>
       {source === 'frame' && (
         <div className="cluster">
           <button type="button" className="btn sm" disabled={!frame} onClick={() => setFrameAt(Math.max(0, frameAt - 5))}>5 s earlier</button>
@@ -223,9 +229,16 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
         </div>
       )}
       {source === 'ai' && (
-        <div className="cluster">
-          <button type="button" className="btn sm primary" disabled={busy || !words.trim()} onClick={() => void makeAi()}><Icon name="spark" size={16} />{made.length ? 'Make a different AI picture' : 'Make an AI picture'}</button>
-          {pictures && <span className="faint">{Math.max(0, pictures.monthly_cap - pictures.used)} of {pictures.monthly_cap} left this month{pictures.no_faces ? ' · no faces' : ''}</span>}
+        <div className="stack-s">
+          <PicturePrompt value={prompt} settings={pictures} words={words} busy={busy} change={next => { if (next.text !== prompt.text || next.brand !== prompt.brand) { setGenerated(null); setStatus('') }; setPrompt(next) }} />
+          <div className="cluster">
+            <button type="button" className="btn sm primary" disabled={busy || !canGenerate(prompt, pictures, 1)} onClick={() => void makeAi()}><Icon name="spark" size={16} />{generated ? 'Make a different AI picture' : 'Make an AI picture'}</button>
+            {pictures?.configured && <span className="faint">{Math.max(0, pictures.monthly_cap - pictures.used)} left this month{pictures.no_faces ? ' · no faces' : ''}</span>}
+          </div>
+          {generated && <details className="workspace-fold"><summary>Original image</summary>
+            <img className="pp-now" src={generated.img.src} alt={prompt.text.trim()} />
+            <button type="button" className="btn sm" disabled={busy} onClick={() => void run(async () => { const r = await use(generated.id); await onUsed(r.latest_rev) })}>Use original without a layout</button>
+          </details>}
         </div>
       )}
       {source === 'library' && (library === null ? <Skeleton rows={1} height={80} /> : (

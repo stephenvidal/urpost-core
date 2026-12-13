@@ -1,6 +1,7 @@
 import '../design/fonts'
+import { blankPicturePrompt, canGenerate, PicturePrompt, pictureRequest } from './PicturePrompt'
 import { type PointerEvent as RPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError, type BrandKit, type DesignFull, type Media, type TemplateRow } from '../api'
+import { api, ApiError, type BrandKit, type DesignFull, type Media, type PictureView, type TemplateRow } from '../api'
 import {
   box, describe, type Doc, exportJpeg, fontOf, FONTS, hit, type ImageLayer, imageLayer, type Images, type Layer, loadFonts, newId, render,
   shapeLayer, type ShapeLayer, SIZES, SWATCHES, TEMPLATES, ARTISTIC, type TextLayer, textLayer, withKit, SLOTS, type Slot,
@@ -957,35 +958,37 @@ function ReadableNote({ hard, on, onFix, onToggle, show }: { hard: Hard[]; on: b
 /** A background picture made by the church's AI pictures service (Settings › AI providers › Pictures). */
 function AiBackground({ doc, onUse }: { doc: Doc; onUse: (id: number) => void }) {
   const [open, setOpen] = useState(false)
-  const [ready, setReady] = useState<boolean | null>(null)
-  const [prompt, setPrompt] = useState('')
+  const [settings, setSettings] = useState<PictureView | null>(null)
+  const [prompt, setPrompt] = useState(blankPicturePrompt)
   const [made, setMade] = useState<Media[]>([])
   const [err, setErr] = useState('')
   const { busy, run } = useDo()
-  useEffect(() => { if (open && ready === null) void api.pictures().then((p) => setReady(p.configured)).catch(() => setReady(false)) }, [open, ready])
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    void api.pictures().then(d => { if (active) setSettings(d) }).catch(() => { if (active) setErr('Could not load picture settings. Close and reopen to try again.') })
+    return () => { active = false }
+  }, [open])
   const shape = doc.w > doc.h * 1.2 ? 'landscape' : doc.h > doc.w * 1.2 ? 'portrait' : 'square'
   const make = async () => {
     setErr('')
-    try { const r = await api.makePictures({ prompt: prompt.trim(), shape, count: 2 }); setMade(r.items) } catch (e) { setErr(e instanceof ApiError ? e.message : 'The picture service did not answer') }
+    try { const r = await api.makePictures(pictureRequest(prompt, settings, shape, 2)); setMade(r.items); setSettings(r) } catch (e) { setErr(e instanceof ApiError ? e.message : 'The picture service did not answer') }
   }
   if (!open) return <button className="btn sm quiet" onClick={() => setOpen(true)}><Icon name="spark" size={18} />Make a background with AI</button>
   return (
     <div className="field ai-bg"><span>Make a background with AI</span>
-      {ready === false ? <p className="faint" style={{ margin: 0 }}>AI pictures aren't set up yet. An Admin adds a key in Settings › AI providers › Pictures.</p> : (
-        <>
-          <input className="input" value={prompt} placeholder="e.g. sunrise over hills, warm gold light" onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && prompt.trim().length > 2) void run(make) }} />
-          <div className="cluster">
-            <button className="btn sm primary" disabled={busy || prompt.trim().length < 3 || !ready} onClick={() => void run(make)}>{busy ? 'Making…' : 'Make two'}</button>
-            <button className="btn sm quiet" onClick={() => setOpen(false)}>Close</button>
-          </div>
-          <p className="faint" style={{ margin: 0 }}>No words go in the picture; your text stays on top. Each one counts toward the monthly limit.</p>
-          {err && <p className="notice bad" style={{ margin: 0 }}>{err}</p>}
-          {made.length > 0 && (
-            <div className="ai-bg-grid">
-              {made.map((m) => <button key={m.id} onClick={() => onUse(m.id)} aria-label="Use this background"><img src={`/api/library/${m.id}/file`} alt={m.title} /></button>)}
-            </div>
-          )}
-        </>
+      {settings && !settings.configured && !window.__URPOST_DEMO__ && <p className="faint">An Admin can connect a picture service in Settings › AI providers › Pictures.</p>}
+      <PicturePrompt value={prompt} settings={settings} busy={busy} change={next => { if (next.text !== prompt.text || next.brand !== prompt.brand) setMade([]); setPrompt(next) }} />
+      <div className="cluster">
+        <button type="button" className="btn sm primary" disabled={busy || !canGenerate(prompt, settings, 2)} onClick={() => void run(make)}>{busy ? 'Making…' : 'Make two'}</button>
+        <button type="button" className="btn sm quiet" disabled={busy} onClick={() => { setOpen(false); setSettings(null); setErr('') }}>Close</button>
+      </div>
+      {settings?.configured && <p className="faint">{Math.max(0, settings.monthly_cap - settings.used)} pictures left this month. Each request makes two.</p>}
+      {err && <p className="notice bad">{err}</p>}
+      {made.length > 0 && (
+        <div className="ai-bg-grid">
+          {made.map((m) => <button key={m.id} type="button" onClick={() => onUse(m.id)} aria-label="Use this background"><img src={`/api/library/${m.id}/file`} alt={m.title} /></button>)}
+        </div>
       )}
     </div>
   )

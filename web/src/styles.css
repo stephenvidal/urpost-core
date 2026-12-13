@@ -868,6 +868,13 @@ a.btn { text-decoration: none; color: var(--ink); } a.btn.primary { color: var(-
 .layout-strip button { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; color: var(--ink2); font-size: 0.75rem; font-weight: 600; text-align: left; }
 .layout-strip button[aria-pressed='true'] { border-color: var(--brand-raw); }
 .layout-strip canvas { width: 100%; border-radius: 8px; display: block; }
+.picture-prompt { min-width: 0; }
+.picture-prompt .workspace-fold { padding: 10px 12px; }
+.picture-review { padding: 14px; border-radius: var(--r-m); background: var(--surface2); }
+.picture-review > .spread > strong { color: var(--brand-ink); }
+.picture-review summary { cursor: pointer; font-weight: 650; }
+.picture-prompt .faint, .picture-review .muted { margin: 0; overflow-wrap: anywhere; }
+.picture-prompt-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); margin: 4px 0 10px; font-size: .94rem; line-height: 1.5; }
 .ai-bg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ai-bg-grid button { padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: var(--surface2); position: relative; }
 .ai-bg-grid button[aria-pressed='true'] { border-color: var(--brand-raw); }

@@ -65,6 +65,31 @@ def week(desktop, phone):
     expect(phone.get_by_role("button", name="Review revision 1")).to_have_count(1)
 
 
+def review_prompt(page):
+    requests = []
+    page.on("request", lambda req: requests.append(req.url) if req.url.endswith(("/enhance", "/generate")) else None)
+    button(page, "Create").click()
+    button(page, "Files").click()
+    button(page, "Make a picture").click()
+    box = page.get_by_role("textbox", name="Image prompt", exact=True)
+    expect(box).to_have_value("")
+    original = "Two blue cups, side by side.\nShow both handles."
+    box.fill(original)
+    button(page, "Enhance prompt").click()
+    button(page, "Decline").click()
+    expect(box).to_have_value(original)
+    button(page, "Enhance prompt").click()
+    button(page, "Accept").wait_for()
+    assert box.input_value() != original
+    edited = "Two blue cups, both handles facing right."
+    box.fill(edited)
+    button(page, "Accept").click()
+    expect(box).to_have_value(edited)
+    page.get_by_text("Preview exact prompt", exact=True).click()
+    assert page.locator(".picture-prompt-text").inner_text() == edited + "\n\nNo text, letters, numbers, logos or watermarks."
+    assert len(requests) == 2 and all(url.endswith("/enhance") for url in requests)
+
+
 def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -89,9 +114,10 @@ def main():
 
                 dates(page(390, "producer"), page(1440, "owner"))
                 week(page(1440, "owner"), page(390, "owner"))
+                review_prompt(page(390, "owner"))
                 assert not errors, errors
                 browser.close()
-                print("Passed phone-to-desktop planning and desktop-to-phone selective scheduling.")
+                print("Passed phone-to-desktop planning, selective scheduling and prompt review.")
         finally:
             process.terminate()
             process.wait(timeout=15)

@@ -185,9 +185,13 @@ export type TryBody = { provider?: string; api_key?: string; base_url?: string; 
 export type ModelList = { models: string[]; live: boolean; note: string }
 export type TryResult = { ok: boolean; message: string }
 
+export type PictureBrief = { prompt: string; use_brand_colors: boolean; expected_rules: string }
+export type PictureSuggestion = { prompt: string; usage: { model: string; cost: number } }
+
 export type PictureView = {
   configured: boolean; key_tail: string; base_url: string; model: string
-  no_faces: boolean; monthly_cap: number; used: number; max_count: number
+  no_faces: boolean; no_text: boolean; guidelines: string; rules: string; brand_rule: string; writing_model: string | null
+  monthly_cap: number; used: number; max_count: number
 }
 
 export type Media = {
@@ -630,9 +634,10 @@ export const api = {
   undoPlan: (id: number) => call<AskPlan>('POST', `/api/ask/plans/${id}/undo`),
   dismissPlan: (id: number) => call<AskPlan>('POST', `/api/ask/plans/${id}/dismiss`),
   pictures: () => call<PictureView>('GET', '/api/studio/images'),
-  savePictures: (b: { api_key?: string; base_url?: string; model?: string; no_faces?: boolean; monthly_cap?: number }) => call<PictureView>('PUT', '/api/studio/images', b),
+  savePictures: (b: { api_key?: string; base_url?: string; model?: string; no_faces?: boolean; no_text?: boolean; guidelines?: string; monthly_cap?: number }) => call<PictureView>('PUT', '/api/studio/images', b),
   removePictureKey: () => call<PictureView>('DELETE', '/api/studio/images/key'),
-  makePictures: (b: { prompt: string; shape: string; count: number }) => call<PictureView & { items: Media[] }>('POST', '/api/studio/images/generate', b),
+  enhancePicturePrompt: (b: PictureBrief) => call<PictureSuggestion>('POST', '/api/studio/images/enhance', b),
+  makePictures: (b: PictureBrief & { shape: string; count: number }) => call<PictureView & { items: Media[] }>('POST', '/api/studio/images/generate', b),
   archive: (id: number) => call<Content>('POST', `/api/content/${id}/archive`),
   restore: (id: number) => call<Content>('POST', `/api/content/${id}/restore`),
   deleteContent: (id: number) => call<{ ok: boolean; files_removed: number; files_kept: number }>('DELETE', `/api/content/${id}`),

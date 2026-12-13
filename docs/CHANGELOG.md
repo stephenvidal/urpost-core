@@ -3,6 +3,8 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- [Promote the cumulative picture release once](modules/ops.md#promote-the-cumulative-picture-release-once-dec-13-2026).
+- [Review image prompts in place and see every guideline](modules/studio.md#review-image-prompts-in-place-and-see-every-guideline-dec-13-2026).
 - [Keep ordered lookups inside the organization scope](modules/org.md#keep-ordered-lookups-inside-the-organization-scope-dec-13-2026).
 - [Verify downloads and expedite the workspace rollout](modules/ops.md#verify-downloads-and-expedite-the-workspace-rollout-dec-13-2026).
 - [Refresh the weekly review across devices](modules/publishing.md#refresh-the-weekly-review-across-devices-dec-13-2026).

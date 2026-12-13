@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { blankPicturePrompt, canGenerate, PicturePrompt, pictureRequest } from './PicturePrompt'
 import { lazy, useEffect, useRef, useState } from 'react'
 import { aiOf, ApiError, api, type Blocker, can, type DesignRow, getTranscript, type Job, type Media, type Transcript } from '../api'
 import { nextService, STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
@@ -583,7 +584,7 @@ function MakeSheet({ onClose, onMade }: { onClose: () => void; onMade: () => Pro
   const { me, go } = useStore()
   const info = useLoad(() => api.pictures())
   const { busy, run } = useDo()
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useState(blankPicturePrompt)
   const [shape, setShape] = useState('landscape')
   const [count, setCount] = useState(2)
   const [made, setMade] = useState<Media[]>([])
@@ -591,11 +592,10 @@ function MakeSheet({ onClose, onMade }: { onClose: () => void; onMade: () => Pro
   const left = d ? Math.max(0, d.monthly_cap - d.used) : 0
   return (
     <Sheet title="Make a picture" eyebrow="Backgrounds" onClose={onClose}>
-      {d && !d.configured && (
+      {d && !d.configured && !window.__URPOST_DEMO__ && (
         <Notice tone="warn">No picture service is set up yet. {can(me, 'library.settings') ? <button className="link-btn" onClick={() => { onClose(); go('pictures') }}>Add the key in Settings</button> : 'Ask an owner or admin to add it in Settings.'}</Notice>
       )}
-      <p className="muted">Describe a scene, light or texture in your own words. Your brand colours are added, and there is no lettering: words go on in the designer.{d?.no_faces ? ' Your setting allows only backgrounds and typography, so no people.' : ''}</p>
-      <Field label="What should it look like?"><textarea className="input" rows={3} maxLength={600} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Golden light over a quiet hillside at dawn" /></Field>
+      <PicturePrompt value={prompt} settings={d} busy={busy} change={next => { if (next.text !== prompt.text || next.brand !== prompt.brand) setMade([]); setPrompt(next) }} />
       <div className="seg" role="group" aria-label="Shape">
         {SHAPES.map((s) => <button key={s.id} aria-pressed={shape === s.id} onClick={() => setShape(s.id)}>{s.label}</button>)}
       </div>
@@ -604,8 +604,8 @@ function MakeSheet({ onClose, onMade }: { onClose: () => void; onMade: () => Pro
       </div>
       {d && <span className="faint">{d.used} of {d.monthly_cap} pictures used this month. {left === 0 ? 'The limit is reached.' : ''}</span>}
       <div className="cluster">
-        <button className="btn primary" disabled={busy || !d?.configured || prompt.trim().length < 3 || count > left}
-          onClick={async () => { const r = await run(() => api.makePictures({ prompt: prompt.trim(), shape, count }), 'Made'); if (r) { setMade(r.items); await Promise.all([info.reload(), onMade()]) } }}>
+        <button className="btn primary" disabled={busy || !canGenerate(prompt, d, count)}
+          onClick={async () => { const r = await run(() => api.makePictures(pictureRequest(prompt, d, shape, count)), 'Made'); if (r) { setMade(r.items); await Promise.all([info.reload(), onMade()]) } }}>
           {busy ? 'Making…' : `Make ${count}`}
         </button>
       </div>

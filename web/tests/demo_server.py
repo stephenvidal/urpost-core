@@ -5,6 +5,7 @@ Use --preview only behind a private cloud preview. All changes affect the sample
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -156,6 +157,12 @@ def seed_teaching(c, app):
 
 
 def answer(system, user):
+    if "Improve a single image prompt" in system:
+        prompt = json.loads(user)["prompt"].strip()
+        # Simulate an editable suggestion offline. This file is excluded from the production image.
+        detail = "Keep the subject in clear focus with precise edges, visible surface detail and balanced spacing."
+        suggestion = prompt + (" " if prompt.endswith((".", "?", "!")) else ". ") + detail
+        return {"prompt": suggestion if len(suggestion) <= 600 and detail not in prompt else prompt}
     if "selecting exact moments" in system:
         return {"moments": [{"first": 3, "last": 4, "question": 3}, {"first": 0, "last": 1, "question": 0},
                             {"first": 4, "last": 5, "question": 1}]}
@@ -235,6 +242,9 @@ def main():
             if request.cookies.get(COOKIE) not in sessions.values():
                 response.set_cookie(COOKIE, sessions["owner"], httponly=True, samesite="lax")
             return response
+        if path.startswith("/api/studio/images") and request.method not in ("GET", "HEAD") and not (
+                path == "/api/studio/images/enhance" and request.method == "POST"):
+            return JSONResponse({"detail": "The demo can suggest wording only."}, status_code=403)
         if path.startswith(("/api/connect", "/api/share/", "/api/oauth", "/api/offsite")) or (
                 request.method not in ("GET", "HEAD") and path.startswith(("/api/auth/", "/api/people", "/api/channels", "/api/addon", "/api/streambox",
                 "/api/broadcasts", "/api/ask/ai", "/api/images", "/api/alerts/", "/api/backups", "/api/live", "/api/setup"))):

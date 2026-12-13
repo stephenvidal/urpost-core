@@ -62,3 +62,7 @@ Build the app first. With Python Playwright, Chromium, ffmpeg and the server env
 ## Verify downloads and expedite the workspace rollout (Dec 13, 2026)
 
 The image build retries interrupted reference downloads and requires the pinned SHA-256 before adding the file to the production image. The Cinematic asset downloader retries truncated transfers as well. Hermes task 017 describes a single promotion for the workspace squash commit, only after a successful release job and staging checks. It makes no persistent timer changes. Compare the exact deployment SHA with both health endpoints and check the backup, rollback state and upcoming services after the switch.
+
+## Promote the cumulative picture release once (Dec 13, 2026)
+
+Task 018 applies the approved one-time promotion procedure to the exact cumulative release that added 018. The 017 target expires when main advances. Both requests leave the deployment timers and protections intact.

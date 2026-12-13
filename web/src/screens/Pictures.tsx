@@ -8,8 +8,9 @@ export function PicturesScreen() {
   const { busy, run } = useDo()
   return (
     <>
-      <PageHead title="AI pictures" lede="The service that makes backgrounds for thumbnails and posts. Your own key, a monthly limit, and an option for no faces." />
-      {!v.data ? <Skeleton rows={2} height={120} /> : <Form key={v.data.key_tail + v.data.model + v.data.base_url} d={v.data} busy={busy}
+      <PageHead title="AI pictures" lede="Choose a picture service, set a monthly limit and manage the guidelines everyone sees before generating." />
+      {window.__URPOST_DEMO__ ? <Notice>Try Enhance prompt in Create › Files › Make a picture. Suggestions are simulated here. Keys and image generation are disabled.</Notice> :
+        !v.data ? <Skeleton rows={2} height={120} /> : <Form key={v.data.key_tail + v.data.model + v.data.base_url} d={v.data} busy={busy}
         onSave={(b) => run(async () => { await api.savePictures(b); await v.reload() }, 'Saved')}
         onRemove={() => { if (window.confirm('Remove the picture service key? Pictures already made stay in the library.')) void run(async () => { await api.removePictureKey(); await v.reload() }, 'Key removed') }} />}
     </>
@@ -18,6 +19,8 @@ export function PicturesScreen() {
 
 function Form({ d, busy, onSave, onRemove }: { d: PictureView; busy: boolean; onSave: (b: Parameters<typeof api.savePictures>[0]) => Promise<unknown>; onRemove: () => void }) {
   const [f, setF] = useState({ key: '', base: d.base_url, model: d.model, cap: String(d.monthly_cap) })
+  const [guidelines, setGuidelines] = useState(d.guidelines || '')
+  const [noText, setNoText] = useState(d.no_text ?? true)
   return (
     <>
       <Section title="Picture service">
@@ -33,6 +36,17 @@ function Form({ d, busy, onSave, onRemove }: { d: PictureView; busy: boolean; on
             <button className="btn primary" disabled={busy}>Save</button>
             {d.configured && <button type="button" className="btn quiet danger" disabled={busy} onClick={onRemove}>Remove the key</button>}
           </div>
+        </form>
+      </Section>
+      <Section title="Picture guidelines">
+        <p className="muted">Use this for rules that should apply to every picture. Leave it blank to let each writer choose the subject and style. Saved brand colours are optional for each request.</p>
+        <form className="stack-s" onSubmit={e => { e.preventDefault(); void onSave({ guidelines: guidelines.trim(), no_text: noText }) }}>
+          <Field label="Shared guidelines (optional)">
+            <textarea className="textarea mid" rows={3} maxLength={1000} value={guidelines} onChange={e => setGuidelines(e.target.value)} />
+          </Field>
+          <span className="faint">Your team and picture provider see these guidelines. Enhance prompt also sends them to the writing provider. Keep private details out.</span>
+          <label className="check"><input type="checkbox" checked={noText} disabled={busy} onChange={e => setNoText(e.target.checked)} />Keep text, numbers, logos and watermarks out of the image</label>
+          <div><button type="submit" className="btn" disabled={busy || (guidelines.trim() === d.guidelines && noText === d.no_text)}>Save picture guidelines</button></div>
         </form>
       </Section>
       <Section title="People in pictures">
