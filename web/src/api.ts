@@ -31,6 +31,7 @@ export type Revision = {
 export type ThumbnailSettings = { upcoming_thumbnail_id: number | null; version: number }
 export type CoversUpdate = { expected_rev: number; upcoming_mode?: 'inherit' | 'custom' | 'leave_unchanged'; upcoming_thumbnail_id?: number | null; thumbnail_default_version?: number; replay_thumbnail_id?: number | null }
 export type Content = {
+  format?: string | null
   id: number
   kind: 'post' | 'broadcast'
   title: string
@@ -212,7 +213,9 @@ export type DesignRow = { id: number; name: string; width: number; height: numbe
 export type BrandKit = { colors: { primary: string; accent: string; light: string; dark: string }; heading_font: string; body_font: string; logo_media_id: number | null; saved: boolean; updated_at: string | null }
 export type TemplateRow = { id: number; name: string; width: number; height: number; doc: Doc; created_by: number | null; created_at: string; updated_at?: string; version?: number; used_by?: number; can_change?: boolean }
 export type DesignFull = DesignRow & { doc: Doc }
+export type Website = { publish: boolean; category: number | null; featured: boolean }
 export type Delivery = {
+  website?: "draft" | "publish" | null
   channel_id: number
   status: 'sending' | 'sent' | 'failed' | 'skipped' | 'unknown'
   url: string | null
@@ -221,6 +224,7 @@ export type Delivery = {
   sent_at: string | null
 }
 export type Entry = {
+  website?: Website | null
   id: number
   content_id: number
   rev: number | null
@@ -662,7 +666,7 @@ export const api = {
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),
   calendar: () => call<Entry[]>('GET', '/api/calendar'),
-  schedule: (b: { content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
+  schedule: (b: { website?: Website; content_id: number; rev: number; scheduled_at: string; destinations: number[]; privacy?: string }) =>
     call<Entry & { warnings?: string[] }>('POST', '/api/calendar', b),
   acknowledgeEntry: (id: number, undo = false) => call<Entry>('POST', `/api/calendar/${id}/acknowledge`, { undo }),
   retryEntry: (id: number) => call('POST', `/api/calendar/${id}/retry`),

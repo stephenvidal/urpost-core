@@ -228,6 +228,7 @@ class CalendarEntry(Base):
     scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     destinations: Mapped[list] = mapped_column(JSON, default=list)  # channel ids
     privacy: Mapped[str] = mapped_column(String(20), default="public")  # who can watch a YouTube video; live broadcasts too
+    website: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # revision-specific WordPress delivery intent
     # scheduled | publishing | published | partial | failed | held (missed its time by over 2 h) | cancelled
     status: Mapped[str] = mapped_column(String(20), default="scheduled")
     note: Mapped[str | None] = mapped_column(Text, nullable=True)

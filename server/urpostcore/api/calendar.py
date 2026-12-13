@@ -16,7 +16,14 @@ from .content import find_revision
 router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 
 
+class Website(BaseModel):
+    publish: bool = False
+    category: int | None = Field(default=None, ge=1, le=2_147_483_647)
+    featured: bool = False
+
+
 class EntryIn(BaseModel):
+    website: Website | None = None
     content_id: int
     rev: int
     scheduled_at: datetime
@@ -49,11 +56,11 @@ def _rows(auth: Auth, entries: list[CalendarEntry]) -> list[dict]:
     return [{
         "id": e.id, "content_id": e.content_id, "rev": revisions.get(e.revision_id),
         "scheduled_at": as_utc(e.scheduled_at).isoformat(), "destinations": e.destinations, "status": e.status,
-        "note": e.note, "acknowledged_at": as_utc(e.acknowledged_at).isoformat() if e.acknowledged_at else None, "live": e.id in live,
+        "website": e.website, "note": e.note, "acknowledged_at": as_utc(e.acknowledged_at).isoformat() if e.acknowledged_at else None, "live": e.id in live,
         "deliveries": [
             {
                 "channel_id": d.channel_id, "status": d.status, "url": d.url, "error": d.error, "attempts": d.attempts,
-                "sent_at": as_utc(d.sent_at).isoformat() if d.sent_at else None,
+                "website": (d.detail or {}).get("website"), "sent_at": as_utc(d.sent_at).isoformat() if d.sent_at else None,
             }
             for d in deliveries[e.id]
         ],
@@ -150,6 +157,25 @@ def _fills_slot(auth: Auth, content: ContentItem, e: CalendarEntry) -> None:
             return
 
 
+def _website(auth, request, r, dest, body):
+    from ..platforms import ProviderError
+    from ..security import can
+    from ..website import check
+    ids = [i for i in dest if (ch := auth.scope.get(Channel, i)) and ch.provider == "wordpress"]
+    if not ids:
+        if body:
+            raise HTTPException(422, "Select a website first.")
+        return None
+    opts = (body or Website()).model_dump()
+    if opts["publish"] and not can(auth.role, "content.approve"):
+        raise HTTPException(403, "An Owner or Admin must confirm public website delivery.")
+    try:
+        check(auth.scope, request.app.state.settings, auth.scope.get(ContentItem, r.content_id), r, opts)
+    except ProviderError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {**opts, "revision": r.id, "channels": ids, "approved_by": auth.user.id if opts["publish"] else None}
+
+
 @router.post("", status_code=201)
 def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("schedule.edit"))):
     auth.scope.lock_content(body.content_id)  # a double tap waits here, then is refused as already scheduled
@@ -173,8 +199,11 @@ def schedule(body: EntryIn, request: Request, auth: Auth = Depends(require("sche
         CalendarEntry(
             content_id=body.content_id, revision_id=r.id, scheduled_at=_aware(body.scheduled_at),
             destinations=dest, privacy=body.privacy, created_by=auth.user.id,
+            website=_website(auth, request, r, dest, body.website),
         )
     )
+    if e.website:
+        auth.scope.audit("website.schedule", str(e.id), **e.website)
     if live:
         bcaster.sync_entry(auth.scope, e).privacy = body.privacy
         _fills_slot(auth, content, e)
@@ -196,6 +225,12 @@ def change(entry_id: int, body: EntryPatch, request: Request, auth: Auth = Depen
         raise HTTPException(404, "Not found")
     if e.status not in ("scheduled", "held"):
         raise HTTPException(409, f"A {e.status} entry can't be changed")
+    from ..security import can
+    if (e.website or {}).get("publish") and body.status != "cancelled" and (
+            not can(auth.role, "content.approve") or
+            (body.rev is not None and auth.scope.get(Revision, e.revision_id).rev != body.rev) or
+            (body.destinations is not None and set(body.destinations) != set(e.destinations))):
+        raise HTTPException(409, "Public website intent is tied to its version and channels. Cancel and schedule again.")
     if body.rev is not None:
         e.revision_id = _approved_revision(auth, e.content_id, body.rev).id
         _needs_files_here(auth, e.content_id, auth.scope.get(Revision, e.revision_id))
@@ -205,6 +240,10 @@ def change(entry_id: int, body: EntryPatch, request: Request, auth: Auth = Depen
         e.destinations = _channels(auth, body.destinations)
         if auth.scope.one(Broadcast, Broadcast.entry_id == e.id):
             _live_channels(request, auth, e.destinations)
+    if body.status != "cancelled" and (body.rev is not None or body.destinations is not None):
+        still_website = any((ch := auth.scope.get(Channel, i)) and ch.provider == "wordpress" for i in e.destinations)
+        options = Website.model_validate(e.website or {}) if still_website else None
+        e.website = _website(auth, request, auth.scope.get(Revision, e.revision_id), e.destinations, options)
     if body.status is not None:
         if body.status not in ("scheduled", "cancelled"):
             raise HTTPException(422, "Status can only be set to scheduled or cancelled")

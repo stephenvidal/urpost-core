@@ -43,3 +43,9 @@ Test with multiple Test destinations. Give one a receipt, one an unknown result 
 ## Select individual approved drafts for scheduling (Dec 13, 2026)
 
 The weekly studio takes a pinned list of post revisions, channels and timezone-aware dates. It checks the current transcript, account role, every channel, duplicate entries and approved versions again inside the write transaction. A rejected or unfinished item outside the selection has no impact. Test an approved quote next to an unrendered clip and verify that only the quote is booked.
+
+## Schedule a WordPress article with its own receipt (Dec 13, 2026)
+
+Channels → Website (WordPress) accepts a direct HTTPS site URL, username and application password. Give a dedicated user only the permissions needed. Check login pins the identity to that URL and user. No redirects or private network addresses. The weekly studio sends approved articles as drafts. Calendar lets you choose a category ID and the picture attached to the approved revision. The media library of a website may expose uploaded pictures even for a draft. An Owner or Admin must explicitly choose public delivery for that exact revision. Other post types and protected recordings cannot go to WordPress.
+
+A stable slug and a durable create marker let retries find a post after a lost response. A retry that cannot resolve an uncertain create stops with a warning. Check the REST result, drafts and trash before proceeding. Publishing from a matching draft replaces its content with the approved revision. It never silently changes a published post back to a draft. A different urPost revision has a different slug. Receipts keep draft and public delivery distinct. Staging still needs a real disposable WordPress installation and application password.

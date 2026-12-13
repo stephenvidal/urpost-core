@@ -50,7 +50,7 @@ def providers(request: Request, auth: Auth = Depends(current)):
     posts, live = request.app.state.publisher.providers, request.app.state.broadcaster.providers
     return [
         {"key": k, "label": (posts.get(k) or live[k]).label, "posts": k in posts, "live": k in live,
-         "fields": list(getattr(live.get(k), "fields", ("token",)))}
+         "fields": list(getattr(live.get(k) or posts.get(k), "fields", ("token",)))}
         for k in dict.fromkeys([*posts, *live])
     ]
 
@@ -67,7 +67,7 @@ def add_channel(body: ChannelIn, request: Request, auth: Auth = Depends(require(
     login = {**({"token": body.token} if body.token else {}), **{k: v for k, v in body.secrets.items() if v}}
     ch = auth.scope.add(
         Channel(
-            provider=body.provider, name=body.name, external_id=body.external_id,
+            provider=body.provider, name=body.name, external_id="" if body.provider == "wordpress" else body.external_id,
             sealed=request.app.state.box.seal(login) if login else "",
         )
     )

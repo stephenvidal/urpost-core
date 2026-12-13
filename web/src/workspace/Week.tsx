@@ -272,7 +272,7 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
     {selected.length > 0 && <button className="btn primary" disabled={busy || invalid} onClick={() => setConfirm(true)}>Review selected dates</button>}
     {reviewing && <ReviewSheet startId={reviewing} single onClose={() => { setReviewing(null); void reload() }} />}
     {confirm && <Sheet title="Confirm dates and channels" eyebrow={tz} onClose={() => setConfirm(false)}>
-      <Notice tone="warn">These approved posts will go to the selected channels at the times below. YouTube video visibility is public.</Notice>
+      <Notice tone="warn">These approved posts will go to the selected channels at the times below. YouTube video visibility is public. WordPress receives a draft.</Notice>
       {selected.map(v => <section className="stack-s" key={v.id}>
         <strong>{d.items.find(x => x.id === v.id)?.title} · Revision {v.rev}</strong>
         <span>{dateShort(v.at,tz)} · {timeOf(v.at,tz)}</span><span>{channels.filter(c => v.channels.includes(c.id)).map(c => c.name).join(', ')}</span>

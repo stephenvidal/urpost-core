@@ -128,6 +128,15 @@ def _rows(auth: Auth, items: list[ContentItem], *, all_items: bool = False, comp
     plans_by_id = {p["id"]: p for p in plans.rows(scope, selected, items if all_items else None)}
     placements = _placements(auth, items, {r.id: r.rev for r in revs})
     rows = [_render(c, by_content[c.id], approvals, names, placements.get(c.id), plans_by_id.get(c.plan_id)) for c in items]
+    from ..models import StudioOrigin
+    formats = {o.content_id: o.kind for o in scope.columns(StudioOrigin, *(
+        () if all_items else (StudioOrigin.content_id.in_([c.id for c in items]),)
+    ), fields=(StudioOrigin.content_id, StudioOrigin.kind))}
+    for row in rows:
+        row["format"] = formats.get(row["id"])
+        if not row["format"] and any(v["author_kind"] == "addon" and isinstance((v["data"] or {}).get("ai"), dict)
+                                     and v["data"]["ai"].get("part") == "article" for v in row["revisions"]):
+            row["format"] = "article"
     if compact:
         for row in rows:
             if len(row["revisions"]) < row["latest_rev"]:

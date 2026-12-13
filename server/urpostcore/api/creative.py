@@ -52,6 +52,10 @@ def _eligible(auth, request, c, rev, channels):
         return []
     out = []
     for channel in channels:
+        if channel.provider == "wordpress":
+            from ..website import article
+            if not article(auth.scope, c):
+                continue
         provider = request.app.state.publisher.providers.get(channel.provider)
         if not provider or provider.cannot(kind) or channel.status != "connected":
             continue
