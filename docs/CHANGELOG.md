@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 13, 2026
+- [Release and withdraw a searchable teaching](modules/library.md#release-and-withdraw-a-searchable-teaching-dec-13-2026).
 - [Schedule a WordPress article with its own receipt](modules/publishing.md#schedule-a-wordpress-article-with-its-own-receipt-dec-13-2026).
 - [Rehearse incidents and hand off a service](modules/live.md#rehearse-incidents-and-hand-off-a-service-dec-13-2026).
 - [Select individual approved drafts for scheduling](modules/publishing.md#select-individual-approved-drafts-for-scheduling-dec-13-2026).

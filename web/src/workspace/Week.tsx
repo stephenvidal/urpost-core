@@ -73,6 +73,7 @@ function StudioPanel({ id, rev, title }: { id: number; rev: number; title: strin
   if (!data) return <Skeleton />
   return <>
     <PageHead eyebrow={'Weekly studio · Revision ' + data.source.rev} title={data.title}>
+      {can(me,'content.approve') && <button className="btn" onClick={() => go('teaching', { content: id, rev })}>Teaching archive</button>}
       <button className="btn" onClick={() => go('service', { content: id, svc: 'after' })}>View service<Icon name="arrow" size={17} /></button>
     </PageHead>
     <Tabs label="Weekly studio" tabs={[{ id: 'moments', label: 'Source & drafts' }, { id: 'work', label: 'Review & schedule (' + data.items.length + ')' }]} value={tab} onChange={setTab} />
@@ -257,6 +258,8 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
           {incomplete && !x.stale && can(me,'jobs.create') && d.can_render && <button className="btn sm" disabled={busy} onClick={() => void render(x)}>{waiting(x) ? 'Cancel render' : x.job ? 'Resume render' : 'Make video'}</button>}
           {post && !x.stale && !x.approved && canReview && !incomplete && <button className="btn sm primary" onClick={() => setReviewing(x.id)}>Review revision {x.rev}</button>}
           <button className="btn sm" onClick={() => go('content', { content: x.id })}>Open post</button>
+          {x.approved && !x.stale && x.kind === 'newsletter' && <a className="btn sm primary" download href={'/api/teaching/letters/' + x.id + '/' + x.rev + '.eml'}>Download email draft</a>}
+          {x.approved && !x.stale && x.kind === 'article' && isScheduler && <button className="btn sm" onClick={() => go('services', {schedule: x.id})}>Website options</button>}
           {post && !x.approved && <AssignmentButton compact target={{ content: post }} />}
         </div>
         {x.approved && !x.stale && !x.entry && !x.eligible.length && <span className="muted">No connected channel can accept this format. Check channels or use an export.</span>}

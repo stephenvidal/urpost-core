@@ -48,6 +48,7 @@ export function CreateScreen() {
   if (writer) items.unshift(['spark', 'Weekly studio', 'Turn one recording into a week of posts, clips, graphics and study notes.', () => go('week')])
   if (can(me, 'schedule.edit')) items.push(['calendar', 'Plan a service', 'Set a date and prepare words, even before a recording arrives.', () => go('services', { schedule: true })])
   items.push(['image', 'Design a thumbnail', 'Open the studio with your saved looks and templates.', () => go('library', { studio: 'templates' })])
+  if (can(me, 'content.approve')) items.push(['library', 'Teaching archive', 'Release a recording with transcript search, captions, an article or podcast.', () => go('teaching')])
   const working = content.filter(c => !c.archived_at && !c.revisions.at(-1)?.approved).slice(0, 4)
   return <>
     <PageHead title="Create" eyebrow={me.org.name} lede="Start with a message, a recording or a date.">

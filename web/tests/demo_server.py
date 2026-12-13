@@ -31,7 +31,7 @@ from urpostcore.app import create_app
 from urpostcore.config import Settings
 from urpostcore.db import make_engine
 from urpostcore.deps import COOKIE
-from urpostcore.models import CalendarEntry, Delivery, now
+from urpostcore.models import Broadcast, CalendarEntry, Channel, ContentItem, Delivery, ServerState, now
 from urpostcore.scope import Scope
 
 PEOPLE = {"owner": "Jordan Ellis", "producer": "Naomi Taylor", "contributor": "Micah Reed"}
@@ -116,6 +116,44 @@ def seed(c, app):
     item("A reflection on hospitality", "Listening is one way we make room for each other.")
 
 
+def seed_teaching(c, app):
+    """One separate, narrated lesson. Never change a user's existing draft or approval."""
+    with app.state.session_factory() as db:
+        if db.get(ServerState, "sample_teaching"):
+            return
+        scope = Scope(db, 1)
+        if not scope.one(Channel, Channel.provider == "wordpress"):
+            scope.add(Channel(name="Church website · Sample draft", provider="wordpress", status="connected",
+                              external_id="https://example.org#1", external_name="Private demo · never delivered"))
+        for entry in scope.all(CalendarEntry, CalendarEntry.status == "published"):
+            b = scope.one(Broadcast, Broadcast.entry_id == entry.id)
+            if b and b.status == "scheduled" and scope.get(ContentItem, entry.content_id).title == "When we make room":
+                b.status, b.publish_at, b.started_at = "completed", entry.scheduled_at, entry.scheduled_at
+                b.ended_at, b.duration_s = entry.scheduled_at + timedelta(seconds=36), 36
+        db.commit()
+    if " flite " in subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True).stdout:
+        path = DATA / "narrated.mp4"
+        cues = []
+        for i, line in enumerate(LINES):
+            src = DATA / f"spoken{i}.txt"
+            src.write_text(line)
+            cues.append(f"flite=textfile={src.name}:voice=slt,aresample=48000,apad,atrim=duration=6[s{i}]")
+        cues.append("".join(f"[s{i}]" for i in range(len(LINES))) + "concat=n=6:v=0:a=1[a]")
+        subprocess.run([FFMPEG, "-loglevel", "error", "-y", "-i", "reflection.mp4", "-filter_complex", ";".join(cues),
+                        "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", path.name],
+                       check=True, cwd=DATA)
+        with path.open("rb") as f:
+            mid = ok(c.post("/api/library", files={"file": (path.name, f, "video/mp4")},
+                            data={"title": "The extra chair · synthetic narration", "kind": "recording"}))["id"]
+        transcript(c, mid, [dict(start=i*6, end=i*6+5.95, text=text) for i, text in enumerate(LINES)])
+        cid = ok(c.post("/api/content", json={"title": "The extra chair", "kind": "broadcast",
+                     "body": "A practice reflection on Luke 14 with a synthetic reading.", "media_id": mid}))["id"]
+        ok(c.post(f"/api/content/{cid}/revisions/1/approve"))
+    with app.state.session_factory() as db:
+        db.add(ServerState(key="sample_teaching", value={"ready": True}))
+        db.commit()
+
+
 def answer(system, user):
     if "selecting exact moments" in system:
         return {"moments": [{"first": 3, "last": 4, "question": 3}, {"first": 0, "last": 1, "question": 0},
@@ -154,6 +192,7 @@ def main():
             sessions[role] = c.cookies[COOKIE]
 
         c.cookies.set(COOKIE, sessions["owner"], domain="testserver.local", path="/")
+        seed_teaching(c, app)
         token_path = DATA / "demo-clip.key"
         if not token_path.is_file():
             token_path.write_text(make_token(c, scopes=["jobs.work", "media.read", "media.attach", "drafts.create"],
