@@ -56,7 +56,10 @@ def state():
 
 
 S = state(); CALLS = []
-DESCRIBED = {'task': 'describe', 'brand_rev': 2, 'titles': ['Let Faith Answer the Door', 'The Power That Lives in You', 'When Fear Knocks'],
+DESCRIBED = {'task': 'describe', 'brand_rev': 2,
+             'source': {'rev': 1, 'video_id': 5, 'recording_id': 5, 'recording': 'Sunday service', 'transcript_id': 22,
+                        'included': 34, 'omitted': 2, 'truncated': False, 'fingerprint': 'abc',
+                        'evidence': [{'start': 20, 'end': 29, 'text': 'When fear knocks, let faith answer the door.'}]}, 'titles': ['Let Faith Answer the Door', 'The Power That Lives in You', 'When Fear Knocks'],
              'text': 'From Acts 2, Pastor Ana shows how the same power that raised Christ lives in you, and what to do when fear knocks.\n\nWatch, then take one step of faith this week.',
              'gaps': [], 'avoid': [], 'tags': ['#Faith', '#Acts'], 'ai': {'configured': True, 'over_cap': False, 'spent': 0.02, 'monthly_cap': 2}}
 
@@ -144,7 +147,17 @@ try:
             assert sheet.get_by_label('Title').input_value() == 'Sunday service'  # the date's own title replaces the file name
             sheet.get_by_role('button', name='Write from the transcript').click(); page.wait_for_timeout(400)
             assert ('postai', 'describe') in CALLS
-            sheet.get_by_role('button', name='Let Faith Answer the Door').click()
+            sheet.get_by_text('Check the original words (1)').click()
+            sheet.get_by_role('button', name='0:20').click()
+            assert sheet.locator('audio').get_attribute('src') == '/api/library/5/file?inline=true#t=20,29'
+            shot(page, f'sources-{tag}')
+            sheet.get_by_role('button', name='Let Faith Answer the Door', exact=True).click()
+            sheet.get_by_role('button', name='Undo title').click()
+            assert sheet.get_by_label('Title').input_value() == 'Sunday service'
+            sheet.get_by_role('button', name='Let Faith Answer the Door', exact=True).click()
+            sheet.get_by_role('button', name='Use this description').click()
+            sheet.get_by_role('button', name='Undo description').click()
+            assert sheet.locator('textarea').first.input_value() == ''
             sheet.get_by_role('button', name='Use this description').click()
             assert sheet.get_by_label('Title').input_value() == 'Let Faith Answer the Door'
             assert sheet.get_by_label('Description').input_value().startswith('From Acts 2') and '#Faith #Acts' in sheet.get_by_label('Description').input_value()

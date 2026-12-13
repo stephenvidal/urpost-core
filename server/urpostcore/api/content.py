@@ -619,7 +619,7 @@ def covers(content_id: int, body: CoversIn, request: Request, auth: Auth = Depen
 
 
 @router.post("/{content_id}/clip", status_code=201)
-def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.create"))):
+def make_clip(content_id: int, body: ClipIn, request: Request, auth: Auth = Depends(require("jobs.create"))):
     """Queues the video for a clip post: this moment of its recording, cut and framed by the clips add-on.
     The video comes back as the post's next revision, which a person approves like any other."""
     c = _open(auth, content_id)
@@ -635,6 +635,9 @@ def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.
         raise HTTPException(422, f"A clip needs at least {int(CLIP_MIN_S)} seconds")
     if end - start > CLIP_MAX_S:
         raise HTTPException(422, "Keep clips under 3 minutes")
+    from .. import service_source
+    if not service_source.for_recording(auth.scope, rec.id, request.app.state.settings).allows(start, end):
+        raise HTTPException(409, "Choose a clip inside the reviewed start and end, outside every hidden section.")
     if "clip" not in addons.registered_kinds(auth.scope):
         raise HTTPException(409, "Turn on the Clips add-on first")
     subject = {"content_id": c.id, "recording_id": rec.id}

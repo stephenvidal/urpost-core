@@ -378,7 +378,9 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str,
     media_id = job["subject"]["media_id"]
     say("Reading the transcript", 0.05)
     info = client.get(f"/api/addon/media/{media_id}").raise_for_status().json()
-    segments = [s for s in _get_transcript(client, media_id, job.get("payload") or {}).get("segments", []) if s.get("text")]
+    doc = _get_transcript(client, media_id, job.get("payload") or {})
+    segments = [s for s in doc.get("segments", []) if s.get("text")]
+    limits = doc.get("limits")
     if not segments:
         raise AIError("The transcript has no speech in it, so there is nothing to draft from", retry=False)
     text = transcript_text(segments)
@@ -404,10 +406,18 @@ def handle(client: httpx.Client, job: dict, writer: Writer, org_name: str,
         except ValueError as e:
             raise AIError("The AI didn't answer in the expected format") from e
         titles, description, clips, notes = check(answer, segments, voice.get("opening_s") or 0, voice.get("avoid_words") or [])
+        if limits:
+            # A proposed clip may bridge a missing section even if its quoted sentence is present.
+            allowed = [c for c in clips if c["start"] >= limits["start"] and
+                       (limits["end"] is None or c["end"] <= limits["end"]) and
+                       not any(c["start"] < b and c["end"] > a for a, b in limits["hidden"])]
+            if len(allowed) != len(clips):
+                notes.append("Some clip suggestions crossed a cut or hidden section and were left out.")
+            clips = allowed
         result["notes"] = len(notes)
         if "video" in parts:
             video = client.post("/api/addon/drafts", json={
-                "title": titles[0], "body": description, "media_id": media_id,
+                "title": titles[0], "body": description, "media_id": None if limits else media_id,
                 "data": {"ai": {**base, "part": "video", "title_options": titles[1:], "notes": notes}},
             }).raise_for_status().json()
             made.append(video["content_id"])

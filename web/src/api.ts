@@ -53,8 +53,13 @@ export type PostAiStatus = { configured: boolean; over_cap: boolean; spent: numb
 /** One piece of AI writing, already checked by the server: gaps it left for facts, words the brand avoids, hashtags. */
 export type AiPiece = { text: string; gaps: string[]; avoid: string[]; tags: string[] }
 export type AiTask = 'write' | 'rewrite' | 'hooks' | 'hashtags' | 'versions' | 'describe'
-export type AiAsk = { task: AiTask; idea?: string; text?: string; how?: string; hint?: string; platforms?: Platform[]; content_id?: number; plan_id?: number; plan?: PlanBody; media_id?: number | null }
-export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; titles?: string[]; note?: string } & Partial<AiPiece>
+export type AiAsk = { task: AiTask; expected_rev?: number; idea?: string; text?: string; how?: string; hint?: string; platforms?: Platform[]; content_id?: number; plan_id?: number; plan?: PlanBody; media_id?: number | null }
+export type TranscriptSource = {
+  rev: number; video_id: number; recording_id: number; recording: string; transcript_id: number
+  included: number; omitted: number; truncated: boolean; fingerprint: string
+  evidence: { start: number; end: number; text: string }[]
+}
+export type AiAnswer = { task: AiTask; source?: TranscriptSource; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; titles?: string[]; note?: string } & Partial<AiPiece>
 /** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
 export type Airs =
   | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[]; privacy?: string }

@@ -162,7 +162,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
         }}>
           <Field label={service ? 'Title (on YouTube and Facebook)' : 'Title'}><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={service ? 100 : 300} required aria-label="Title" /></Field>
           <Field label={service ? 'Description' : 'Text'}><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={service ? 'Description' : 'Text'} rows={6} /></Field>
-          {service && <FromTranscript c={c} onTitle={setName} onDesc={setText} />}
+          {service && <FromTranscript key={last.rev} c={c} title={name} description={text} onTitle={setName} onDesc={setText} />}
           <AiTools text={text} setText={setText} ctx={{ content_id: c.id }} platforms={(c.content_plan?.channels ?? []) as Platform[]} />
           {c.kind === 'post' && <VersionsEditor text={text} versions={versions} setVersions={setVersions} platforms={(c.content_plan?.channels ?? []) as Platform[]} ctx={{ content_id: c.id }} />}
           {c.kind === 'post' && <PostPreview title={name} text={text} versions={versions} mediaId={last.media_id ?? c.media_id} at={when?.scheduled_at ?? c.plan?.at} platforms={previewOn} />}

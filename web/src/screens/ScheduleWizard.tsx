@@ -125,7 +125,7 @@ export function ScheduleWizard({ onClose, onClassic }: { onClose: () => void; on
         <div className="stack">
           <Field label="Title"><input className="input" value={title} maxLength={100} onChange={(e) => writeTitle(e.target.value)} /></Field>
           <Field label="Description"><textarea className="textarea" rows={6} value={desc} maxLength={5000} onChange={(e) => writeDesc(e.target.value)} /></Field>
-          <FromTranscript c={c} onTitle={writeTitle} onDesc={writeDesc} />
+          <FromTranscript key={c.latest_rev} c={c} title={title} description={desc} onTitle={writeTitle} onDesc={writeDesc} />
           <div className="stack-s">
             <span className="eyebrow">When</span>
             {!series.data ? <Skeleton rows={2} /> : (
