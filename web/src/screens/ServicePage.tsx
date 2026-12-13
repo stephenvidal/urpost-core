@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { aiOf, api, can, plainJobError, type Content, type Platform } from '../api'
-import { STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
+import { deliverySummary, STAGE_LABEL, STAGE_TONE, stageOf, useStore, type SvcPage } from '../store'
 import { Card, ChannelTag, Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Prose, Skeleton, Tabs, dateLong, timeOf, useDo, useLoad } from '../ui'
 import { AIDetails, ApproveHint, ArchiveZone, History, ServiceWhen } from './Content'
 import { CoverPanel } from './CoverPanel'
 import { WhatAirsEditor } from './WhatAirs'
+import { LinkedWords } from './PreparedWords'
 import { FromTranscript } from './FromTranscript'
 import { AiTools } from './PostAI'
 import { ShareButton } from './Share'
@@ -179,6 +180,7 @@ function OverviewLine({ ok, title, detail, onClick }: { ok: boolean; title: stri
 function Words({ c }: { c: Content }) {
   const { me, refresh } = useStore()
   const last = c.revisions[c.revisions.length - 1]
+  const [editRev, setEditRev] = useState(last.rev)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(last.body)
   const [name, setName] = useState(c.title)
@@ -190,11 +192,12 @@ function Words({ c }: { c: Content }) {
         {editing ? (
           <form className="stack" onSubmit={async (ev) => {
             ev.preventDefault()
-            if (await run(() => api.edit(c.id, text, name.trim() !== c.title ? { title: name.trim() } : {}), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
+            if (await run(() => api.edit(c.id, text, { expected_rev: editRev, ...(name.trim() !== c.title ? { title: name.trim() } : {}) }), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
           }}>
             <Field label="Title (on YouTube and Facebook)"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required aria-label="Title" /></Field>
             <Field label="Description"><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label="Description" rows={6} /></Field>
-            <FromTranscript c={c} onTitle={setName} onDesc={setText} />
+            <LinkedWords key={last.rev} c={c} title={name} description={text} onTitle={setName} onDesc={setText} />
+            <FromTranscript key={last.rev} c={c} title={name} description={text} onTitle={setName} onDesc={setText} />
             <AiTools text={text} setText={setText} ctx={{ content_id: c.id }} platforms={(c.content_plan?.channels ?? []) as Platform[]} />
             <p className="muted">Saving makes revision {last.rev + 1}. {last.approved ? 'It needs approval again; until then the approved version is what airs.' : 'An Admin approves once everything looks right.'}</p>
             <div className="cluster">
@@ -206,7 +209,7 @@ function Words({ c }: { c: Content }) {
           <>
             <span className="row-title">{c.title}</span>
             {last.body.trim() ? <Prose text={last.body} /> : <span className="faint">No description yet. Add one so viewers know what the service is about.</span>}
-            {mayEdit && <div><button className="btn" onClick={() => { setText(last.body); setName(c.title); setEditing(true) }}><Icon name="edit" size={18} />Edit the words</button></div>}
+            {mayEdit && <div><button className="btn" onClick={() => { setText(last.body); setName(c.title); setEditRev(last.rev); setEditing(true) }}><Icon name="edit" size={18} />Edit the words</button></div>}
           </>
         )}
       </Card>
@@ -239,16 +242,18 @@ function GoLive({ c, entryId, b, loaded, reload }: { c: Content; entryId: number
           <span className="go">Open<Icon name="chevron" size={16} /></span>
         </button>
       )}
-      <Card title="Where it goes" flush>
+      {deliverySummary(e) && <b>Revision {e.rev} · {deliverySummary(e)}</b>}
+      <Card title={ended ? 'Channel receipts' : 'Where it goes'} flush>
         <div className="list">
           {e.destinations.length === 0 && <div className="row"><span className="row-main"><span className="faint">No channel yet.</span></span></div>}
           {e.destinations.map((id) => {
             const ch = channels.find((x) => x.id === id)
-            const ok = ch?.status === 'connected'
+            const delivery = e.deliveries.find((d) => d.channel_id === id)
+            const ok = ended ? delivery?.status === 'sent' : ch?.status === 'connected'
             return (
               <div className="row" key={id}>
                 <Glyph name="channels" tone={ok ? 'ok' : 'warn'} />
-                <span className="row-main"><span className="row-title"><ChannelTag provider={ch?.provider} name={ch?.name ?? `Channel ${id}`} label /></span><span className="faint">{ok ? 'Login checked' : ch?.status === 'error' ? 'Login stopped working' : 'Login not checked yet'}</span></span>
+                <span className="row-main"><span className="row-title"><ChannelTag provider={ch?.provider} name={ch?.name ?? `Channel ${id}`} label /></span><span className="faint">{ended ? (delivery ? delivery.status === 'unknown' ? 'Check the channel' : delivery.status[0].toUpperCase() + delivery.status.slice(1) : 'No receipt') : ok ? 'Login checked' : ch?.status === 'error' ? 'Login stopped working' : 'Login not checked yet'}</span></span>
               </div>
             )
           })}

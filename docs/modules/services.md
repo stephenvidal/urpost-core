@@ -50,3 +50,45 @@ The Dec 7 review found five panels with three approval rules: the recording and 
 - **API**: `GET/PUT /api/services/{id}/airs` (PUT writes the next revision; `expected_rev` gives a 409 to a stale screen; `schedule.edit`), `POST/DELETE /api/services/{id}/hides`. The old `PUT /api/content/{id}/program` and `/blackouts` still work and now write a revision too.
 - **Web** (`WhatAirs.tsx`): the What airs tab is one editor: approval bar (what changed, Review and approve), a preview played in the browser from the files (intro, the service between start and end with blackouts and hides drawn over it, closing; a running-order bar you tap or drag to scrub; not a render, so on-air cuts can land a second or two away), The video (replace / cinematic), Start and end (intro choice, starts at / ends at with "Preview's time", first and last words from the transcript, closing), Blackouts, Hide something now. The old IntroClosingPanel and BlackoutsPanel are gone; the classic content sheet links to What airs.
 - Not built: a rendered low-resolution preview, trimming inside the service (cuts), a sequence editor. Tests: `test_service_phase2.py`, updated `test_program.py`, `test_blackouts.py`; UI audit seeds a service with a hide and a waiting change.
+
+## Prepare a date before recording (Dec 13, 2026)
+
+Owners, Admins and Producers can open **Services → Upcoming → Add details** on one open date, or select the date in Calendar or Schedules. Title and description are independent overrides. Clear a field to follow that schedule again, including its local `{date}` substitutions. **Schedule a service → Plan without a video** creates a one-date schedule with the words and optional channels. The timeline orders open dates alongside the scheduled items, showing the revision actually due.
+
+`PATCH /api/series/slots/{id}/details` checks an opaque `expected_key` for a changed date, plan, reservation or set of words before writing the nullable `series_slots.prefill_title` and `prefill_description`. It creates no content or calendar entry. Skipping and reopening, pausing and resuming keep these details. A time change follows the same local day. A weekday change keeps prepared dates on their original day, so check the resulting exceptions.
+
+Uploads and newly filed Streambox drafts use the intended air date. An existing draft can keep its own words or explicitly take the prepared ones in a new revision. A chosen service is edited in Words and thumbnail. A scheduler never gains approval rights. Reminder drafts take a scheduled service's approved title even when a later edit is waiting.
+
+Local checks in `server/tests/test_service_details.py` and `web/tests/test_service_details.py` cover role boundaries, separate dates, stale screens, local uploads, a delayed stream, revisions and phone/desktop flows. On staging, prepare a test date without a file, edit next week's defaults, attach a test recording, and verify the details, the approval state and the following date before using a real schedule.
+
+## Review the exact service (Dec 13, 2026)
+
+A scheduler can upload directly from **Choose a video**, with the same chunking, recovery and cancel control as the wizard. Closing the picker cancels an unfinished upload. If someone changes the date while the upload runs, the video stays in the library and the date stays untouched.
+
+Home, the service page, What airs, Posts and the final wizard step use one review. It shows the words, thumbnail, current scheduled revision, proposed video, programme order, cues, sound choices and the proposed date, destinations and visibility. Tap a cue to seek. This is a browser preview. Actual cuts use video keyframes. Review stays on the opened revision through automatic refresh. A conflicting save or a changed programme, hide or placement requires a fresh look.
+
+The wizard sends both the date key and the revision and programme it showed. An Admin can approve and place in a single transaction. If placement fails, the approval rolls back. An existing one-date schedule can be reused after a failed placement. A Producer can reserve a date, including for a sound recording pending its cinematic version. A date with no usable channels must be completed before it can air.
+
+Local checks use the Test provider, two browser sizes, light and dark at 100% and 140% text, a real upload, a concurrent recording replacement, a stale decision and a successful review. After rollout, check the time zone, proposed visibility and revision on a test-only date. Leave any real service unchanged.
+
+## Concurrent first views (Dec 13, 2026)
+
+The first read of a newly uploaded service creates its service record if needed. Two browsers could both find no record and try to insert it. The second now rechecks under the content write lock. Existing records keep the read-only path. In `test_service_details.py` a barrier forces both initial reads to see the gap. Both must receive the same service and only one row may be created.
+
+Check on an isolated upload by opening the service in two tabs as soon as the upload completes.
+
+## Prepare from Home and reconcile edits (Dec 13, 2026)
+
+When a scheduler has no upcoming live service booked, Home offers the earliest active open date without a chosen recording. The same details editor and upload panel work there and in Services. Closing the editor with unsaved changes requires a choice. When the date has changed under another editor, compare the saved title and description. Keeping edits preserves the fields changed locally and takes the latest values in the others. It still takes Save to change the date. A date with a recording already chosen is edited on its service.
+
+Home shows the title and readiness of the scheduled version. A newer edit names what stays scheduled. Missing optional words or a thumbnail do not create a blocking task. The preparation checklist on the service shows the latest revision. A date change opens its controls directly.
+
+Check with two producer sessions. Have one editor change the description while another changes the title. Keep the local title, confirm the other description is present, then save and reopen. Attach a recording and check that approval is still separate. See `web/tests/test_service_details.py` and `web/tests/test_review_flow.py`.
+
+## Choose a date before writing (Dec 13, 2026)
+
+In the upload wizard, the three nearest open dates and Another day come first. **All open dates** shows the other dates offered by the church's active schedules, including distant one-off services. A selected later date stays visible when the list folds up. The weekly generation window is unchanged. Changing the date updates suggestions only in untouched fields.
+
+When the chosen recording keeps its own words, the scheduler's copy stays available. Use **Words and thumbnail → Edit the words** to copy either field into the editor. The same choices appear when editing a linked service from Posts. Undo is available while the field still contains what was copied. Only saving creates a revision. A weekly default later matching the date's title or description never clears an existing override on its own.
+
+Preparing words alone does not reserve a particular recording or change the automatic scheduling order. Use **Choose a video** to assign a specific recording. On a test church, keep a video's words, retrieve just the prepared description, then cancel. Reopen to check the saved title, revision and approval did not move. Check an additional date in the wizard and switch to the next week after typing your own title.

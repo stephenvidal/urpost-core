@@ -1,0 +1,9 @@
+.review-decision { min-width: 0; overflow-wrap: anywhere; }
+.review-when { background: var(--brand-soft); border-radius: var(--r-m); padding: 12px 14px; }
+.review-when b { color: var(--brand-ink); }
+.review-name { font-family: var(--display); font-size: 1.2rem; line-height: 1.25; }
+.review-cover { display: block; width: min(100%, 15rem); border-radius: var(--r-m); }
+.review-decision .row .num { flex-shrink: 0; }
+@media (max-width: 500px) {
+  .review-decision .row { flex-wrap: wrap; }
+}

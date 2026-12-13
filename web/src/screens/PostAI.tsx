@@ -40,7 +40,7 @@ export function AiUnavailable({ status }: { status: PostAiStatus }) {
       <span className="stack-s">
         <span><Icon name="spark" size={14} /> {status.configured
           ? `This month's AI limit ($${status.monthly_cap.toFixed(2)}) is used up, so AI writing is off until next month.`
-          : 'AI writing is ready once an AI key is added.'} {admin ? '' : 'An owner or admin can do that in Settings › Ask urPost.'}</span>
+          : 'AI writing is ready once an AI key is added.'} {admin ? '' : 'An owner or admin can do that in Settings › AI providers › Writing.'}</span>
         {admin && <span><button type="button" className="btn sm" onClick={() => go('askai')}>{status.configured ? 'Raise the limit' : 'Add an AI key'}</button></span>}
       </span>
     </Notice>

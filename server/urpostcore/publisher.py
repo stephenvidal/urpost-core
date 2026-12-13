@@ -100,16 +100,20 @@ class Publisher:
                     exists().where(Approval.revision_id == CalendarEntry.revision_id),
                     ~exists().where(Broadcast.entry_id == CalendarEntry.id),
                 )
-                .values(status="publishing", note=None)
+                .values(status="publishing", note=None, acknowledged_at=None)
                 .execution_options(synchronize_session=False)
             )
             db.commit()
             if claimed.rowcount != 1:
                 return False
-        t = threading.Thread(target=self._run, args=(entry_id,), name=f"urpost-entry-{entry_id}", daemon=True)
+        self._launch(entry_id)
+        return True
+
+    def _launch(self, entry_id: int, only_channel: int | None = None) -> None:
+        """Called only after a durable claim. A per-channel decision cannot expand into a bulk retry."""
+        t = threading.Thread(target=self._run, args=(entry_id, only_channel), name=f"urpost-entry-{entry_id}", daemon=True)
         self._threads[entry_id] = t
         t.start()
-        return True
 
     def wait(self, entry_id: int, timeout: float = 30) -> None:
         t = self._threads.get(entry_id)
@@ -135,20 +139,29 @@ class Publisher:
         item.link = link if isinstance(link, str) else None
         return item, kind
 
-    def _run(self, entry_id: int) -> None:
+    def _run(self, entry_id: int, only_channel: int | None = None) -> None:
         with self.sf() as db:
             try:
                 entry = db.get(CalendarEntry, entry_id)
                 scope = Scope(db, entry.org_id)
                 rev, content = db.get(Revision, entry.revision_id), db.get(ContentItem, entry.content_id)
                 existing = {d.channel_id: d for d in scope.all(Delivery, Delivery.entry_id == entry.id)}
+                from .service_source import raw_blocked
+                files = [mid for mid in (rev.media_id or content.media_id, rev.thumbnail_id) if mid]
                 item, media = self._item(scope, content, rev, entry.privacy or "public")
                 for cid in list(entry.destinations or []):
+                    if only_channel is not None and cid != only_channel:
+                        continue
                     d = existing.get(cid)
                     if d and d.status in FINAL:
                         continue
                     if d is None:
                         d = scope.add(Delivery(entry_id=entry.id, channel_id=cid, revision_id=rev.id))
+                    # Earlier destinations may have taken minutes to send. Recheck before each release.
+                    if any(raw_blocked(scope, scope.get(MediaItem, mid), self.settings) for mid in files):
+                        d.status, d.error = "failed", "This source has protected sections. Choose a cleared video before publishing."
+                        db.commit()
+                        continue
                     ch = scope.get(Channel, cid)
                     self._deliver(db, scope, d, ch, for_channel(item, rev, ch), media)
                 self._finish(db, entry)
@@ -204,12 +217,21 @@ class Publisher:
 
     def _finish(self, db: Session, entry: CalendarEntry) -> None:
         ds = db.scalars(select(Delivery).where(Delivery.entry_id == entry.id)).all()
+        # A crash can leave a started send with no result, or later destinations without a receipt.
+        for d in ds:
+            if d.status == "sending":
+                d.status, d.error = "unknown", "Check the channel before deciding whether to send again."
         sent = [d for d in ds if d.status == "sent"]
         bad = [d for d in ds if d.status in {"failed", "unknown"}]
-        if sent and not bad:
+        missing = set(entry.destinations or []) - {d.channel_id for d in ds}
+        if any(d.status == "unknown" for d in ds):
+            entry.status = "partial" if sent else "failed"
+            entry.note = "Check the unconfirmed channels before sending again."
+        elif sent and not bad and not missing:
             entry.status, entry.note = "published", None
         elif sent:
-            entry.status, entry.note = "partial", f"{len(bad)} channel{'s' if len(bad) != 1 else ''} didn't get it"
+            count = len(bad) + len(missing)
+            entry.status, entry.note = "partial", f"{count} channel{'s' if count != 1 else ''} didn't get it"
         elif not ds or all(d.status == "skipped" for d in ds):
             entry.status, entry.note = "failed", "Nothing was sent: no channel could take it"
         else:
@@ -235,10 +257,17 @@ class Publisher:
 
     def resolve(self, scope: Scope, entry_id: int, channel_id: int, decision: str) -> str:
         """For a delivery nobody could confirm: 'sent' records it; 'resend' tries that channel again."""
-        d = scope.one(Delivery, Delivery.entry_id == entry_id, Delivery.channel_id == channel_id)
-        if d is None or d.status not in {"unknown", "failed"}:
-            raise ValueError("Nothing to decide for this channel")
         entry = scope.get(CalendarEntry, entry_id)
+        if not entry:
+            raise ValueError("No such entry")
+        scope.lock_content(entry.content_id)
+        scope.db.expire_all()
+        entry = scope.get(CalendarEntry, entry_id)
+        d = scope.one(Delivery, Delivery.entry_id == entry_id, Delivery.channel_id == channel_id)
+        if (not entry or entry.status not in {"failed", "partial"} or channel_id not in (entry.destinations or [])
+                or scope.one(Broadcast, Broadcast.entry_id == entry_id) or not d or d.status not in {"unknown", "failed"}
+                or d.revision_id != entry.revision_id or not scope.one(Approval, Approval.revision_id == entry.revision_id)):
+            raise ValueError("Nothing to decide for this channel. Refresh the receipt.")
         if decision == "sent":
             d.status, d.error, d.sent_at = "sent", None, d.sent_at or self.clock()
             d.detail = {**(d.detail or {}), "marked_by": scope.actor_id}
@@ -247,8 +276,11 @@ class Publisher:
                 self._finish(scope.db, entry)
             return "sent"
         if decision == "resend":
-            d.status, d.error = "failed", None  # the retry run picks up failed deliveries
+            d.status, d.error = "failed", None
+            entry.status, entry.note, entry.acknowledged_at = "publishing", None, None
             scope.audit("delivery.resend", f"{entry_id}:{channel_id}")
+            scope.db.commit()
+            self._launch(entry_id, only_channel=channel_id)
             return "resend"
         raise ValueError("Choose sent or resend")
 

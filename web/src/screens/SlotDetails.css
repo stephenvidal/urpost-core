@@ -1,0 +1,18 @@
+.slot-date {
+  display: flex; align-items: center; gap: 14px; padding: 14px;
+  border-radius: var(--r-m); background: var(--brand-soft); color: var(--brand-ink);
+}
+.slot-date svg { flex: none; }
+.slot-date span > span, .slot-meta { font-size: .8125rem; }
+.slot-meta { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+.row.slot-row { flex-wrap: wrap; gap: 10px 14px; }
+.slot-row > .row-main { flex: 1 1 12rem; min-width: 0; gap: 4px; }
+.calendar-entry .slot-title, .slot-row .slot-title { font: italic var(--dw, 600) 1.2rem/1.2 var(--display); overflow-wrap: anywhere; }
+.slot-row .slot-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.slot-row .slot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.slot-row .slot-info { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.slot-row .link-btn { text-align: left; }
+@media (max-width: 720px) {
+  .slot-row .slot-actions, .slot-row > .row-main { flex-basis: 100%; }
+}
+.slot-saved { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9rem; overflow-y: auto; }

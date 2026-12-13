@@ -8,6 +8,18 @@ time it met the real world. Work down the open list on **staging** (deploy/stagi
 Keep this page current: when a feature first works for real, move it to "Proven" with the date and the evidence, and
 take "not yet run" out of its module page.
 
+## Service preparation and approval, local rehearsal on Dec 13, 2026
+
+These checks used synthetic churches, Test destinations, temporary files and local Chromium. No church account, external AI provider, real alert destination or staging instance was used. The staging and production checks below remain open.
+
+| What ran locally | What still needs a separate rehearsal |
+|---|---|
+| A Producer saved one date before a recording existed, reconciled a simultaneous edit, attached a real upload and reopened its words. An Admin chose a different week and approved its reviewed version. See `web/tests/test_service_details.py` and `test_review_flow.py`. | Use a staging test church. Check its time zone, recording cadence, channels and privacy. Confirm a Producer can prepare without approving. Verify a real Streambox upload arrives on the intended air date. |
+| File-only FFmpeg checks sampled sound, image and length after preset changes and new emergency hides. A stale review failed without moving the scheduled version. See `server/tests/test_approved_program.py`. | Back up before upgrading. Compare the time, intro, closing, cuts and sound of every upcoming approved service with the intended output. Old approvals can only capture defaults installed at upgrade. Use a private test destination to check the actual result. |
+| A fake model received only permitted timed speech. Private links, captions, clip ranges and checked offline recordings were exercised with new restrictions. See `test_service_source.py` and `test_fixed_preview.py`. | Check add-on versions and a disposable draft with staging credentials. Review previously distributed files separately. Copies already downloaded cannot be recalled. |
+| Local tests exercised mixed post outcomes, a retry on one destination, an isolated database and media restore, and rejection and recovery of heartbeat notifications. See `test_publishing.py`, `test_restore_service.py` and `deploy/cloudflare/heartbeat/worker.test.mjs`. | Rehearse handoff and recovery with external sending disabled. Check receipt history, restore media and play the approved file. Separately confirm outage and recovery on an authorized test chat. The Worker has its own deployment. |
+| On 500 local posts with three revisions each, the two full content and calendar reads used 13 SELECT statements in total, down from 2,508. The 390 px Board rendered 12 scheduled cards initially. Expansion, global search and full history worked. See `test_list_queries.py` and `web/tests/test_review_flow.py`. | Confirm timings and background network traffic on a representative volunteer phone and church connection. Local response times are workload-specific. |
+
 ## Open, highest Sunday risk first
 
 | # | Feature | Why it matters on a Sunday | Evidence so far | How to prove it (staging) |

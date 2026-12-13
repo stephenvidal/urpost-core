@@ -2,6 +2,21 @@
 
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
+## Dec 13, 2026
+- Separate local rehearsal results from the remaining rollout checks ([operations](modules/ops.md#rehearsal-evidence-dec-13-2026)).
+- Point AI setup and budget messages to the current settings tabs ([intelligence](modules/intelligence.md#current-provider-settings-dec-13-2026)).
+- Choose a date before writing and reuse either saved field after selecting a recording ([services](modules/services.md#choose-a-date-before-writing-dec-13-2026)).
+- Exercise the current browser flows, including all twelve Settings pages on a temporary church ([operations](modules/ops.md#current-browser-checks-dec-13-2026)).
+- Prepare the next date from Home, reconcile concurrent edits, see each channel outcome and retry only the intended destination ([services](modules/services.md#prepare-from-home-and-reconcile-edits-dec-13-2026), [publishing](modules/publishing.md#check-delivery-by-channel-dec-13-2026)).
+- Rehearse recovery of a protected service, and retry unconfirmed outside alerts ([operations](modules/ops.md#restore-and-notification-rehearsals-dec-13-2026)).
+- Open a new service concurrently without duplicate service records ([services](modules/services.md#concurrent-first-views-dec-13-2026)).
+- Batch list queries, load intervening drafts on demand and refresh when returning to the app ([content](modules/content.md#bounded-work-list-reads-dec-13-2026)).
+- Keep preview links on one revision, protect later file requests and prepare a checked offline copy ([content](modules/content.md#fixed-private-previews-dec-13-2026), [live](modules/live.md#a-checked-plan-b-copy-dec-13-2026)).
+- Filter protected transcript lines, trace suggestions to the selected recording and check clip boundaries ([intelligence](modules/intelligence.md#write-from-the-selected-recording-dec-13-2026), [add-ons](modules/addons.md#protected-draft-sources-dec-13-2026)).
+- Upload straight to an open date, review the running order and protect the approved version from changes to shared settings ([services](modules/services.md#review-the-exact-service-dec-13-2026), [live](modules/live.md#preserve-approved-running-orders-dec-13-2026), [content](modules/content.md#protect-the-opened-revision-dec-13-2026)).
+- Prepare a title and description for one upcoming date, even before the recording arrives ([services](modules/services.md#prepare-a-date-before-recording-dec-13-2026)).
+- A producer can open Services immediately after signing in, even during a slow database write ([org](modules/org.md#first-request-after-sign-in-dec-13-2026)).
+
 ## Dec 11, 2026
 - Admins can "Start now" on work held by the app's own rules (a service near, a retry wait) ([addons](modules/addons.md#start-now-an-admin-overrides-a-hold-built-dec-11-2026))
 - Transcripts, clips and NAS copies no longer wait all day before a service (a primed broadcast counted as on air); a queued job says why it waits ([addons](modules/addons.md#work-held-the-day-before-every-service-fixed-dec-11-2026))

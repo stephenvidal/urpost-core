@@ -87,7 +87,7 @@ function PresetKinds() {
 /** Settings › AI providers: the writing key (used by Ask urPost, writing posts, AI drafts, transcript check and the
  *  cinematic study unless an add-on has its own) and the picture key, each with its monthly limit. */
 export function AIProvidersScreen() {
-  return <PartsPage id="ai" title="AI providers" lede="One key for writing and one for pictures. Every feature uses these, each with a monthly limit." parts={[
+  return <PartsPage id="ai" title="AI providers" lede="Set keys and monthly limits for writing and pictures. Check Add-ons for tools that use their own keys." parts={[
     { id: 'writing', label: 'Writing', perm: 'library.settings', body: () => <AskAiScreen /> },
     { id: 'pictures', label: 'Pictures', perm: 'library.settings', body: () => <PicturesScreen /> },
   ]} />

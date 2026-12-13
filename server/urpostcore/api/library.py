@@ -38,6 +38,9 @@ def in_use(scope: Scope, media_id: int) -> str | None:
     org = scope.db.get(Organization, scope.org_id)
     if org and org.upcoming_thumbnail_id == media_id:
         return "The workspace default uses this picture"
+    from ..approved_program import asset_users
+    if asset_users(scope, media_id):
+        return "An approved service still needs this file"
     if scope.one(ContentItem, ContentItem.media_id == media_id) or scope.one(Revision, Revision.media_id == media_id):
         return "Content still uses this file"
     if scope.one(Revision, Revision.thumbnail_id == media_id):
@@ -316,6 +319,10 @@ def locks(scope: Scope, media_id: int) -> list[dict]:
     org = scope.db.get(Organization, scope.org_id)
     if org and org.upcoming_thumbnail_id == media_id:
         out.append({"text": "The workspace default cover uses this picture", "go": {"tab": "library", "open": None}})
+    from ..approved_program import asset_users
+    for item in asset_users(scope, media_id):
+        out.append({"text": f"An approved version of “{item.title}” uses this file",
+                    "go": {"tab": "content", "open": {"content": item.id}}})
     cids = {c.id for c in scope.all(ContentItem, ContentItem.media_id == media_id)}
     for r in scope.all(Revision, (Revision.media_id == media_id) | (Revision.thumbnail_id == media_id)
                        | (Revision.replay_thumbnail_id == media_id)):

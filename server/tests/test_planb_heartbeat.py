@@ -19,7 +19,8 @@ def test_the_kit_has_the_approved_words_and_the_recording(live, short_video):
     e, ch = one(live, short_video)
     k = live.get(f"/api/planb/{e['id']}").json()
     assert k["title"] == "Sunday" and k["description"] == "Join us live." and k["can_mark"]
-    assert k["copy"].startswith("Sunday") and k["recording"]["download"].startswith("/api/library/")
+    assert k["copy"].startswith("Sunday") and k["recording"]["download"].startswith("/api/planb/")
+    assert live.get(k["recording"]["download"]).content == short_video.read_bytes()
     assert k["channels"][0]["name"] == "Church YouTube" and not k["channels"][0]["sent_by_hand"]
 
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from . import addons, series as series_svc
-from .models import Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, Slot, as_utc, now
+from .models import Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, Slot, as_utc, now, title_of
 from .scope import Scope
 
 # The video's title and description, a clip caption, the study notes, a quote post, a midweek reminder.
@@ -90,7 +90,12 @@ def next_service(scope: Scope, series_id: int | None = None) -> dict | None:
             at = as_utc(x.scheduled_at)
             if at > t:
                 if best is None or at < best[0]:
-                    best = (at, s.default_title or s.name)
+                    name, _ = series_svc.slot_words(s, x, tz)
+                    if x.status == "filled" and x.entry_id:
+                        e = scope.get(CalendarEntry, x.entry_id)
+                        if e and e.status == "scheduled":
+                            name = title_of(scope.get(ContentItem, e.content_id), scope.get(Revision, e.revision_id)) or name
+                    best = (at, name or s.name)
                 break
     if best is None and series_id:
         return next_service(scope, None)
@@ -98,7 +103,7 @@ def next_service(scope: Scope, series_id: int | None = None) -> dict | None:
         for e in scope.all(CalendarEntry, CalendarEntry.status == "scheduled", order_by=CalendarEntry.scheduled_at):
             c = scope.get(ContentItem, e.content_id)
             if as_utc(e.scheduled_at) > t and c is not None and c.kind == "broadcast" and c.media_id:
-                best = (as_utc(e.scheduled_at), c.title or "Service")
+                best = (as_utc(e.scheduled_at), title_of(c, scope.get(Revision, e.revision_id)) or "Service")
                 break
     if best is None:
         return None
@@ -180,7 +185,7 @@ def run_now(scope: Scope, bc: Broadcast, parts: list[str] | None = None, ai_read
     if "draft" not in kinds:
         raise PlanError("Turn on the AI drafts add-on first (Settings › Add-ons)")
     if not ai_ready:
-        raise PlanError("The AI drafts add-on has no AI key yet. Add one in Settings › Add-ons › AI drafts, or in Settings › Ask urPost")
+        raise PlanError("The AI drafts add-on has no AI key yet. Add one in Settings › Add-ons › AI drafts, or in Settings › AI providers › Writing")
     if not start(scope, bc, s, plan, chosen):
         raise PlanError("Turn on the Transcripts and AI drafts add-ons first")
     return "started"

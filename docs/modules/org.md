@@ -42,3 +42,7 @@ Titles and text can be any Google font (1,892 Latin fonts, bundled list `server/
 
 ## Phase 1: new app layout (built, Dec 7, 2026; web only, not yet run on the VPS)
 Five spaces from the approved mockup: Home is the one Needs you inbox; a live service has its own page (`screens/ServicePage.tsx`, tabs Overview / What airs / Words and thumbnail / Go live / After, `go('service', { content, svc })`; links to its entry or post sheet are redirected there in `App.go`); Settings is 13 entries with Service presets, AI providers and Storage and health as tabbed pages (`screens/Hubs.tsx`); Brand voice is a Studio tab. Moved pages redirect (`MOVED` in `App.tsx`). One component set (`Tabs`, `Card`, `Line`, `Embedded` in `ui.tsx`; control heights 2.75rem/2.25rem, card padding 18 px at the end of `styles.css`), enforced by `web/tests/check_styles.py` and `web/tests/test_ui_audit.py` (seeded real server, every page/tab/sheet, 390/1280, light/dark, 100/140%). Details: `docs/restart/PHASE1-LAYOUT.md`.
+
+## First request after sign-in (Dec 13, 2026)
+
+Setup and sign-in commit the session before returning a cookie. A real local server with a deliberately slow commit reproduced a 401 on the first request for Services. The same request now succeeds in `test_upload_commit.py`. Check that a newly signed-in producer can open Services immediately.

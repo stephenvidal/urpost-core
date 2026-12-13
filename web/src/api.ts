@@ -40,6 +40,7 @@ export type Content = {
   archived_at: string | null
   latest_rev: number
   latest_approved_rev: number | null
+  more_history?: boolean
   revisions: Revision[]
   airs?: Airs | null
   plan?: { purpose: PlanLine['purpose']; at: string | null; channels: number[] } | null
@@ -53,18 +54,24 @@ export type PostAiStatus = { configured: boolean; over_cap: boolean; spent: numb
 /** One piece of AI writing, already checked by the server: gaps it left for facts, words the brand avoids, hashtags. */
 export type AiPiece = { text: string; gaps: string[]; avoid: string[]; tags: string[] }
 export type AiTask = 'write' | 'rewrite' | 'hooks' | 'hashtags' | 'versions' | 'describe'
-export type AiAsk = { task: AiTask; idea?: string; text?: string; how?: string; hint?: string; platforms?: Platform[]; content_id?: number; plan_id?: number; plan?: PlanBody; media_id?: number | null }
-export type AiAnswer = { task: AiTask; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; titles?: string[]; note?: string } & Partial<AiPiece>
+export type AiAsk = { task: AiTask; expected_rev?: number; idea?: string; text?: string; how?: string; hint?: string; platforms?: Platform[]; content_id?: number; plan_id?: number; plan?: PlanBody; media_id?: number | null }
+export type TranscriptSource = {
+  rev: number; video_id: number; recording_id: number; recording: string; transcript_id: number
+  included: number; omitted: number; truncated: boolean; fingerprint: string
+  evidence: { start: number; end: number; text: string }[]
+}
+export type AiAnswer = { task: AiTask; source?: TranscriptSource; brand_rev: number | null; options?: (AiPiece & { label: string; hook: string })[]; hashtags?: string[]; hooks?: string[]; versions?: Partial<Record<Platform, AiPiece>>; titles?: string[]; note?: string } & Partial<AiPiece>
 /** Where a live service stands on the calendar: its one entry, the weekly date it takes once approved, or nothing yet. */
 export type Airs =
-  | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
-  | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; paused: boolean }
-  | { state: 'aired'; status: string; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[] }
+  | { state: 'scheduled' | 'held' | 'publishing'; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[]; privacy?: string }
+  | { state: 'waiting'; at: string; slot_id: number; series: string; destinations: number[]; privacy?: string; paused: boolean }
+  | { state: 'aired'; status: string; at: string; entry_id: number; rev: number | null; series: string | null; destinations: number[]; privacy?: string }
   | { state: 'no_date'; series: string }
   | { state: 'none' }
 /** A private, expiring no-sign-in link to one file, one post, or a whole service (`/s/<secret>`). */
 export type ShareLink = {
   id: number
+  available?: boolean; rev?: number | null; draft?: boolean; include_extras?: boolean
   kind: 'media' | 'post' | 'service'
   media_id: number | null
   content_id: number | null
@@ -93,6 +100,11 @@ export type Slot = {
   default_title?: string | null
   speaker?: string | null
   description?: string | null
+  prefill_title?: string | null
+  prefill_description?: string | null
+  schedule_title?: string | null
+  schedule_description?: string | null
+  details_key: string
   chosen?: { content_id: number; title: string } | null
 }
 export type Cadence = 'off' | 'week1' | 'week2' | 'week3' | 'hold'
@@ -251,7 +263,8 @@ export type LiveRoomData = {
 }
 export type PlanBKit = {
   entry_id: number; title: string; description: string; privacy: string; status: string; scheduled_at: string
-  recording: { id: number; name: string; download: string; offloaded: boolean } | null
+  rev: number; recording_issue: string | null; can_prepare: boolean
+  recording: { id: number; name: string; download: string; offloaded: boolean; composite: boolean } | null
   blackouts?: { start_s: number; end_s: number }[]
   thumbnail: { id: number; download: string } | null
   channels: { id: number; name: string; provider: string; sent_by_hand: boolean }[]
@@ -342,8 +355,10 @@ export type ServiceView = {
 export type Hidden = { start_s: number; end_s: number; hide: boolean; look: 'black' | 'picture'; media_id: number | null; mute: boolean; message: string; fade_s: number }
 export type AirHide = { id: string; hide_id?: number; start_s: number; end_s: number; preset: string | null; note: string; hide: true; preset_name?: string; at?: string; by?: number | null; ready?: boolean }
 /** What airs (airs.py): how the newest revision plays on air. Part of the revision: a change needs approval again. */
+export type ReviewCheck = { review_key: string; timings_checked: boolean }
 export type ServiceAirs = { possible: false; archived?: boolean; sound_only?: boolean } | {
   possible: true; content_id: number; rev: number; approved: boolean; airing_rev: number | null; changes: string[]; legacy: boolean
+  review_key: string; timing_review: boolean; settings_changes: string[]; recording: string; placement: Airs
   airs: { intro: 'own' | 'slot' | null; start_s: number | null; end_s: number | null; closing: boolean | null; blackouts: Blackout[] }
   choice: { intro: 'own' | 'slot'; closing: boolean }
   hides: AirHide[]
@@ -358,7 +373,7 @@ export type ServiceAirs = { possible: false; archived?: boolean; sound_only?: bo
   on_air: { start: number; roles: string[]; notes: string[] } | null
   can_edit: boolean; can_hide: boolean; can_approve: boolean; rule: string
 }
-export type AirsChange = { expected_rev?: number; intro?: 'own' | 'slot' | null; start_s?: number | null; end_s?: number | null; closing?: boolean | null; blackouts?: Partial<Blackout>[] }
+export type AirsChange = { refresh_settings?: boolean; expected_rev?: number; intro?: 'own' | 'slot' | null; start_s?: number | null; end_s?: number | null; closing?: boolean | null; blackouts?: Partial<Blackout>[] }
 /** Settings › Cinematic Bible study (cinematic.py). */
 export type CinematicSettings = { kinds: string[]; auto_transcribe: boolean; auto_recreate: boolean; check_transcript: boolean; since: string | null; intro: 'auto' | 'none' | 'fixed'; intro_s: number | null; title_after_intro: boolean; centre_label: 'title' | 'series'; types: string[]; addon: boolean; transcribe_addon: boolean; proofread_addon: boolean; ai: boolean; can_edit: boolean }
 /** A service's cinematic version: the work under way, the versions made and which one the latest revision airs. */
@@ -496,18 +511,19 @@ export const api = {
   setup: (b: Record<string, string>) => call('POST', '/api/setup', b),
   login: (email: string, password: string) => call('POST', '/api/auth/login', { email, password }),
   logout: () => call('POST', '/api/auth/logout'),
-  content: () => call<Content[]>('GET', '/api/content'),
+  content: () => call<Content[]>('GET', '/api/content?compact=true'),
+  contentHistory: (id: number) => call<Content>('GET', `/api/content/${id}`),
   createContent: (b: { kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
-  useAsService: (media_id: number, slot_id?: number) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id } : {}) }),
+  useAsService: (media_id: number, slot_id?: number, expected_key?: string) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id, expected_key } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
   setThumbnailSettings: (upcoming_thumbnail_id: number | null, expected_version: number) => call<ThumbnailSettings>('PUT', '/api/thumbnail-settings', { upcoming_thumbnail_id, expected_version }),
   setCovers: (id: number, b: CoversUpdate) => call<Content>('PUT', `/api/content/${id}/covers`, b),
   postAiStatus: () => call<PostAiStatus>('GET', '/api/postai/status'),
   postAi: (b: AiAsk) => call<AiAnswer>('POST', '/api/postai', b),
   editPlan: (id: number, b: PlanBody) => call<ContentPlan>('PATCH', `/api/plans/${id}`, b),
-  edit: (id: number, body: string, extra?: { thumbnail_id?: number | null; media_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
-  approve: (id: number, rev: number) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`),
+  edit: (id: number, body: string, extra?: { expected_rev?: number; thumbnail_id?: number | null; media_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  approve: (id: number, rev: number, check?: ReviewCheck) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`, check),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),
   upload: (file: File, title: string, kind: string) => {
@@ -529,7 +545,7 @@ export const api = {
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   shares: (q: { kind?: string; media_id?: number; content_id?: number } = {}) =>
     call<ShareLink[]>('GET', `/api/shares?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
-  makeShare: (b: ShareTarget & { days: number; label?: string; allow_download?: boolean }) => call<ShareLink>('POST', '/api/shares', b),
+  makeShare: (b: ShareTarget & { days: number; label?: string; allow_download?: boolean; rev?: number; include_extras?: boolean }) => call<ShareLink>('POST', '/api/shares', b),
   changeShare: (id: number, b: { days?: number; label?: string; allow_download?: boolean }) => call<ShareLink>('PATCH', `/api/shares/${id}`, b),
   turnOffShare: (id: number) => call<ShareLink>('DELETE', `/api/shares/${id}`),
   cinematicSettings: () => call<CinematicSettings>('GET', '/api/cinematic/settings'),
@@ -553,7 +569,7 @@ export const api = {
   serviceProgram: (contentId: number) => call<ServiceProgram>('GET', `/api/content/${contentId}/program`),
   saveServiceProgram: (contentId: number, b: { intro?: 'own' | 'slot' | null; start_s?: number | null; closing?: boolean | null }) => call<ServiceProgram>('PUT', `/api/content/${contentId}/program`, b),
   recording: (contentId: number) => call<ServiceRecording>('GET', `/api/content/${contentId}/recording`),
-  replaceRecording: (contentId: number, mediaId: number) => call<Content & { changed: boolean; format_problem: string | null }>('PUT', `/api/content/${contentId}/recording`, { media_id: mediaId }),
+  replaceRecording: (contentId: number, mediaId: number, expected_rev: number) => call<Content & { changed: boolean; format_problem: string | null }>('PUT', `/api/content/${contentId}/recording`, { media_id: mediaId, expected_rev }),
   useCinematic: (contentId: number, mediaId: number | null) => call<Content>('PUT', `/api/content/${contentId}/cinematic/use`, { media_id: mediaId }),
   church: () => call<Church & { name: string; timezone: string }>('GET', '/api/church'),
   saveChurch: (b: Partial<Omit<Church, 'saved'>> & { timezone?: string; name?: string }) => call<Church & { name: string; timezone: string }>('PUT', '/api/church', b),
@@ -633,7 +649,10 @@ export const api = {
   removeFeed: (id: number) => call('DELETE', `/api/streambox/feeds/${id}`),
   retargetFeed: (id: number, b: { slot_id?: number | null; library?: boolean }) => call<SbFeed>('PUT', `/api/streambox/feeds/${id}/target`, b),
   useEarlier: (slotId: number, contentId: number) => call<{ content_id: number }>('POST', `/api/streambox/slots/${slotId}/earlier`, { content_id: contentId }),
-  useSlot: (id: number, content_id: number) => call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id }),
+  saveSlotDetails: (slot: Slot, title: string | null, description: string | null) =>
+    call<Slot>('PATCH', `/api/series/slots/${slot.id}/details`, { expected_key: slot.details_key, title, description }),
+  useSlot: (id: number, content_id: number, review?: { expected_key: string; expected_rev: number; apply_details?: boolean; approve?: boolean } & Partial<ReviewCheck>) =>
+    call<Slot>('POST', `/api/series/slots/${id}/use`, { content_id, ...review }),
   skipSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/skip`),
   reopenSlot: (id: number) => call<Slot>('POST', `/api/series/slots/${id}/reopen`),
   tagSeries: (contentId: number, seriesId: number | null) => call<Content>('PUT', `/api/content/${contentId}/series`, { series_id: seriesId }),
@@ -665,7 +684,8 @@ export const api = {
   stopDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/stop`),
   rejoinDestination: (entryId: number, channelId: number) => call('POST', `/api/live/${entryId}/destinations/${channelId}/rejoin`),
   planB: (entryId: number) => call<PlanBKit>('GET', `/api/planb/${entryId}`),
-  sentByHand: (entryId: number, channel_ids: number[], url?: string) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null }),
+  preparePlanB: (entryId: number) => call<{ ready: boolean }>('POST', `/api/planb/${entryId}/prepare`),
+  sentByHand: (entryId: number, channel_ids: number[], url?: string, expected_rev?: number) => call<{ ok: boolean; status: string }>('POST', `/api/planb/${entryId}/sent-by-hand`, { channel_ids, url: url || null, expected_rev }),
   limits: () => call<LimitsReport>('GET', '/api/limits'),
   storage: () => call<StorageReport>('GET', '/api/storage'),
   saveStorage: (b: { offload_days: number; offload_when_full: boolean; r2_budget_gb: number }) => call<StorageReport>('PUT', '/api/storage', b),

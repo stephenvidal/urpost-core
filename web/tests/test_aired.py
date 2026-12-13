@@ -27,6 +27,7 @@ def handle(route, req):
         body = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug': 'o', 'name': 'Grace Chapel', 'timezone': 'America/New_York', 'church': {'service_name': 'Sunday service', 'service_day': 6, 'service_time': '11:00', 'study_name': 'Bible Study', 'study_day': 2, 'study_time': '19:30', 'speaker': '', 'default_privacy': 'public', 'saved': True}},
                 'permissions': ['content.write', 'content.approve', 'schedule.edit', 'library.write']}
     elif path.endswith('/api/content'): body = CONTENT
+    elif path.endswith('/api/content/7/cinematic'): body = {'possible': False}
     elif '/api/content/' in path and path.rsplit('/', 1)[1].isdigit(): body = CONTENT[0]
     elif path.endswith('/api/calendar'): body = ENTRIES
     elif '/api/broadcasts/' in path:
@@ -56,8 +57,8 @@ try:
             if not page.locator('.sheet').count():
                 page.locator('nav.nav').get_by_role('button', name='Posts').first.click(); page.wait_for_timeout(600)
                 page.get_by_text('Walking In The Spirit Part 6').first.click()
-            sheet = page.locator('.sheet'); sheet.wait_for(); page.wait_for_timeout(600)
-            txt = sheet.inner_text()
+            page.get_by_role('button', name='See what happened').wait_for()
+            txt = page.locator('main').inner_text()
             assert 'Aired' in txt and 'See what happened' in txt and 'Taking its date' not in txt, txt[:800]
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             assert not errs, errs

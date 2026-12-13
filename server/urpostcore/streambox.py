@@ -32,7 +32,7 @@ from .models import (
     CalendarEntry, ContentItem, MediaItem, Revision, Series, Slot, StreamboxFeed, StreamboxKey, as_utc, now,
 )
 from .scope import Scope
-from .series import fill_text, org_tz
+from .series import fill_text, org_tz, slot_words
 from .storage import media_path
 
 log = logging.getLogger("urpost.streambox")
@@ -256,6 +256,8 @@ def join(ffmpeg: str, parts: list[Path], out: Path) -> None:
 def _title(s: Series | None, at: datetime, tz) -> str:  # noqa: ANN001
     local = at.astimezone(tz)
     base = (s.default_title or s.name) if s else "Streambox recording"
+    if "{date}" in base:
+        return fill_text(base, at, tz)
     return f"{base} · {local:%b} {local.day}, {local.year}"
 
 
@@ -267,19 +269,29 @@ def ensure_content(scope: Scope, feed: StreamboxFeed, series: Series | None, tar
     c = scope.get(ContentItem, feed.content_id) if feed.content_id else None
     if target is None or series is None:
         if c is not None and not any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
-            c.series_id, c.not_before = None, None
+            c.series_id, c.not_before, c.slot_id = None, None, None
         return
     due = as_utc(target.scheduled_at) - timedelta(minutes=1)
+    # A prepared date is specific to this service. Don't borrow its words if another video has claimed it.
+    prepared = bool(target.prefill_title or target.prefill_description)
+    reserved = scope.one(ContentItem, ContentItem.slot_id == target.id, ContentItem.archived_at.is_(None)) if prepared else None
+    use_date = prepared and target.status == "open" and (reserved is None or reserved == c)
     if c is None:
-        c = scope.add(ContentItem(kind="broadcast", title=_title(series, as_utc(feed.started_at), tz), media_id=feed.media_id,
-                                  series_id=series.id, not_before=due))
+        title = _title(series, as_utc(target.scheduled_at if "{date}" in (series.default_title or "") else feed.started_at), tz)
+        description = fill_text(series.default_description, as_utc(target.scheduled_at), tz)
+        if use_date:
+            _, description = slot_words(series, target, tz)
+            title = target.prefill_title or title
+        c = scope.add(ContentItem(kind="broadcast", title=title, media_id=feed.media_id,
+                                  series_id=series.id, not_before=due, slot_id=target.id if use_date else None))
         speaker = series.default_speaker
-        scope.add(Revision(content_id=c.id, rev=1, body=fill_text(series.default_description, as_utc(target.scheduled_at), tz) or "",
+        scope.add(Revision(content_id=c.id, rev=1, body=description or "",
                            data={"speaker": speaker} if speaker else {}, author_kind="streambox", author_id=None))
         feed.content_id = c.id
         return
     if not any(e.status != "cancelled" for e in scope.all(CalendarEntry, CalendarEntry.content_id == c.id)):
-        c.series_id, c.not_before = series.id, due
+        # Retargeting a filed draft must not overwrite its reviewed or hand-written words.
+        c.series_id, c.not_before, c.slot_id = series.id, due, target.id if use_date else None
 
 
 def place(scope: Scope, feed: StreamboxFeed, tz) -> None:  # noqa: ANN001

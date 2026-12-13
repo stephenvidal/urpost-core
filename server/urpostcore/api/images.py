@@ -117,11 +117,11 @@ def generate(body: GenIn, request: Request, auth: Auth = Depends(require("librar
     db, box, st = auth.scope.db, request.app.state.box, request.app.state.settings
     cfg = images.load(st, db, box, auth.org_id)
     if not cfg["api_key"]:
-        raise HTTPException(409, "Add an image service key in Settings › AI pictures first.")
+        raise HTTPException(409, "Add an image service key in Settings › AI providers › Pictures first.")
     left = cfg["monthly_cap"] - images.used(db, auth.org_id)
     if body.count > left:
         raise HTTPException(409, f"This month's limit of {cfg['monthly_cap']} pictures leaves {max(left, 0)}. "
-                                 "An owner or admin can raise it in Settings › AI pictures.")
+                                 "An owner or admin can raise it in Settings › AI providers › Pictures.")
     kit = auth.scope.one(BrandKit)
     colors = {**DEFAULTS, **((kit.colors if kit else None) or {})}
     try:

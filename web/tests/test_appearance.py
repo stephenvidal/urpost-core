@@ -34,6 +34,8 @@ def handle(route):
         if d.get('reset'): ORG.update({'colour': 'year', 'custom': '#4B44C2', 'display_font': 'bodoni', 'body_font': 'hanken', 'app_name': '', 'logo_media_id': None, 'saved': False})
         else: ORG.update({k: v for k, v in d.items() if k in ORG}); ORG['saved'] = True
         body = ORG
+    elif path.endswith('/api/appearance/fonts'): body = {'fonts': [], 'suggested': [], 'total': 0}
+    elif path.endswith('/api/postplan/services'): body = []
     elif path.endswith('/api/calendar'): body = ENTRIES
     elif path.endswith('/api/content'): body = CONTENT
     elif path.endswith('/api/channels'): body = CHANNELS
@@ -123,7 +125,10 @@ try:
             shot('6-custom-near-red')
             page.get_by_role('button', name='Use #').click(); wait(300)
             assert page.get_by_text('This is close to the live colour').count() == 0
-            page.locator('select').nth(0).select_option('fraunces'); page.locator('select').nth(1).select_option('atkinson')
+            for label, font in [('Titles font', 'Fraunces'), ('Everything else font', 'Atkinson Hyperlegible')]:
+                page.get_by_role('button', name=label).click()
+                page.locator('.font-row', has_text=font).click()
+                page.locator('.sheet').wait_for(state='hidden')
             page.get_by_placeholder('urPost').fill('Harbor Light Media'); wait(500)
             assert 'Fraunces' in var('--display') and 'Atkinson' in var('--body')
             shot('7-fonts-name')

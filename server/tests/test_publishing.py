@@ -270,3 +270,33 @@ def test_an_unchecked_channel_is_not_sent_to_and_no_request_leaves(owner, app, g
     assert owner.post(f"/api/calendar/{eid}/retry").status_code == 200
     app.state.publisher.wait(eid)
     assert entry(owner, eid)["status"] == "published"
+
+
+def test_decision_on_one_channel_does_not_retry_other_failures(owner, app, prov):
+    from urpostcore.models import CalendarEntry, Delivery
+
+    a, b, c = [channel(owner, name) for name in ("done", "check", "another")]
+    _, eid = scheduled(owner, dest=[a, b, c])
+    with app.state.session_factory() as db:
+        booked = db.get(CalendarEntry, eid)
+        booked.status = "publishing"
+        for ch, status in [(a, "sent"), (b, "sending"), (c, "failed")]:
+            db.add(Delivery(org_id=booked.org_id, entry_id=eid, channel_id=ch, revision_id=booked.revision_id,
+                            status=status, attempts=1))
+        db.commit()
+    assert app.state.publisher.recover_after_restart() == 1
+    current = entry(owner, eid)
+    assert current["status"] == "partial" and "unconfirmed" in current["note"]
+    path = f"/api/calendar/{eid}/deliveries"
+    assert owner.post(f"{path}/{b}/resolve", json={"decision": "resend"}).status_code == 200
+    app.state.publisher.wait(eid)
+    assert prov.sent_to() == ["check"]
+    current = entry(owner, eid)
+    assert current["status"] == "partial"
+    assert [(d["status"], d["attempts"]) for d in current["deliveries"]] == [("sent", 1), ("sent", 2), ("failed", 1)]
+    assert owner.post(f"{path}/{b}/resolve", json={"decision": "resend"}).status_code == 409
+    assert owner.post(f"{path}/{a}/resolve", json={"decision": "resend"}).status_code == 409
+    assert owner.post(f"/api/calendar/{eid}/retry").status_code == 200
+    app.state.publisher.wait(eid)
+    assert prov.sent_to() == ["check", "another"]
+    assert entry(owner, eid)["status"] == "published"

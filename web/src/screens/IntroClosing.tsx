@@ -23,7 +23,7 @@ export function IntroClosingScreen() {
   const save = (b: Parameters<typeof api.saveProgram>[0], msg: string) => run(async () => { await api.saveProgram(b); await s.reload(); return true }, msg)
   return (
     <>
-      <PageHead title="Intro and closing" lede="Your church's own intro and closing, played around every live service: the intro, then the service, then the closing. The service video itself is never re-made, so you can change these any time." />
+      <PageHead title="Intro and closing" lede="Choose the intro and closing for service drafts. An approved service keeps its own version. To update it, open What airs and make a new draft." />
       {v === undefined || v === null ? <Skeleton rows={3} /> : (
         <>
           {(['intro', 'closing'] as const).map((role) => (
@@ -51,7 +51,7 @@ export function IntroClosingScreen() {
             <ul className="muted bullets">
               <li>The intro and closing are fitted to each service's picture size and sound once, ahead of time (when the service is set up on the platforms, and again at each pre-flight check).</li>
               <li>The service itself plays exactly as approved. When it skips its own intro, the start moves back to the nearest clean cut, so the first words are never cut off.</li>
-              <li>If a piece isn't ready when the service goes live, it is left out and the receipt says so. Without the new intro, the recording plays from its first second.</li>
+              <li>If a piece isn't ready when the service goes live, it is left out and the receipt says so. The recording still starts at the approved time.</li>
               <li>A service already on air keeps the order it started with.</li>
             </ul>
           </Section>

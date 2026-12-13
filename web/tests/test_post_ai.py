@@ -51,7 +51,7 @@ def handle(route):
         CONTENT.append(c); body = c
     elif path.endswith('/api/content'): body = CONTENT
     elif path.endswith('/api/channels'): body = [CH(1, 'facebook', 'Grace Chapel Page'), CH(2, 'instagram', 'gracechapel')]
-    elif path.endswith('/api/library'): body = []
+    elif path.endswith(('/api/library','/api/postplan/services')): body = []
     elif path.endswith('/api/thumbnail-settings'): body = {'upcoming_thumbnail_id': None, 'version': 0}
     elif path.endswith(('/api/calendar', '/api/alerts', '/api/channels/providers', '/api/designs', '/api/bin', '/api/jobs', '/api/jobs/kinds', '/api/studio/templates', '/api/series')): body = []
     elif path.endswith('/api/getstarted'): body = {'steps': [], 'done': 0, 'total': 0}

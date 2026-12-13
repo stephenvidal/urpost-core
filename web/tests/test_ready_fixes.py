@@ -1,4 +1,4 @@
-"""Home › Ready to air: a button per missing item (Auto-design, Use last week's, Review and approve, Reconnect), in a real
+"""Home › Preparation · a button per missing item (Auto-design, Use last week's, Review and approve, Reconnect), in a real
 browser against the built app (API faked). Run after `npm run build`:  python tests/test_ready_fixes.py [screenshot_dir]"""
 import json, os, subprocess, sys, time, urllib.request
 from datetime import datetime, timedelta, timezone
@@ -33,6 +33,8 @@ def handle(route, req):
     elif path.endswith('/covers') and req.method == 'PUT':
         b = json.loads(req.post_data); CALLS.append(('covers', b))
         c = S['content'][0]; c['revisions'].append(R(2, False, b['upcoming_thumbnail_id'])); c['latest_rev'] = 2; body = c
+    elif '/api/broadcasts/' in path: body = {'id':10,'entry_id':9,'checks':{},'status':'scheduled','destinations':[],'checking':False}
+    elif path.endswith('/api/content/1/cinematic'): body = {'possible':False}
     elif path.endswith('/api/calendar'): body = S['entries']
     elif path.endswith('/api/content'): body = S['content']
     elif path.endswith('/api/channels'): body = S['channels']
@@ -55,9 +57,10 @@ try:
                 page = ctx.new_page(); page.set_default_timeout(5000); page.route('**/api/**', handle)
                 errs = []; page.on('pageerror', lambda e: errs.append(e.stack[:600]))
                 page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_timeout(1200)
-                sec = page.locator('section', has_text='Ready to air').last
+                page.get_by_role('button',name='Open the service').first.click()
+                sec = page.locator('section', has_text='Preparation ·').last
                 sec.scroll_into_view_if_needed()
-                assert 'Ready to air: 3 of 6' in sec.inner_text(), sec.inner_text()
+                assert 'Preparation · 3 of 6' in sec.inner_text(), sec.inner_text()
                 for b in ('Auto-design', "Use last week's", 'Reconnect', 'Review and approve'):
                     assert sec.get_by_role('button', name=b).count() == 1, b
                 assert sec.get_by_role('button', name='Fix').count() == 0
@@ -66,7 +69,7 @@ try:
                 SHOTS and (page.wait_for_timeout(300), sec.screenshot(path=str(SHOTS / f'1-ready-{name}-{scheme}.png')))
                 sec.get_by_role('button', name="Use last week's").click(); page.wait_for_timeout(700)
                 assert CALLS == [('covers', {'expected_rev': 1, 'upcoming_mode': 'custom', 'upcoming_thumbnail_id': 77})], CALLS
-                assert 'Ready to air: 4 of 6' in sec.inner_text()
+                assert 'Preparation · 4 of 6' in sec.inner_text()
                 SHOTS and (page.wait_for_timeout(300), sec.screenshot(path=str(SHOTS / f'2-after-reuse-{name}-{scheme}.png')))
                 sec.get_by_role('button', name='Review and approve').click(); page.wait_for_selector('.sheet')
                 page.keyboard.press('Escape'); page.wait_for_timeout(300)

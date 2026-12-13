@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import update
-from .. import addons, plans
+from .. import addons, plans, services
 from ..postai import LABEL as PLATFORM_LABEL, LIMITS as PLATFORM_LIMITS
 from ..deps import Auth, current, require
 from ..security import can as _can
@@ -38,6 +39,7 @@ class ServiceIn(BaseModel):
     title: str = ""
     series_id: int | None = None  # a recurring service this recording is meant for
     slot_id: int | None = None  # one open date of that service: it airs on that date, not an earlier one
+    expected_key: str | None = None  # only use the date and words seen when choosing a recording
 
 
 class SeriesTag(BaseModel):
@@ -46,6 +48,7 @@ class SeriesTag(BaseModel):
 
 class RevisionIn(BaseModel):
     body: str
+    expected_rev: int | None = Field(default=None, ge=1)
     title: str | None = None  # left out: keeps the last one's. The title YouTube and Facebook show; part of what is approved
     data: dict | None = None  # left out: the next revision keeps the last one's (an AI draft's moment, a clip's cut)
     thumbnail_id: int | None = None  # left out: keeps the last one's; null removes it
@@ -100,9 +103,39 @@ def revision_row(r: Revision, approval: Approval | None, addon_names: dict[int, 
 
 
 def detail(auth: Auth, c: ContentItem) -> dict:
-    revs = auth.scope.all(Revision, Revision.content_id == c.id, order_by=Revision.rev)
-    approvals = {a.revision_id: a for a in auth.scope.all(Approval)}
-    names = {t.id: t.name for t in auth.scope.all(AddonToken)} if any(r.author_kind == "addon" for r in revs) else {}
+    return _rows(auth, [c])[0]
+
+
+def _rows(auth: Auth, items: list[ContentItem], *, all_items: bool = False, compact: bool = False) -> list[dict]:
+    """One serializer for the work list and an individual response. Never load program snapshots here."""
+    if not items:
+        return []
+    scope = auth.scope
+    where = () if all_items else (Revision.content_id.in_([c.id for c in items]),)
+    revs = services.working_revisions(scope) if compact and all_items else scope.all(Revision, *where, order_by=Revision.rev)
+    by_content = defaultdict(list)
+    for r in revs:
+        by_content[r.content_id].append(r)
+    where = () if all_items else (Approval.revision_id.in_([r.id for r in revs]),)
+    approvals = {a.revision_id: a for a in scope.columns(Approval, *where,
+                 fields=(Approval.revision_id, Approval.approved_at, Approval.approved_by))}
+    authors = {r.author_id for r in revs if r.author_kind == "addon"}
+    names = {t.id: t.name for t in scope.columns(AddonToken, AddonToken.id.in_(authors),
+             fields=(AddonToken.id, AddonToken.name))} if authors else {}
+    plan_ids = {c.plan_id for c in items if c.plan_id}
+    selected = scope.all(ContentPlan, ContentPlan.id.in_(plan_ids)) if plan_ids else []
+    plans_by_id = {p["id"]: p for p in plans.rows(scope, selected, items if all_items else None)}
+    placements = _placements(auth, items, {r.id: r.rev for r in revs})
+    rows = [_render(c, by_content[c.id], approvals, names, placements.get(c.id), plans_by_id.get(c.plan_id)) for c in items]
+    if compact:
+        for row in rows:
+            if len(row["revisions"]) < row["latest_rev"]:
+                row["more_history"] = True
+    return rows
+
+
+def _render(c: ContentItem, revs: list[Revision], approvals: dict[int, Approval], names: dict[int, str],
+            placement: dict | None, plan: dict | None) -> dict:
     rows = [revision_row(r, approvals.get(r.id), names) for r in revs]
     for row, r in zip(rows, revs):
         row["title"] = title_of(c, r)  # what this revision goes out with
@@ -112,11 +145,11 @@ def detail(auth: Auth, c: ContentItem) -> dict:
         "created_at": c.created_at.isoformat(), "archived_at": as_utc(c.archived_at).isoformat() if c.archived_at else None, "latest_rev": rows[-1]["rev"] if rows else 0,
         "latest_approved_rev": max(approved) if approved else None, "revisions": rows,
         # what the schedule's post plan suggests for this draft (a suggestion only; a person schedules it)
-        "airs": airs(auth, c),
+        "airs": placement,
         "plan": {"purpose": c.plan_purpose, "at": as_utc(c.suggest_at).isoformat() if c.suggest_at else None,
                  "channels": c.suggest_channels or []} if c.plan_purpose else None,
         # the content plan it belongs to: goal, brief and dates (a post written on its own has a one-item plan)
-        "content_plan": (lambda p: plans.row(auth.scope, p) if p else None)(auth.scope.get(ContentPlan, c.plan_id) if c.plan_id else None),
+        "content_plan": plan,
     }
 
 
@@ -126,43 +159,53 @@ OPEN_ENTRY = ("scheduled", "held", "publishing")
 def airs(auth: Auth, c: ContentItem) -> dict | None:
     """Where a live service stands on the calendar, in one answer the app can show: its one open calendar entry, or
     the weekly-service date it will take once approved, or nothing yet. Posts answer None."""
-    if c.kind != "broadcast" or not c.media_id:
-        return None
-    entries = [e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at)
-               if e.status in OPEN_ENTRY]
+    return _placements(auth, [c]).get(c.id)
+
+
+def _placements(auth: Auth, items: list[ContentItem], revnums: dict[int, int] | None = None) -> dict[int, dict]:
+    from ..series import reserved_for
+
+    scope = auth.scope
+    services = [c for c in items if c.kind == "broadcast" and c.media_id]
+    if not services:
+        return {}
+    entries = scope.all(CalendarEntry, CalendarEntry.content_id.in_([c.id for c in services]),
+                        CalendarEntry.status != "cancelled", order_by=CalendarEntry.scheduled_at)
+    by_content = defaultdict(list)
+    for e in entries:
+        by_content[e.content_id].append(e)
+    if revnums is None:
+        revnums = {r.id: r.rev for r in scope.columns(Revision, Revision.id.in_({e.revision_id for e in entries}),
+                                                  fields=(Revision.id, Revision.rev))} if entries else {}
+    ids = {c.series_id for c in services if c.series_id}
+    series = {s.id: s for s in scope.all(Series, Series.id.in_(ids))} if ids else {}
+    waiting = {c.series_id for c in services if c.series_id in series and not by_content[c.id]}
+    held = reserved_for(scope, waiting)
+    slots = defaultdict(list)
+    if waiting:
+        for x in scope.all(Slot, Slot.series_id.in_(waiting), Slot.status == "open", order_by=Slot.scheduled_at):
+            slots[x.series_id].append(x)
+    return {c.id: _placement(c, by_content[c.id], revnums, series.get(c.series_id), slots[c.series_id], held) for c in services}
+
+
+def _placement(c: ContentItem, entries: list[CalendarEntry], revnums: dict[int, int], s: Series | None,
+               slots: list[Slot], held: set[int]) -> dict:
     if entries:
-        e = entries[0]
-        r = auth.scope.get(Revision, e.revision_id)
-        return {"state": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id, "rev": r.rev if r else None,
-                "series": _series_name(auth, c.series_id), "destinations": e.destinations}
-    # Already went out (or tried to): a service airs once, and `series.candidates` never gives it another weekly date,
-    # so say where it went instead of naming an open date it will never take.
-    done = [e for e in auth.scope.all(CalendarEntry, CalendarEntry.content_id == c.id, order_by=CalendarEntry.scheduled_at)
-            if e.status != "cancelled"]
-    if done:
-        e = done[-1]
-        r = auth.scope.get(Revision, e.revision_id)
-        return {"state": "aired", "status": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id,
-                "rev": r.rev if r else None, "series": _series_name(auth, c.series_id), "destinations": e.destinations}
-    if c.series_id is not None:
-        s = auth.scope.get(Series, c.series_id)
-        if s is not None and not s.removed_at:
-            floor = as_utc(c.not_before) if c.not_before else None
-            mine = auth.scope.get(Slot, c.slot_id) if c.slot_id else None
-            if mine is not None and mine.series_id == s.id and mine.status == "open":
-                return {"state": "waiting", "at": as_utc(mine.scheduled_at).isoformat(), "slot_id": mine.id, "series": s.name,
-                        "destinations": s.destinations or [], "paused": not s.active}
-            for x in auth.scope.all(Slot, Slot.series_id == s.id, Slot.status == "open", order_by=Slot.scheduled_at):
-                if floor is None or as_utc(x.scheduled_at) >= floor:
-                    return {"state": "waiting", "at": as_utc(x.scheduled_at).isoformat(), "slot_id": x.id, "series": s.name,
-                            "destinations": s.destinations or [], "paused": not s.active}
-            return {"state": "no_date", "series": s.name}
-    return {"state": "none"}
-
-
-def _series_name(auth: Auth, series_id: int | None) -> str | None:
-    s = auth.scope.get(Series, series_id) if series_id else None
-    return s.name if s else None
+        # A waiting entry wins. Otherwise a service has already gone out (or tried to), so never project a second date.
+        e = next((x for x in entries if x.status in OPEN_ENTRY), entries[-1])
+        out = {"state": e.status, "at": as_utc(e.scheduled_at).isoformat(), "entry_id": e.id, "rev": revnums.get(e.revision_id),
+               "series": s.name if s else None, "destinations": e.destinations, "privacy": e.privacy}
+        if e.status not in OPEN_ENTRY:
+            out.update(state="aired", status=e.status)
+        return out
+    if not s or s.removed_at:
+        return {"state": "none"}
+    floor = as_utc(c.not_before) if c.not_before else None
+    for x in slots:
+        if c.slot_id == x.id or (not c.slot_id and x.id not in held and (floor is None or as_utc(x.scheduled_at) >= floor)):
+            return {"state": "waiting", "at": as_utc(x.scheduled_at).isoformat(), "slot_id": x.id, "series": s.name,
+                    "destinations": s.destinations or [], "privacy": s.privacy, "paused": not s.active}
+    return {"state": "no_date", "series": s.name}
 
 
 def _thumbnail(auth: Auth, media_id: int | None) -> int | None:
@@ -182,8 +225,8 @@ def find_revision(auth: Auth, content_id: int, rev: int) -> Revision:
 
 
 @router.get("")
-def list_content(auth: Auth = Depends(current)):
-    return [detail(auth, c) for c in auth.scope.all(ContentItem, order_by=ContentItem.id.desc())]
+def list_content(auth: Auth = Depends(current), compact: bool = False):
+    return _rows(auth, auth.scope.all(ContentItem, order_by=ContentItem.id.desc()), all_items=True, compact=compact)
 
 
 @router.post("", status_code=201)
@@ -265,8 +308,10 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
         return {**detail(auth, c), "created": False}
     series = slot = None
     if body.slot_id is not None:
+        if not _can(auth.role, "schedule.edit"):
+            raise HTTPException(403, "Only owners, admins and producers can pick a service")
         slot = auth.scope.get(Slot, body.slot_id)
-        if slot is None or slot.status != "open":
+        if slot is None or slot.status != "open" or as_utc(slot.scheduled_at) <= now():
             raise HTTPException(409, "That date is no longer open")
         body.series_id = slot.series_id
     if body.series_id is not None:
@@ -274,26 +319,38 @@ def use_as_service(body: ServiceIn, request: Request, auth: Auth = Depends(requi
             raise HTTPException(403, "Only owners, admins and producers can pick a service")
         _series_for(auth, "broadcast", body.series_id)
         series = auth.scope.get(Series, body.series_id)
+        if slot:
+            from .series import _slot_row
+            row = _slot_row(auth, slot)
+            if not series.active or (body.expected_key is not None and row["details_key"] != body.expected_key):
+                raise HTTPException(409, "The date changed. Reopen it and choose the recording again.")
+            if row["chosen"] and body.expected_key is None:
+                raise HTTPException(409, "A recording is already chosen. Change the video from Services.")
+            if row["chosen"]:
+                auth.scope.get(ContentItem, row["chosen"]["content_id"]).slot_id = None
     if m.kind != "recording":
         m.kind = "recording"  # an upload whose type the browser didn't name
     tz = svc.org_tz(auth.scope.db, auth.scope.org_id)
+    prepared_title, description = svc.slot_words(series, slot, tz) if slot else (None, series.default_description if series else "")
     title = body.title.strip()
     if not title:
         from ..broadcast.engine import SOUND_EXT
         stem = m.title.rsplit(".", 1)[0] if m.title.lower().endswith(tuple("." + e for e in VIDEO_EXT + SOUND_EXT)) else m.title
-        title = (svc.fill_text(series.default_title, as_utc(slot.scheduled_at), tz) if series and slot and series.default_title else None) or stem
+        title = prepared_title or stem
     c = auth.scope.add(ContentItem(kind="broadcast", title=title[:300], media_id=m.id, series_id=series.id if series else None,
                                    not_before=(as_utc(slot.scheduled_at) - timedelta(minutes=1)) if slot else None,
                                    slot_id=slot.id if slot else None, created_by=auth.user.id))
     speaker = series.default_speaker if series else None
-    auth.scope.add(Revision(content_id=c.id, rev=1, body=(svc.fill_text(series.default_description, as_utc(slot.scheduled_at), tz) if series and slot else series.default_description if series else "") or "",
+    auth.scope.add(Revision(content_id=c.id, rev=1, body=description or "",
                             data={"speaker": speaker} if speaker else {}, author_kind="upload", author_id=auth.user.id))
     auth.scope.audit("content.from_media", str(c.id), media_id=m.id, series=series.id if series else None, slot=slot.id if slot else None)
     problem = "Sound only: make its cinematic version and approve that to air it." if sound else \
         live_problem(probe_codecs(find_tool("ffprobe", request.app.state.settings.ffprobe), media_path(request.app.state.settings.media_dir, m)))
     if series is not None:
         svc.tick_org(auth.scope, request.app.state.broadcaster)
-    return {**detail(auth, c), "created": True, "format_problem": problem or None}
+    result = {**detail(auth, c), "created": True, "format_problem": problem or None}
+    auth.scope.db.commit()
+    return result
 
 
 @router.put("/{content_id}/series")
@@ -472,10 +529,18 @@ def _open(auth: Auth, content_id: int) -> ContentItem:
 
 @router.post("/{content_id}/revisions", status_code=201)
 def edit(content_id: int, body: RevisionIn, auth: Auth = Depends(require("content.write"))):
+    result = edit_in_transaction(content_id, body, auth)
+    auth.scope.db.commit()  # a wizard advancing to the next step must immediately see the revision
+    return result
+
+
+def edit_in_transaction(content_id: int, body: RevisionIn, auth: Auth):
     """An edit never changes an existing revision. It writes the next one, which needs approval again."""
     auth.scope.lock_content(content_id)  # two saves at once make revisions N+1 and N+2, never two N+1s
     c = _open(auth, content_id)
     prev = _latest(auth, c.id)
+    if body.expected_rev is not None and body.expected_rev != prev.rev:
+        raise HTTPException(409, "Another version was saved. Check the latest words before saving again.")
     title = prev.title
     if body.title is not None:
         title = body.title.strip()
@@ -593,7 +658,7 @@ def covers(content_id: int, body: CoversIn, request: Request, auth: Auth = Depen
 
 
 @router.post("/{content_id}/clip", status_code=201)
-def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.create"))):
+def make_clip(content_id: int, body: ClipIn, request: Request, auth: Auth = Depends(require("jobs.create"))):
     """Queues the video for a clip post: this moment of its recording, cut and framed by the clips add-on.
     The video comes back as the post's next revision, which a person approves like any other."""
     c = _open(auth, content_id)
@@ -609,6 +674,9 @@ def make_clip(content_id: int, body: ClipIn, auth: Auth = Depends(require("jobs.
         raise HTTPException(422, f"A clip needs at least {int(CLIP_MIN_S)} seconds")
     if end - start > CLIP_MAX_S:
         raise HTTPException(422, "Keep clips under 3 minutes")
+    from .. import service_source
+    if not service_source.for_recording(auth.scope, rec.id, request.app.state.settings).allows(start, end):
+        raise HTTPException(409, "Choose a clip inside the reviewed start and end, outside every hidden section.")
     if "clip" not in addons.registered_kinds(auth.scope):
         raise HTTPException(409, "Turn on the Clips add-on first")
     subject = {"content_id": c.id, "recording_id": rec.id}
@@ -641,22 +709,63 @@ def follow_approval(auth: Auth, bcaster, c: ContentItem, r: Revision) -> int:  #
     return moved
 
 
-@router.post("/{content_id}/revisions/{rev}/approve")
-def approve(content_id: int, rev: int, request: Request, auth: Auth = Depends(require("content.approve"))):
-    """Approves exactly this revision, as the signed-in person. Nothing else can call this."""
-    r = find_revision(auth, content_id, rev)
-    if not auth.scope.one(Approval, Approval.revision_id == r.id):
-        auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id))
-        auth.scope.audit("content.approve", str(content_id), rev=rev)
-        addons.emit(auth.scope, "revision.approved", content_id=content_id, rev=rev)
-        c = auth.scope.get(ContentItem, content_id)
-        if follow_approval(auth, request.app.state.broadcaster, c, r) and c.kind == "broadcast":
-            # What airs is part of the revision now (airs.py): make its intro, closing and blackout pieces at once.
-            from .program import _open_broadcasts
-            auth.scope.db.commit()
-            request.app.state.broadcaster.prepare_soon(_open_broadcasts(auth, c.id))
-        if c.series_id is not None:  # meant for a weekly service: it takes the next empty week now, not a minute from now
-            from .. import series as svc
+def prepare_approval(auth: Auth, request: Request, c: ContentItem, rev: Revision) -> None:
+    """After commit, prebuild only if this service actually needs additional files."""
+    from .. import airs as program_airs, approved_program
+    from .program import _open_broadcasts
+    snapshot = approved_program.saved(auth.scope, rev)
+    if snapshot and (snapshot["assets"] or snapshot["presets"] or program_airs.hides(auth.scope.db, c.org_id, c.id)):
+        request.app.state.broadcaster.prepare_soon(_open_broadcasts(auth, c.id))
 
+
+class ReviewIn(BaseModel):
+    review_key: str | None = Field(default=None, max_length=64)
+    timings_checked: bool = False
+
+
+def record_approval(auth: Auth, request: Request, c: ContentItem, r: Revision, review: ReviewIn) -> bool:
+    """The caller holds the write lock. Both review and the schedule wizard approve exactly what was checked."""
+    from .. import approved_program, services
+
+    if not _can(auth.role, "content.approve"):
+        raise HTTPException(403, "Only an Admin can approve this version")
+    if auth.scope.one(Approval, Approval.revision_id == r.id):
+        return False  # a retried approval never moves an entry backwards
+    if r.rev != _latest(auth, c.id).rev:
+        raise HTTPException(409, "A newer revision is waiting. Review that version before approving.")
+    snapshot = None
+    if services.is_service(c):
+        snapshot = approved_program.resolve(auth.scope, request.app.state.settings, c, r)
+        if review.review_key is not None and review.review_key != approved_program.review_key(auth.scope, c, r, snapshot, airs(auth, c)):
+            raise HTTPException(409, "The program, hidden sections or date changed. Review the service again.")
+        if approved_program.needs_timing_check(auth.scope, c, r) and not (review.review_key and review.timings_checked):
+            raise HTTPException(409, "The video changed. Check the start, end and hidden sections on this recording before approving.")
+    auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id, air_snapshot=snapshot))
+    auth.scope.audit("content.approve", str(c.id), rev=r.rev, **({"timings_checked": True} if review.timings_checked else {}))
+    addons.emit(auth.scope, "revision.approved", content_id=c.id, rev=r.rev)
+    return True
+
+
+@router.post("/{content_id}/revisions/{rev}/approve")
+def approve(content_id: int, rev: int, request: Request, body: ReviewIn | None = None,
+            auth: Auth = Depends(require("content.approve"))):
+    auth.scope.lock_content(content_id)
+    c = _open(auth, content_id)
+    r = find_revision(auth, content_id, rev)
+    prepare = False
+    reviewed = airs(auth, c) if body and body.review_key else None
+    if record_approval(auth, request, c, r, body or ReviewIn()):
+        follow_approval(auth, request.app.state.broadcaster, c, r)
+        prepare = c.kind == "broadcast" and bool(c.media_id)
+        if c.series_id is not None:
+            from .. import series as svc
             svc.tick_org(auth.scope, request.app.state.broadcaster)
-    return detail(auth, auth.scope.get(ContentItem, content_id))
+            if reviewed and reviewed["state"] in ("waiting", "no_date"):
+                placed = airs(auth, c)
+                if placed["state"] == "scheduled" and any(placed.get(k) != reviewed.get(k) for k in ("at", "destinations", "privacy")):
+                    raise HTTPException(409, "That date or its channels changed. Review the service again.")
+    result = detail(auth, c)
+    auth.scope.db.commit()
+    if prepare:
+        prepare_approval(auth, request, c, r)
+    return result

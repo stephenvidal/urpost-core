@@ -45,7 +45,7 @@ def state():
         ],
         'series': [{'id': 3, 'name': 'Sunday service', 'weekday': 6, 'time': '11:00', 'destinations': [1, 2], 'privacy': 'public', 'active': True, 'kind': 'service', 'one_date': None, 'default_title': 'Sunday service', 'default_speaker': 'Pastor Ana',
                     'default_description': None, 'recording_cadence': 'off', 'tagged': [2], 'slots': [
-                        {'id': 31, 'series_id': 3, 'scheduled_at': at(4), 'status': 'open', 'entry_id': None, 'note': None, 'title': None, 'default_title': 'Sunday service', 'speaker': 'Pastor Ana', 'description': None},
+                        {'id': 31, 'details_key': 'plan-31', 'series_id': 3, 'scheduled_at': at(4), 'status': 'open', 'entry_id': None, 'note': None, 'title': None, 'default_title': 'Sunday service', 'speaker': 'Pastor Ana', 'description': None},
                         {'id': 32, 'series_id': 3, 'scheduled_at': at(11), 'status': 'open', 'entry_id': None, 'note': None, 'title': None, 'default_title': 'Sunday service', 'speaker': 'Pastor Ana', 'description': None}]}],
         'channels': [
             {'id': 1, 'provider': 'youtube', 'name': 'Grace YouTube', 'status': 'connected', 'removed': False, 'has_login': True, 'external_id': 'x', 'external_name': 'Grace Chapel', 'last_error': None, 'last_checked_at': at(-1)},
@@ -56,9 +56,15 @@ def state():
 
 
 S = state(); CALLS = []
-DESCRIBED = {'task': 'describe', 'brand_rev': 2, 'titles': ['Let Faith Answer the Door', 'The Power That Lives in You', 'When Fear Knocks'],
+DESCRIBED = {'task': 'describe', 'brand_rev': 2,
+             'source': {'rev': 1, 'video_id': 5, 'recording_id': 5, 'recording': 'Sunday service', 'transcript_id': 22,
+                        'included': 34, 'omitted': 2, 'truncated': False, 'fingerprint': 'abc',
+                        'evidence': [{'start': 20, 'end': 29, 'text': 'When fear knocks, let faith answer the door.'}]}, 'titles': ['Let Faith Answer the Door', 'The Power That Lives in You', 'When Fear Knocks'],
              'text': 'From Acts 2, Pastor Ana shows how the same power that raised Christ lives in you, and what to do when fear knocks.\n\nWatch, then take one step of faith this week.',
              'gaps': [], 'avoid': [], 'tags': ['#Faith', '#Acts'], 'ai': {'configured': True, 'over_cap': False, 'spent': 0.02, 'monthly_cap': 2}}
+
+
+from review_fixture import review_view
 
 
 def handle(route, req):
@@ -86,7 +92,13 @@ def handle(route, req):
         x = c(int(path.split('/')[-4])); rev = int(path.split('/')[-2]); CALLS.append(('approve', x['id'], rev))
         x['revisions'][-1]['approved'] = True; x['latest_approved_rev'] = rev; body = x
     elif path.endswith('/use') and m == 'POST':
-        CALLS.append(('use', int(path.split('/')[-2]), json.loads(req.post_data)['content_id'])); body = S['series'][0]['slots'][0]
+        b = req.post_data_json
+        CALLS.append(('use', int(path.split('/')[-2]), b))
+        x = c(b['content_id'])
+        x['revisions'][-1]['approved'] = True
+        x['latest_approved_rev'] = b['expected_rev']
+        body = {**S['series'][0]['slots'][0], 'status': 'filled'}
+    elif path.endswith('/api/services/1/airs'): body = review_view(c(1))
     elif path.endswith('/api/content'): body = S['content']
     elif path.endswith('/api/series'): body = S['series']
     elif path.endswith('/api/channels'): body = S['channels']
@@ -135,7 +147,17 @@ try:
             assert sheet.get_by_label('Title').input_value() == 'Sunday service'  # the date's own title replaces the file name
             sheet.get_by_role('button', name='Write from the transcript').click(); page.wait_for_timeout(400)
             assert ('postai', 'describe') in CALLS
-            sheet.get_by_role('button', name='Let Faith Answer the Door').click()
+            sheet.get_by_text('Check the original words (1)').click()
+            sheet.get_by_role('button', name='0:20').click()
+            assert sheet.locator('audio').get_attribute('src') == '/api/library/5/file?inline=true#t=20,29'
+            shot(page, f'sources-{tag}')
+            sheet.get_by_role('button', name='Let Faith Answer the Door', exact=True).click()
+            sheet.get_by_role('button', name='Undo title').click()
+            assert sheet.get_by_label('Title').input_value() == 'Sunday service'
+            sheet.get_by_role('button', name='Let Faith Answer the Door', exact=True).click()
+            sheet.get_by_role('button', name='Use this description').click()
+            sheet.get_by_role('button', name='Undo description').click()
+            assert sheet.locator('textarea').first.input_value() == ''
             sheet.get_by_role('button', name='Use this description').click()
             assert sheet.get_by_label('Title').input_value() == 'Let Faith Answer the Door'
             assert sheet.get_by_label('Description').input_value().startswith('From Acts 2') and '#Faith #Acts' in sheet.get_by_label('Description').input_value()
@@ -149,10 +171,13 @@ try:
             shot(page, f'3-wizard-thumbnail-{tag}')
             sheet.get_by_role('button', name='Continue').click()
             assert 'Step 4 of 4' in sheet.inner_text() and 'Let Faith Answer the Door' in sheet.inner_text()
-            assert 'revision 3' in sheet.inner_text()
+            sheet.get_by_test_id('airs-preview').wait_for()
+            assert 'Revision 3' in sheet.inner_text()
             shot(page, f'4-wizard-review-{tag}')
             sheet.get_by_role('button', name='Approve and schedule').click(); page.wait_for_timeout(700)
-            assert CALLS[-2:] == [('approve', 1, 3), ('use', 31, 1)], CALLS
+            assert not any(row[0] == 'approve' for row in CALLS)
+            assert CALLS[-1] == ('use', 31, {'content_id': 1, 'expected_key': 'plan-31', 'expected_rev': 3,
+                                             'approve': True, 'review_key': 'review-1-3', 'timings_checked': False}), CALLS
 
             # ---- a quote post: its preview and its picture ----
             page.wait_for_timeout(500)

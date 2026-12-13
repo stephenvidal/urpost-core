@@ -111,7 +111,7 @@ def _view(auth: Auth, request: Request, c: ContentItem) -> dict:
     if main is None or Broadcaster.sound_only(main) or c.archived_at is not None:
         return {"possible": False}
     pl = program.plan(auth.scope.db, st, auth.scope.org_id, c, rev, main)
-    sug = program.suggest(auth.scope.db, st, c, rev.data if rev else None)
+    sug = program.suggest(auth.scope.db, st, c, rev.data if rev else None, media_id=main.id)
     duration = round(pl["duration"], 2)
     edge = max([pl["choice"]["start_s"] or 0, sug["at"] or 0, pl["start"]]) + LINES_AFTER_S
     s = program.get_settings(auth.scope.db, auth.scope.org_id)
@@ -121,7 +121,7 @@ def _view(auth: Auth, request: Request, c: ContentItem) -> dict:
         "parts": _parts(pl),
         "total": pl["total"], "start": pl["start"], "notes": pl["notes"], "duration": duration,
         "video_id": main.id, "cinematic": bool(rev and rev.media_id and rev.media_id != c.media_id), "rev": rev.rev if rev else None,
-        "slots": {r: bool(s[r]["media_id"]) for r in program.ROLES}, "default": s["intro_default"],
+        "slots": {r: bool(pl["snapshot"]["assets"].get(r, s[r])["media_id"]) for r in program.ROLES}, "default": pl["snapshot"]["intro_default"],
         "on_air": _on_air(auth, c), "can_edit": security.can(auth.role, "schedule.edit"),
         "approved": bool(rev and auth.scope.one(Approval, Approval.revision_id == rev.id)),
     }

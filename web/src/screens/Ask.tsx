@@ -93,7 +93,7 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {mayPlan && ai && !ai.configured && term.split(/\s+/).length >= 3 && can(me, 'library.settings') && (
-        <p className="faint">To ask in your own words, add an AI key in Settings › Ask urPost.</p>
+        <p className="faint">To ask in your own words, add an AI key in Settings › AI providers › Writing.</p>
       )}
       </>}
     </Sheet>

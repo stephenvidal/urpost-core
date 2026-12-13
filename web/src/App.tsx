@@ -24,7 +24,7 @@ import { AIProvidersScreen, HealthScreen, PresetsScreen } from './screens/Hubs'
 import { back, hasUnsaved, initHistory, onRoute, pushRoute, replaceRoute, type Route } from './nav'
 import { StoreCtx, needsPerson, type Store, type Tab } from './store'
 import { applyLook, clearLegacy, DEFAULT_ORG, DEFAULT_PREFS, legacyChoice, loadLook, resolveMode, type Look, type OrgLook, type Prefs } from './theme'
-import { Avatar, Icon, type IconName, Logo, OrgMark, Toasts, useToast } from './ui'
+import { Avatar, Icon, type IconName, Logo, Notice, OrgMark, Toasts, useToast } from './ui'
 
 /** The five spaces. Pages that belong to a space (the calendar, Channels, Team…) light their space in the bar. */
 const SPACES: { id: Tab; label: string; icon: IconName; pages: Tab[] }[] = [
@@ -169,14 +169,42 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
   }, [])
   const toast = useToast()
 
-  const refresh = useCallback(async () => {
-    const [c, e, ch] = await Promise.all([api.content(), api.calendar(), api.channels()])
-    setContent(c); setEntries(e); setChannels(ch); setReady(true)
+  const [outdated, setOutdated] = useState(false)
+  const requests = useRef<{ active?: Promise<void>; again: boolean }>({ again: false })
+  const refresh = useCallback(() => {
+    const q = requests.current
+    // A change saved during a poll must wait for a fresh response. Several saves share one follow-up.
+    if (q.active) { q.again = true; return q.active }
+    q.active = (async () => {
+      try {
+        do {
+          q.again = false
+          try {
+            const [c, e, ch] = await Promise.all([api.content(), api.calendar(), api.channels()])
+            if (q.again) continue
+            setContent(c); setEntries(e); setChannels(ch); setReady(true); setOutdated(false)
+          } catch {
+            if (!q.again) setOutdated(true)
+          }
+        } while (q.again)
+      } finally {
+        q.active = undefined
+      }
+    })()
+    return q.active
   }, [])
-  useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
-    const t = window.setInterval(() => void refresh(), 20_000)  // receipts appear on their own after a send
-    return () => window.clearInterval(t)
+    const poll = () => { if (!document.hidden && !requests.current.active) void refresh() }
+    const resume = () => { if (!document.hidden) void refresh() }
+    poll()
+    const t = window.setInterval(poll, 20_000)
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('online', resume)
+    }
   }, [refresh])
 
   const working = useRef({ content, entries }); working.current = { content, entries }
@@ -263,6 +291,7 @@ function Shell({ me, reloadMe, theme, onSignOut }: { me: Me; reloadMe: () => Pro
           <button className="icon-btn" aria-label={theme.dark ? 'Switch to light' : 'Switch to dark'} onClick={theme.toggle}><Icon name={theme.dark ? 'sun' : 'moon'} /></button>
         </header>
         <main className="main" id="main"><div className="page" key={active}>
+          {outdated && <Notice tone="warn">{ready ? 'The schedule and posts may be out of date.' : 'The schedule and posts could not load.'} <button className="link-btn" onClick={() => void refresh()}>Refresh now</button></Notice>}
           {SPACES.find((sp) => sp.id === 'settings')!.pages.includes(active) && active !== 'settings' && (
             <button className="back" onClick={() => store.go('settings')}><Icon name="chevron" size={16} />Settings</button>
           )}

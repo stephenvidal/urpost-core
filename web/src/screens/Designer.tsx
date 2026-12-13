@@ -954,7 +954,7 @@ function ReadableNote({ hard, on, onFix, onToggle, show }: { hard: Hard[]; on: b
   )
 }
 
-/** A background picture made by the church's AI pictures service (Settings › AI pictures). */
+/** A background picture made by the church's AI pictures service (Settings › AI providers › Pictures). */
 function AiBackground({ doc, onUse }: { doc: Doc; onUse: (id: number) => void }) {
   const [open, setOpen] = useState(false)
   const [ready, setReady] = useState<boolean | null>(null)
@@ -971,7 +971,7 @@ function AiBackground({ doc, onUse }: { doc: Doc; onUse: (id: number) => void })
   if (!open) return <button className="btn sm quiet" onClick={() => setOpen(true)}><Icon name="spark" size={18} />Make a background with AI</button>
   return (
     <div className="field ai-bg"><span>Make a background with AI</span>
-      {ready === false ? <p className="faint" style={{ margin: 0 }}>AI pictures aren't set up yet. An Admin adds a key in Settings › AI pictures.</p> : (
+      {ready === false ? <p className="faint" style={{ margin: 0 }}>AI pictures aren't set up yet. An Admin adds a key in Settings › AI providers › Pictures.</p> : (
         <>
           <input className="input" value={prompt} placeholder="e.g. sunrise over hills, warm gold light" onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && prompt.trim().length > 2) void run(make) }} />
           <div className="cluster">

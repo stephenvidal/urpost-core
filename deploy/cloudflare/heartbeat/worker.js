@@ -31,11 +31,18 @@ async function check(env) {
 }
 
 async function tell(env, text) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return
-  await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }),
-  })
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) throw new Error('Heartbeat notifications are not configured')
+  // Persist the transition only after Telegram accepts it. A rejected notification is retried next minute.
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }),
+    })
+    if (!response.ok || (await response.json()).ok !== true) throw new Error()
+  } catch {
+    // Do not put the bot URL (which carries its token) or the platform response into Worker logs.
+    throw new Error('Heartbeat notification unconfirmed. The next check will retry if the condition persists.')
+  }
 }
 
 export default {
@@ -43,7 +50,7 @@ export default {
     const { ok, why } = await check(env)
     const prev = JSON.parse((await env.STATE.get('beat')) || '{"fails":0,"alerted":false}')
     const { state, tell: what } = decide(prev, ok, Number(env.FAIL_AFTER || 3))
-    if (what === 'down') await tell(env, `urPost isn't answering (${why}). If a service is due, start Plan B: open urPost > Control room > Plan B, or go live from YouTube Studio.`)
+    if (what === 'down') await tell(env, `urPost isn't answering (${why}). If a service is due, check each channel for an existing broadcast before using the saved Plan B copy.`)
     if (what === 'up') await tell(env, 'urPost is answering again.')
     if (JSON.stringify(state) !== JSON.stringify(prev)) await env.STATE.put('beat', JSON.stringify(state))  // healthy minutes write nothing
   },

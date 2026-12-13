@@ -54,6 +54,17 @@ def handle(route, req):
     if path.endswith('/api/auth/me'):
         body = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug': 'o', 'name': 'Grace Chapel', 'timezone': 'America/New_York', 'church': {'service_name': 'Saturday Service', 'service_day': 5, 'service_time': '11:00', 'study_name': 'Bible Study', 'study_day': 1, 'study_time': '19:30', 'speaker': '', 'default_privacy': 'public', 'saved': True}},
                 'permissions': ['content.write', 'content.approve', 'schedule.edit', 'library.write', 'streambox.manage']}
+    elif path.endswith('/api/services/50/airs'):
+        v=recording()
+        mid=(v['airing'] or v['original'])['id']
+        dur=4156 if v['airing'] else 3616
+        body=dict(possible=True,content_id=50,rev=v['rev'],approved=v['approved'],airing_rev=1,changes=[] if v['approved'] else ['video'],
+            legacy=False,airs={'intro':'own','closing':False,'start_s':None,'end_s':None,'blackouts':[]},
+            choice={'intro':'own','closing':False},hides=[],hidden=[],notes=[],total=dur,duration=dur,start=0,end=dur,
+            parts=[dict(role='main',seconds=dur,media_id=mid,inpoint=0,image=False,ready=True)],suggest={'at':None,'how':''},
+            lines=[],end_lines=[],video_id=mid,cinematic=False,replaced=bool(v['airing']),slots={'intro':None,'closing':None},
+            intro_default='own',presets=[dict(id='black',name='Fade to black',fade_s=.5,look='black',media_id=None,mute=True,message='')],
+            default_preset='black',on_air=False,can_edit=True,can_hide=True,can_approve=True,rule='Test service')
     elif path.endswith('/api/content/50/recording'):
         if req.method == 'PUT':
             mid = json.loads(req.post_data or '{}')['media_id']; PUTS.append(mid)
@@ -95,7 +106,9 @@ try:
             page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_timeout(1500)
             page.locator('nav.nav').get_by_role('button', name='Posts').first.click(); page.wait_for_timeout(600)
             page.get_by_text(TITLE).first.click()
-            sheet = page.locator('.sheet'); sheet.wait_for(); page.wait_for_timeout(700)
+            page.get_by_role('tab',name='What airs').click()
+            page.get_by_test_id('recording-panel').wait_for()
+            page.wait_for_timeout(700)
             panel = page.get_by_test_id('recording-panel')
             txt = panel.inner_text()
             assert 'This recording skips' in txt and 'about 10 minutes' in txt and '1:00:16' in txt, txt
@@ -111,7 +124,9 @@ try:
             panel = page.get_by_test_id('recording-panel')
             txt = panel.inner_text()
             assert 'Replacement, not approved' in txt and 'It replaces the feed recording' in txt and 'This recording skips' not in txt, txt
-            assert 'Revision 2 needs approval' in sheet.inner_text()
+            assert 'Revision 2 waits for approval' in page.get_by_test_id('airs-approval').inner_text()
+            page.get_by_role('tab',name='Overview').click()
+            assert 'Revision 2 needs approval' in page.locator('main').inner_text()
             shot(panel, '3-replaced')
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             page.keyboard.press('Escape'); page.wait_for_timeout(300)

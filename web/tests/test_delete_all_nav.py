@@ -8,7 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 CHROME = os.environ.get('CHROME') or '/opt/pw-browsers/chromium'
 PORT = 17894
-ME = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug': 'o', 'name': 'Test Church', 'timezone': 'America/New_York'},
+ME = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug': 'o', 'name': 'Test Church', 'timezone': 'America/New_York',
+      'church': {'service_name': 'Sunday service', 'service_day': 6, 'service_time': '11:00', 'study_name': 'Study',
+                 'study_day': 2, 'study_time': '19:00', 'speaker': '', 'default_privacy': 'public', 'saved': True}},
       'permissions': ['content.approve', 'content.delete', 'content.write', 'schedule.edit', 'library.write']}
 DELETED = []
 def item(i): return {'id': i, 'title': f'Old post {i}', 'kind': 'post', 'media_id': None, 'archived_at': '2026-11-01T12:00:00Z', 'series_id': None,
@@ -19,7 +21,7 @@ def handle(route):
     if path.endswith('/api/auth/me'): body = ME
     elif path.endswith('/api/content'): body = [item(i) for i in range(1, 25)]
     elif path.endswith('/api/content/delete-archived'): DELETED.append(1); body = {'ok': True, 'deleted': 23, 'kept': 1, 'files_removed': 2}
-    elif path.endswith(('/api/calendar', '/api/channels', '/api/library', '/api/alerts', '/api/series')): body = []
+    elif path.endswith(('/api/postplan/services', '/api/calendar', '/api/channels', '/api/library', '/api/alerts', '/api/series')): body = []
     else: body = {'steps': [], 'done': 0, 'total': 0, 'feeds': [], 'keys': [], 'missed': [], 'schedules': [], 'receiving': [], 'next': None, 'enabled': False, 'can_manage': False, 'broadcast': None, 'items': [], 'alerts': []}
     route.fulfill(status=200, content_type='application/json', body=json.dumps(body))
 
@@ -35,7 +37,7 @@ try:
             page.route('**/api/**', handle); page.on('pageerror', lambda e: print('ERR', str(e)[:300]))
             page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_selector('nav.nav')
             page.locator('nav.nav').get_by_role('button', name='Posts').first.click()
-            page.get_by_role('button', name='List', exact=True).click()
+            page.get_by_role('tab', name='List', exact=True).click()
             page.get_by_role('button', name='Archived', exact=True).click()
             page.wait_for_selector('text=Delete all (24)')
             page.evaluate("document.querySelector('.main').scrollTo(0, 99999)"); page.wait_for_timeout(300)

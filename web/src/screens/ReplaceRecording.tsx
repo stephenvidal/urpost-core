@@ -32,7 +32,7 @@ export function RecordingPanel({ c }: { c: Content }) {
   const feed = v.feed
   const skips = !replaced && feed && feed.missing_s >= 5
   const choose = async (mediaId: number, msg: string) => {
-    const r = await run(() => api.replaceRecording(c.id, mediaId), msg)
+    const r = await run(() => api.replaceRecording(c.id, mediaId, v.rev), msg)
     if (r) { setProblem(r.format_problem); setOpen(false); setPick(null); await st.reload(); await refresh() }
   }
   return (

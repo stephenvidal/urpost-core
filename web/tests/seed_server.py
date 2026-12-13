@@ -96,6 +96,40 @@ def seed(c: TestClient) -> None:
     ok(c.post(f"/api/content/{p3['id']}/revisions/1/approve"))
 
 
+def receipt_examples(c, app):
+    """Optional delivery fixtures for the work list audit. No publisher or live connections."""
+    from urpostcore.models import CalendarEntry, Delivery, now
+    from urpostcore.scope import Scope
+
+    ok(c.post("/api/content/1/revisions", json={"title": "Pending title for next Saturday", "body": "Words for review"}))
+    with app.state.session_factory() as db:
+        scope = Scope(db, 1)
+        e = scope.one(CalendarEntry, CalendarEntry.content_id == 4)
+        e.status, e.destinations = "partial", [1, 2]
+        e.scheduled_at = now() - timedelta(hours=1)
+        for ch, status in [(1, "sent"), (2, "unknown")]:
+            scope.add(Delivery(channel_id=ch, entry_id=e.id, revision_id=e.revision_id,
+                               status=status, attempts=1, sent_at=now() if status == "sent" else None))
+        db.commit()
+    for title, status in [("The study reminder", "held"), ("The welcome post", "failed"), ("Last week", "published")]:
+        item = ok(c.post("/api/content", json={"kind": "post", "title": title, "body": "A note for our church."}))
+        ok(c.post(f"/api/content/{item['id']}/revisions/1/approve"))
+        entry = ok(c.post("/api/calendar", json={"content_id": item["id"], "rev": 1, "destinations": [2],
+                                                "scheduled_at": (now() + timedelta(hours=5)).isoformat()}))
+        with app.state.session_factory() as db:
+            scope = Scope(db, 1)
+            e = scope.get(CalendarEntry, entry["id"])
+            e.status, e.scheduled_at = status, now() - timedelta(hours=2)
+            if status != "held":
+                scope.add(Delivery(channel_id=2, entry_id=e.id, revision_id=e.revision_id, attempts=1,
+                                   status="sent" if status == "published" else "failed",
+                                   sent_at=now() if status == "published" else None))
+            db.commit()
+        if status == "published":
+            ok(c.post(f"/api/content/{item['id']}/revisions", json={"title": "A different edition", "body": "New words."}))
+            ok(c.post(f"/api/content/{item['id']}/revisions/2/approve"))
+
+
 def main() -> None:
     if DATA.exists():
         shutil.rmtree(DATA)
@@ -103,7 +137,10 @@ def main() -> None:
     settings = Settings(_env_file=None, data_dir=DATA, publisher=False, host="127.0.0.1", port=PORT)
     app = create_app(settings, engine=make_engine(settings))
     with TestClient(app) as c:
-        seed(c)
+        if "--empty" not in sys.argv[3:]:
+            seed(c)
+        if "--receipts" in sys.argv[3:]:
+            receipt_examples(c, app)
     print("ready", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
 

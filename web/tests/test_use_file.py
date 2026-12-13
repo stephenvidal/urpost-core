@@ -51,12 +51,12 @@ try:
             # 1. the empty Schedule sheet points at the way in
             page.locator('nav.nav').get_by_role('button', name='Services').first.click(force=True); page.wait_for_timeout(300)
             page.get_by_role('button', name='Schedule a service').first.click(); page.wait_for_selector('.sheet')
-            assert 'Use as a service' in page.locator('.sheet').inner_text()
+            assert 'From the library' in page.locator('.sheet').inner_text() and 'Upload a new recording' in page.locator('.sheet').inner_text()
             shot('1-schedule-sheet-guidance')
             page.keyboard.press('Escape'); page.wait_for_timeout(300)
             # 2. a video offers "Use as a service"
             page.locator('nav.nav').get_by_role('button', name='Studio').first.click(force=True); page.wait_for_timeout(500)
-            page.get_by_role('button', name='Files', exact=True).click(); page.wait_for_timeout(300)
+            page.get_by_role('tab', name='Files', exact=True).click(); page.wait_for_timeout(300)
             page.get_by_text('Sunday message.mp4').first.click(); page.wait_for_selector('.sheet')
             sheet = page.locator('.sheet'); assert 'Use this for' in sheet.inner_text() and 'Use as a service' in sheet.inner_text()
             assert page.get_by_role('button', name='Make a post with this picture').count() == 0

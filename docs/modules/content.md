@@ -29,3 +29,25 @@ Stephen: the minister previews each service before it goes out the next week. `s
 ## Approve closes the Review sheet (fixed, Dec 10, 2026)
 
 Stephen approved the cinematic revision from the Review sheet: the "Approved" toast showed, but the sheet stayed open on "Edited, needs approval" with Approve until he left the service. `ReviewSheet.approve` checked `run(...)`'s answer to know it worked, and the function it ran returned nothing, so it always looked like a failure and the sheet never moved on or closed (the approval itself was saved). It now returns true. The service page's What airs data and the Overview's Cinematic version card also reload when the approval changes, not only when the revision does. Browser test with faked API: `web/tests/test_review_approve.py` (fails without the fix).
+
+## Protect the opened revision (Dec 13, 2026)
+
+An approval of a superseded draft returns a conflict. Retrying an existing approval cannot move a schedule backwards. Service review supplies an opaque fingerprint for the programme, active hides and plan. Approval validates it again while holding the content write lock. Legacy API clients can still approve the newest revision by number alone when no timing check is needed. The browser always uses the fingerprint for a playable service.
+
+Changing the video while keeping cuts, blackouts or emergency hides requires an explicit timing check against the new recording. Approval records the check. The old approved version stays in place until then. Review and approval remain separate from editing, uploads and AI suggestions. See the [service flow](services.md#review-the-exact-service-dec-13-2026) and [running order](live.md#preserve-approved-running-orders-dec-13-2026).
+
+## Fixed private previews (Dec 13, 2026)
+
+A new link selects the approved version when there is one. Choosing the current draft shows a warning. The first preview names the recording, its caption track when present, thumbnail and words. Including the current clips, transcript and posts is an explicit choice that may include drafts. Each link stores the chosen revision and its file list. Later uploads and edits stay out. Older links are limited to the last revision at issue time and lose optional extras during upgrade. A preview is still a bearer link. Turning off downloads hides the supplied download button and cannot prevent saving a video that plays.
+
+Each open and new range request checks the selection against current restrictions. A missing, changed or restricted file suspends the preview. The original stays available inside the team library. A preview shows the recording without separate intros and closings. For a protected service use a checked Plan B copy. A post that references restricted source media fails before sending and the temporary provider URL also stops serving it. Completed deliveries and copies already downloaded cannot be recalled.
+
+Check on a test destination with a draft above a waiting approval. Share each version separately and change the draft again. Compare the words and permitted files. Add a hide and confirm old links stop playing, then revoke the links. Tests live in `test_fixed_preview.py`, `test_share.py` and `web/tests/test_review_flow.py`.
+
+## Bounded work list reads (Dec 13, 2026)
+
+Content, plans, calendar entries and schedules read related rows together inside the signed-in organization's Scope. Calendar rows include all receipts. A filled service shows its booked title and an open reservation shows the candidate title. The full content list keeps its existing API contract. The web app requests `?compact=true`, keeping the original, latest, approved and calendar versions. When a detail view needs intervening edits it loads the individual item. One in-flight refresh owns the list. A save during a read queues a fresh read, routine polling pauses in a hidden tab, and a visible tab catches up. A failed refresh shows a retry message.
+
+The synthetic 500-post test measured 13 SELECTs for the full list and calendar together compared with 2,508 in the previous branch state. This is a local SQLite result. `test_list_queries.py` also checks two organizations, content plans, delivery outcomes, detail parity, bounded series reads and revision history.
+
+Check after deployment with two tabs. Leave one in the background, save an edit in the other and return. Check the latest title, the earlier drafts in History and the booked version on the calendar.

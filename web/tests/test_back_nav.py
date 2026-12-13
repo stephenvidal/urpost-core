@@ -14,9 +14,9 @@ ME = {'email': 'a@b.c', 'name': 'Ana', 'role': 'owner', 'org': {'id': 1, 'slug':
 def handle(route):
     url = route.request.url
     path = url.split('?')[0]
-    if path.endswith('/api/auth/me'): body = ME
+    if path.endswith('/api/auth/me'): body = {**ME, 'org':{**ME['org'],'church':{'service_name':'Weekly service','service_day':6,'service_time':'11:00','study_name':'Study','study_day':2,'study_time':'19:00','saved':True,'speaker':'','default_privacy':'public'}}}
     elif path.endswith('/api/getstarted'): body = {'steps': [], 'done': 0, 'total': 0}
-    elif path.endswith(('/api/content', '/api/calendar', '/api/channels', '/api/library', '/api/alerts', '/api/series')): body = []
+    elif path.endswith(('/api/postplan/services', '/api/content', '/api/calendar', '/api/channels', '/api/library', '/api/alerts', '/api/series')): body = []
     else: body = {'feeds': [], 'keys': [], 'missed': [], 'schedules': [], 'receiving': [], 'next': None, 'enabled': False, 'can_manage': False, 'broadcast': None, 'items': [], 'alerts': []}
     route.fulfill(status=200, content_type='application/json', body=json.dumps(body))
 

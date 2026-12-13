@@ -18,3 +18,5 @@ every minute, which would pass the free plan's 1,000 KV writes a day after about
 (Nov 26; all other Workers on the account have `workers_dev: false`, so nothing became public; this one is `workers_dev: false` too) and
 deployed through the Workers API with the same bindings, vars, secrets and cron. On a fresh account either register a subdomain first or
 use that API path. Do not put a `workers_dev` line in `wrangler.toml`.
+
+A down or recovery notification must receive a successful Telegram confirmation before the new alert state is saved. Rejections, missing configuration and timeouts fail the check so the next scheduled run can try again. Check Worker failures if no notification arrives. Use `node --test deploy/cloudflare/heartbeat/worker.test.mjs` for the simulated alert and recovery rehearsal.

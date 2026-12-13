@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import addons, brand, offload, proofread, security, uploads
+from .. import addons, brand, offload, proofread, security, service_source, uploads
 from ..deps import Auth, get_db, require
 from ..models import Upload, AddonSetting, AddonToken, ContentItem, Event, Job, MediaItem, Organization, Revision, as_utc, now
 from ..scope import Scope
@@ -203,6 +203,10 @@ def create_job(body: JobIn, auth: Auth = Depends(require("jobs.create"))):
     mid = body.subject.get("media_id")
     if mid is not None and not auth.scope.get(MediaItem, mid):
         raise HTTPException(422, "No such library item")
+    if body.kind == "clip":
+        recording = auth.scope.get(MediaItem, body.subject.get("recording_id") or 0)
+        if not recording or not service_source.for_recording(auth.scope, recording.id).allows(body.payload.get("start"), body.payload.get("end")):
+            raise HTTPException(409, "Choose a clip inside the available part of the recording.")
     if body.kind == "draft":  # which drafts to write is part of the request, so nothing is written that wasn't asked for
         parts = body.payload.get("parts")
         if not isinstance(parts, list) or not parts or any(p not in addons.DRAFT_PARTS for p in parts):
@@ -335,6 +339,8 @@ def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("job
         raise HTTPException(404, "The post is gone")
     last = max(a.scope.all(Revision, Revision.content_id == c.id), key=lambda r: r.rev)
     p = j.payload or {}
+    if not service_source.for_recording(a.scope, m.parent_id).allows(p.get("start"), p.get("end")):
+        raise HTTPException(409, "The recording changed. Check the clip against the current hidden sections.")
     clip = {k: p.get(k) for k in ("start", "end", "format", "captions")} | {"job_id": j.id}
     cover = a.scope.get(MediaItem, body.poster_id) if body.poster_id else None
     thumb = last.thumbnail_id
@@ -479,6 +485,22 @@ def media_file(media_id: int, request: Request, a: AddonAuth = Depends(addon("me
             a.scope.db.commit()
             raise HTTPException(409, "This recording is on the NAS and is being brought back; try again when it is")
         raise HTTPException(404, "Not found")
+    # The drafts worker fetches by id, including for jobs queued before a restriction was added.
+    # A raw transcript can also carry text, words and unreviewed alternate segments outside the timed lines.
+    if "draft" in (a.token.kinds or []):
+        settings = request.app.state.settings
+        root = service_source.root_recording(a.scope, m)
+        if root:
+            rules = service_source.for_recording(a.scope, root, settings)
+            if rules.restricted:
+                if m.filename != "transcript.json" or not m.parent_id:
+                    raise HTTPException(409, "This source contains protected material. Only cleared transcript lines can be used for drafts.")
+                try:
+                    segments, missing = service_source.read_segments(path, rules)
+                except service_source.Unavailable as e:
+                    raise HTTPException(409, str(e)) from e
+                return {"segments": segments, "omitted": missing,
+                        "limits": {"start": rules.start, "end": rules.end, "hidden": sorted(rules.hidden)}}
     return FileResponse(path, media_type=m.content_type, filename=m.filename)
 
 
@@ -574,6 +596,13 @@ class DraftIn(BaseModel):
 @router.post("/api/addon/drafts", status_code=201)
 def draft(body: DraftIn, a: AddonAuth = Depends(addon("drafts.create"))):
     """Writes a draft revision marked as an add-on's. It is never approved; a person does that."""
+    ai = body.data.get("ai")
+    if isinstance(ai, dict) and isinstance(ai.get("recording_id"), int):
+        rules = service_source.for_recording(a.scope, ai["recording_id"])
+        if rules.check_timing or (ai.get("part") == "clip" and rules.restricted and not rules.allows(ai.get("start"), ai.get("end"))):
+            raise HTTPException(409, "Review the recording and its hidden sections before drafting this clip.")
+        if rules.restricted and ai.get("part") == "video":
+            body.media_id = None  # a description may be useful without attaching the entire uncut recording
     if body.content_id is not None:
         c = a.scope.get(ContentItem, body.content_id)
         if not c:

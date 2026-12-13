@@ -4,7 +4,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-CHROME = os.path.expanduser('~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome')
+CHROME = os.environ.get('CHROME') or os.path.expanduser('~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome')
 p = subprocess.Popen(['./node_modules/.bin/vite', '--host', '127.0.0.1', '--port', '17892', '--strictPort'], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     for _ in range(100):
@@ -14,7 +14,7 @@ try:
         except Exception:
             time.sleep(.1)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=CHROME, headless=True)
+        browser = pw.chromium.launch(executable_path=CHROME if os.path.exists(CHROME) else None, headless=True)
         page = browser.new_page(viewport={'width': 390, 'height': 844})
         page.route('**/api/**', lambda route: route.abort())
         page.goto('http://127.0.0.1:17892/tests/cover-picker.html')

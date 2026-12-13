@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { aiOf, api, can, type Content, type PlanProgress, type PlanService } from '../api'
-import { STAGE_LABEL, stageOf, useStore, type Stage } from '../store'
+import { deliveryStage, deliverySummary, entriesByContent, entryFor, needsPerson, previousEntry, STAGE_LABEL, STAGE_TONE, stageOf, useStore, type Stage } from '../store'
 import { ChannelTag, Empty, Icon, Pill, Sheet, Skeleton, dateShort, timeOf, useDo, useLoad } from '../ui'
 
+import { ReviewSheet } from './Review'
+
 const COLUMNS: { key: string; title: string; stages: Stage[]; hint: string }[] = [
+  { key: 'outcome', title: 'Delivery checks', stages: ['held', 'verify', 'partial', 'failed'], hint: 'Check the channel receipts before sending again.' },
   { key: 'needs', title: 'To review', stages: ['needs', 'edited'], hint: 'An Admin approves each one before it can go out.' },
   { key: 'ready', title: 'Ready to schedule', stages: ['approved'], hint: 'Approved. Pick a day, or use the suggested time.' },
-  { key: 'sched', title: 'Scheduled', stages: ['scheduled'], hint: 'Goes out by itself at its time.' },
+  { key: 'sched', title: 'Scheduled', stages: ['scheduled', 'publishing'], hint: 'Waiting for its time or sending now.' },
   { key: 'sent', title: 'Sent', stages: ['sent'], hint: 'Receipts are kept for good.' },
 ]
 const KIND: Record<string, string> = { video: 'Video title', clip: 'Clip', notes: 'Study notes', article: 'Study notes', quote: 'Quote', reminder: 'Reminder' }
@@ -20,10 +23,22 @@ const kindOf = (c: Content) => {
 /** Posts as a board: where each one is on its path, what it is, and the next tap. Nothing here approves for anyone:
  *  Approve is the Admin's own tap on the exact revision they see. */
 export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake: () => void }) {
-  const { me, content, entries, channels, refresh } = useStore()
+  const { me, content, entries, channels, refresh, go } = useStore()
+  const [more, setMore] = useState<Record<string, number>>({})
+  const [search, setSearch] = useState('')
   const { busy, run } = useDo()
   const tz = me.org.timezone
+  const [review, setReview] = useState<number | null>(null)
   const live = content.filter((c) => !c.archived_at)
+  const query = search.trim().toLowerCase()
+  const grouped = entriesByContent(entries)
+  const cards = live.filter((c) => !query || (c.title + ' ' + c.revisions[c.revisions.length - 1].body).toLowerCase().includes(query)).map((c) => {
+    const mine = grouped.get(c.id) ?? []
+    const when = entryFor(c, mine)
+    const previous = previousEntry(c, mine)
+    const receipt = (previous && needsPerson(previous, Date.now()) && (!when || !needsPerson(when, Date.now()))) ? previous : when ?? previous
+    return { c, st: stageOf(c, mine), when, receipt }
+  })
   const mayApprove = can(me, 'content.approve')
   const maySchedule = can(me, 'schedule.edit')
   if (live.length === 0) return (
@@ -33,25 +48,39 @@ export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake
   )
   return (
     <div className="board">
+      {(live.length > 12 || search) && <input className="input board-search" type="search" aria-label="Find a post" placeholder="Find by title or words" value={search}
+        onChange={(e) => { setSearch(e.target.value); setMore({}) }} />}
+      {review !== null && <ReviewSheet startId={review} onClose={() => setReview(null)} />}
       {COLUMNS.map((col) => {
-        const cards = live.filter((c) => col.stages.includes(stageOf(c, entries)))
+        const group = cards.filter(({ st }) => col.stages.includes(st))
+        const attention = col.key === 'outcome'
+        if (attention && !group.length) return null
+        if (attention) {
+          const now = Date.now()
+          const priority = (item: typeof cards[number]) => item.st === 'verify' ? 2 : item.receipt && needsPerson(item.receipt, now) ? 1 : 0
+          group.sort((a, b) => priority(b) - priority(a))
+        }
+        if (col.key === 'sched') group.sort((a, b) => (a.when?.scheduled_at ?? '').localeCompare(b.when?.scheduled_at ?? ''))
+        const limit = more[col.key] ?? 12
         return (
-          <section className="board-col stack-s" key={col.key} aria-label={col.title}>
-            <header><h3 className="h-card">{col.title} <span className="faint">{cards.length}</span></h3><span className="faint">{col.hint}</span></header>
-            {cards.length === 0 && <p className="faint board-empty">Nothing here.</p>}
-            {cards.map((c) => {
-              const st = stageOf(c, entries)
+          <section className={`board-col stack-s${attention ? ' board-checks' : ''}`} key={col.key} aria-label={col.title}>
+            <header><h3 className="h-card">{col.title} <span className="faint">{group.length}</span></h3><span className="faint">{col.hint}</span></header>
+            {group.length === 0 && <p className="faint board-empty">{query ? 'No matches.' : 'Nothing here.'}</p>}
+            {group.slice(0, limit).map(({ c, st, when, receipt }) => {
               const last = c.revisions[c.revisions.length - 1]
               const kind = kindOf(c)
               const at = c.plan?.at && new Date(c.plan.at) > new Date() ? c.plan : null
-              const when = entries.find((e) => e.content_id === c.id && e.status !== 'cancelled' && e.rev === last.rev)
+              const check = receipt && deliveryStage(receipt)
               return (
                 <article className="card-post stack-s" key={c.id}>
                   <button className="card-open" onClick={() => onOpen(c.id)}>
-                    <span className="cluster">{kind && <Pill>{kind}</Pill>}{st === 'edited' && <Pill tone="warn">{STAGE_LABEL[st]}</Pill>}</span>
+                    <span className="cluster">{kind && <Pill>{kind}</Pill>}{(attention || st === 'edited' || st === 'publishing') && <Pill tone={STAGE_TONE[st]}>{STAGE_LABEL[st]}</Pill>}</span>
                     <span className="row-title">{c.title || `Post ${c.id}`}</span>
                     <span className="muted clip3">{last.body}</span>
                   </button>
+                  {receipt && check && (deliverySummary(receipt) || receipt.rev !== last.rev) && (
+                    <span className="faint">Revision {receipt.rev} · {receipt.rev !== last.rev && STAGE_LABEL[check] + ' · '}{deliverySummary(receipt) || dateShort(receipt.scheduled_at, tz)}</span>
+                  )}
                   {st !== 'sent' && !when && at && <span className="faint"><Icon name="clock" size={14} /> Suggested {dateShort(at.at!, tz)}, {timeOf(at.at!, tz)}</span>}
                   {when && <span className="faint"><Icon name="clock" size={14} /> {dateShort(when.scheduled_at, tz)}, {timeOf(when.scheduled_at, tz)}</span>}
                   {(when?.destinations ?? at?.channels ?? []).length > 0 && (
@@ -61,17 +90,23 @@ export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake
                     })}</span>
                   )}
                   <span className="cluster">
+                    {receipt && (attention || receipt.rev !== last.rev || st === 'sent') &&
+                      <button className={attention ? 'btn sm primary' : 'btn sm'} onClick={() => receipt.live
+                        ? go('service', { content: c.id, svc: 'golive' }) : go('services', { entry: receipt.id })}>
+                        {check === 'held' || check === 'scheduled' ? 'Open date' : check === 'verify' ? 'Check channels' : 'View receipt'}
+                      </button>}
                     {(st === 'needs' || st === 'edited') && mayApprove && (
-                      <button className="btn sm primary" disabled={busy} onClick={() => void run(async () => { await api.approve(c.id, last.rev); await refresh() }, 'Approved')}>Approve</button>
+                      <button className="btn sm primary" disabled={busy} onClick={() => setReview(c.id)}>Review</button>
                     )}
                     {st === 'approved' && maySchedule && at && at.channels.length > 0 && (
                       <button className="btn sm primary" disabled={busy} onClick={() => void run(async () => { await api.schedule({ content_id: c.id, rev: last.rev, scheduled_at: at.at!, destinations: at.channels }); await refresh() }, 'Scheduled')}>Use suggested time</button>
                     )}
-                    <button className="btn sm" onClick={() => onOpen(c.id)}>{st === 'approved' ? 'Choose a time' : 'Open'}</button>
+                    <button className="btn sm" onClick={() => onOpen(c.id)}>{st === 'approved' ? 'Choose a time' : attention ? (c.kind === 'post' ? 'View post' : 'View service') : 'Open'}</button>
                   </span>
                 </article>
               )
             })}
+            {group.length > limit && <button className="btn" onClick={() => setMore((v) => ({ ...v, [col.key]: limit + 12 }))}>Show more ({group.length - limit})</button>}
           </section>
         )
       })}

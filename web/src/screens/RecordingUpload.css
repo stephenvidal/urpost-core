@@ -1,0 +1,5 @@
+.wz-upload { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1.5px dashed var(--line); border-radius: 14px; }
+.wz-bar { height: 6px; border-radius: 6px; background: var(--surface2); overflow: hidden; }
+.wz-bar i { display: block; height: 100%; background: var(--brand-raw); transition: width .3s; }
+.wz-upload { overflow-wrap: anywhere; }
+.wz-upload .btn { align-self: flex-start; }

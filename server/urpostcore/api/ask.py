@@ -215,9 +215,9 @@ def make_plan(body: PlanIn, request: Request, auth: Auth = Depends(require("libr
     db, box, st = auth.scope.db, request.app.state.box, request.app.state.settings
     cfg = askai.load(st, db, box, auth.org_id)
     if not cfg["api_key"]:
-        raise HTTPException(409, "Add an AI key in Settings › Ask urPost first.")
+        raise HTTPException(409, "Add an AI key in Settings › AI providers › Writing first.")
     if askai.spent(db, auth.org_id) >= cfg["monthly_cap"]:
-        raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › Ask urPost.")
+        raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › AI providers › Writing.")
     import json
     user = ("Workspace data (JSON):\n" + json.dumps(asksteps.digest(auth), ensure_ascii=False) + "\n\nThe person's sentence:\n" + " ".join(body.text.split()))
     try:

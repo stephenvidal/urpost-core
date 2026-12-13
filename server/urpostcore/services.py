@@ -13,7 +13,7 @@ weekly-schedule slot, a broadcast), so nothing that airs moved. What is new:
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from . import airs as airs_mod
@@ -45,7 +45,24 @@ def ensure(scope: Scope, c: ContentItem) -> Service | None:
     if not is_service(c):
         return None
     s = scope.one(Service, Service.content_id == c.id)
-    return s if s is not None else scope.add(Service(content_id=c.id))
+    if s is not None:
+        return s
+    # Newly created items may be opened simultaneously before the next startup backfill.
+    # Serialize only the first creation, then read again under the same write lock as approval.
+    scope.lock_content(c.id)
+    return scope.one(Service, Service.content_id == c.id) or scope.add(Service(content_id=c.id))
+
+
+def working_revisions(scope: Scope) -> list[Revision]:
+    """Keep the original (source attribution), latest, every approval and any version named on the calendar.
+
+    Older unapproved intermediate edits are still returned by the full list and individual history endpoints.
+    """
+    latest = scope.select(Revision).with_only_columns(Revision.content_id, func.max(Revision.rev)).group_by(Revision.content_id)
+    approved = scope.select(Approval).with_only_columns(Approval.revision_id)
+    calendar = scope.select(CalendarEntry).with_only_columns(CalendarEntry.revision_id)
+    return scope.all(Revision, (Revision.rev == 1) | tuple_(Revision.content_id, Revision.rev).in_(latest) |
+                     Revision.id.in_(approved) | Revision.id.in_(calendar), order_by=Revision.rev)
 
 
 def revisions(scope: Scope, c: ContentItem) -> tuple[list[Revision], set[int]]:
@@ -116,7 +133,16 @@ def stage(scope: Scope, c: ContentItem, latest: Revision | None, approved: set[i
     return "ready"
 
 
-def view(scope: Scope, c: ContentItem, intro_default: str = "own") -> dict:
+def review_changes(scope: Scope, c: ContentItem, on: Revision | None, latest: Revision | None,
+                   intro_default: str, snapshot: dict | None) -> list[str]:
+    from . import approved_program
+    labels = changes(c, on, latest, intro_default)
+    if on and latest and on.id != latest.id:
+        labels.extend(approved_program.changes(approved_program.saved(scope, on), snapshot))
+    return list(dict.fromkeys(labels))
+
+
+def view(scope: Scope, c: ContentItem, intro_default: str = "own", *, settings=None) -> dict:
     """The service in one answer: stage, approval (with what changed), the revision that airs, emergency hides."""
     svc = ensure(scope, c)
     revs, approved = revisions(scope, c)
@@ -124,7 +150,11 @@ def view(scope: Scope, c: ContentItem, intro_default: str = "own") -> dict:
     on = airing(scope, c, revs, approved)
     entry = open_entry(scope, c)
     bc = scope.one(Broadcast, Broadcast.entry_id == entry.id) if entry is not None else None
-    diff = changes(c, on, latest, intro_default)
+    from . import approved_program
+    snapshot = None
+    if settings and latest and on and on.id != latest.id:
+        snapshot = approved_program.saved(scope, latest) or approved_program.resolve(scope, settings, c, latest)
+    diff = review_changes(scope, c, on, latest, intro_default, snapshot)
     hides = [airs_mod.hide_row(h) for h in airs_mod.hides(scope.db, scope.org_id, c.id)]
     return {
         "id": svc.id if svc else None, "content_id": c.id, "title": title_of(c, latest),

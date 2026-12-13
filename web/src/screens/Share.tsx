@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { api, can, type ShareLink, type ShareTarget } from '../api'
 import { useStore } from '../store'
-import { Empty, Field, Glyph, Icon, PageHead, Pill, Sheet, Skeleton, dateLong, dateShort, timeOf, useDo, useLoad, useToast } from '../ui'
+import { Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, dateLong, dateShort, timeOf, useDo, useLoad, useToast } from '../ui'
 
 const DAYS = [3, 7, 14, 30] as const
 
 const WHAT: Record<ShareTarget['kind'], string> = {
   media: 'Anyone with the link can watch, listen to or look at this file without signing in.',
-  post: 'Anyone with the link can see this post, its words and its picture or video, without signing in.',
-  service: 'One page with the service video, its thumbnail, title and description, the posts made from it, clips and the transcript. Anyone with the link can open it without signing in.',
+  post: 'The link shows one revision and its picture or video. Later edits stay private.',
+  service: 'Anyone with this link can open the selected recording and words. Separate intros and closings are left out. Later edits stay private.',
 }
 
 async function copy(text: string): Promise<boolean> {
@@ -42,7 +42,11 @@ export function ShareButton({ target, title, label = 'Share', primary = false }:
 }
 
 export function ShareSheet({ target, title, onClose }: { target: ShareTarget; title: string; onClose: () => void }) {
-  const { me } = useStore()
+  const { me, content } = useStore()
+  const [item] = useState(() => target.kind === 'media' ? undefined : content.find((x) => x.id === target.content_id))
+  const [rev, setRev] = useState(item?.latest_approved_rev ?? item?.latest_rev)
+  const [extras, setExtras] = useState(false)
+  const selected = item?.revisions.find((r) => r.rev === rev)
   const tz = me.org.timezone
   const toast = useToast()
   const q = target.kind === 'media' ? { kind: 'media', media_id: target.media_id } : { kind: target.kind, content_id: target.content_id }
@@ -56,7 +60,7 @@ export function ShareSheet({ target, title, onClose }: { target: ShareTarget; ti
   const { busy, run } = useDo()
   const showForm = making || (links.data !== null && active.length === 0)
   return (
-    <Sheet title={target.kind === 'service' ? 'Share the whole service' : 'Share'} eyebrow={title} onClose={onClose}>
+    <Sheet title={target.kind === 'service' ? 'Share a service preview' : 'Share'} eyebrow={title} onClose={onClose}>
       <p className="muted" style={{ margin: 0 }}>{WHAT[target.kind]} It stops working on the day you choose, or when you turn it off.</p>
       {links.data === null ? <Skeleton rows={1} /> : active.map((l) => (
         <LinkCard key={l.id} l={l} tz={tz} fresh={fresh === l.id} onChanged={links.reload} />
@@ -64,13 +68,24 @@ export function ShareSheet({ target, title, onClose }: { target: ShareTarget; ti
       {showForm ? (
         <form className="card pad stack" onSubmit={async (e) => {
           e.preventDefault()
-          const made = await run(() => api.makeShare({ ...target, days, label: who.trim(), allow_download: dl }))
+          const made = await run(() => api.makeShare({ ...target, days, label: who.trim(), allow_download: dl, rev, include_extras: extras }))
           if (!made) return
-          setFresh(made.id); setMaking(false); setWho(''); setDl(false)
+          setFresh(made.id); setMaking(false); setWho(''); setDl(false); setExtras(false); setRev(item?.latest_approved_rev ?? item?.latest_rev)
           await links.reload()
           if (made.url && await copy(made.url)) toast('Link made and copied')
           else toast('Link made')
         }}>
+          {item && selected && <div className="stack-s">
+            {item.latest_approved_rev && item.latest_approved_rev !== item.latest_rev ? (
+              <Field label="Version to share"><select className="select" value={rev} onChange={(e) => setRev(Number(e.target.value))}>
+                <option value={item.latest_approved_rev}>Revision {item.latest_approved_rev} · Approved</option>
+                <option value={item.latest_rev}>Revision {item.latest_rev} · Draft for review</option>
+              </select></Field>
+            ) : <b>Revision {rev} · {selected.approved ? 'Approved' : 'Draft for review'}</b>}
+            <span className="muted">{selected.title || item.title}</span>
+            {!selected.approved && <Notice tone="warn">This draft is for private feedback. Anyone with this link can open it without signing in.</Notice>}
+          </div>}
+          {target.kind === 'service' && <label className="check"><input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} />Include the current transcript, clips and posts for the week, including drafts</label>}
           <Field label="Who is it for? (optional, only your team sees this)">
             <input className="input" value={who} onChange={(e) => setWho(e.target.value)} maxLength={120} placeholder="For example, Bishop Curtis" aria-label="Who is it for" />
           </Field>
@@ -104,6 +119,8 @@ function LinkCard({ l, tz, fresh, onChanged, showWhat = false }: { l: ShareLink;
         <span className="row-title">{showWhat ? l.what : (l.label || `Link made ${dateShort(l.created_at, tz)}`)}</span>
         <Pill tone={live ? (l.opens ? 'ok' : '') : 'warn'}>{live ? (l.opens ? 'Opened' : 'Not opened yet') : l.state === 'off' ? 'Turned off' : 'Expired'}</Pill>
       </div>
+      {l.rev && <span className="faint">Revision {l.rev} · {l.draft ? 'Shared as a draft' : 'Approved'}{l.include_extras ? ' · Includes related material' : ''}</span>}
+      {live && l.available === false && <Notice tone="warn">This preview is unavailable because a file or its restrictions changed.</Notice>}
       {showWhat && l.label && <span className="faint">For {l.label}</span>}
       <span className="faint">{l.opens ? `${opened(l, tz)} · ` : ''}{until(l, tz)}{l.allow_download ? ' · Downloads allowed' : ''}{l.created_by ? ` · Made by ${l.created_by}` : ''}</span>
       {live && l.url && <input className="input share-url" readOnly value={l.url} aria-label="Link" onFocus={(e) => e.currentTarget.select()} />}

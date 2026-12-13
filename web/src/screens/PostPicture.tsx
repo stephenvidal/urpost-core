@@ -214,7 +214,7 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
       <div className="seg pp-sources" role="group" aria-label="Picture">
         {sources.map((s) => <button key={s.key} type="button" aria-pressed={source === s.key} onClick={() => { setSource(s.key); setPage(0); setPick(0); setStatus('') }}>{s.label}</button>)}
       </div>
-      <span className="faint">{SOURCES.find((s) => s.key === source)?.hint}.{noFaces && recording ? ' Speaker frames are off: the church chose pictures without faces (Settings › AI pictures).' : ''}{!pictures?.configured ? ' AI pictures need a key in Settings › AI pictures.' : ''}</span>
+      <span className="faint">{SOURCES.find((s) => s.key === source)?.hint}.{noFaces && recording ? ' Speaker frames are off: the church chose pictures without faces (Settings › AI providers › Pictures).' : ''}{!pictures?.configured ? ' AI pictures need a key in Settings › AI providers › Pictures.' : ''}</span>
       {source === 'frame' && (
         <div className="cluster">
           <button type="button" className="btn sm" disabled={!frame} onClick={() => setFrameAt(Math.max(0, frameAt - 5))}>5 s earlier</button>

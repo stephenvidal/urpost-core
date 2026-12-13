@@ -58,7 +58,7 @@ def test_a_whole_service_opens_without_signing_in(live_app, live, short_video):
     loose = child(live_app, rec, "clip-2.mp4", "video/mp4", short_video.read_bytes(), kind="clip", title="Clip 2")
     post = ai_post(live_app, svc["id"], rec, "Faith holds", "Faith holds when nothing else does. #Sunday", media_id=clip)
 
-    r = live.post("/api/shares", json={"kind": "service", "content_id": svc["id"], "label": "Bishop"})
+    r = live.post("/api/shares", json={"kind": "service", "content_id": svc["id"], "label": "Bishop", "include_extras": True})
     assert r.status_code == 201, r.text
     link = r.json()
     assert link["state"] == "active" and link["opens"] == 0 and link["label"] == "Bishop" and link["allow_download"] is False

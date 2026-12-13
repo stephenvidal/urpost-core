@@ -42,8 +42,11 @@ try:
             page = ctx.new_page(); page.set_default_timeout(5000); page.route('**/api/**', handle); page.on('pageerror', lambda e: print('ERR', e.stack[:600]))
             page.goto(f'http://127.0.0.1:{PORT}/'); page.wait_for_timeout(1200)
             page.locator('nav.nav').get_by_role('button', name='Settings').first.click(); page.wait_for_timeout(400)
-            page.get_by_text('Cinematic Bible study').first.click(); page.wait_for_timeout(600)
-            assert page.get_by_role('heading', name='Cinematic Bible study').count() == 1, 'the page shows once'
+            page.get_by_text('Service presets', exact=True).first.click()
+            page.get_by_role('tab', name='Cinematic study').click()
+            page.get_by_role('heading', name='How it looks').wait_for()
+            assert page.get_by_role('tab', name='Cinematic study').get_attribute('aria-selected') == 'true'
+            assert page.get_by_role('heading', name='Service presets').count() == 1, 'the page shows once'
             assert page.get_by_text('How it looks').count() == 1
             assert page.get_by_label("Keep the recording's own intro").is_checked()
             assert not page.get_by_label('Also show it right after the intro').is_checked()

@@ -30,19 +30,73 @@ export const useStore = () => {
   return s
 }
 
-export type Stage = 'needs' | 'edited' | 'approved' | 'scheduled' | 'sent'
-
-/** Where a piece of content is on its path. Derived only from what the server says. */
-export function stageOf(c: Content, entries: Entry[]): Stage {
-  const mine = entries.filter((e) => e.content_id === c.id && e.status !== 'cancelled')
-  const last = c.revisions[c.revisions.length - 1]
-  if (mine.some((e) => e.status === 'published' || e.status === 'partial')) return last.approved ? 'sent' : 'edited'
-  if (last.approved && mine.some((e) => e.rev === last.rev && ['scheduled', 'publishing', 'held', 'failed'].includes(e.status))) return 'scheduled'
-  if (last.approved) return 'approved'
-  return c.latest_approved_rev ? 'edited' : 'needs'
+export type Stage = 'needs' | 'edited' | 'approved' | 'scheduled' | 'publishing' | 'sent' | 'partial' | 'held' | 'failed' | 'verify'
+export const STAGE_LABEL: Record<Stage, string> = {
+  needs: 'Needs approval', edited: 'Edited, needs approval', approved: 'Approved', scheduled: 'Scheduled', publishing: 'Sending',
+  sent: 'Sent', partial: 'Partly sent', held: 'Held', failed: 'Failed', verify: 'Check delivery',
 }
-export const STAGE_LABEL: Record<Stage, string> = { needs: 'Needs approval', edited: 'Edited, needs approval', approved: 'Approved', scheduled: 'Scheduled', sent: 'Sent' }
-export const STAGE_TONE: Record<Stage, 'warn' | 'ok' | 'gold'> = { needs: 'warn', edited: 'warn', approved: 'ok', scheduled: 'gold', sent: 'ok' }
+export const STAGE_TONE: Record<Stage, 'warn' | 'ok' | 'gold' | 'bad'> = {
+  needs: 'warn', edited: 'warn', approved: 'ok', scheduled: 'gold', publishing: 'gold', sent: 'ok',
+  partial: 'warn', held: 'warn', failed: 'bad', verify: 'warn',
+}
+
+export function deliveryStage(e: Entry): Stage {
+  if (e.deliveries.some((d) => d.status === 'unknown')) return 'verify'
+  if (e.status === 'published') {
+    const confirmed = new Set(e.deliveries.filter((d) => d.status === 'sent').map((d) => d.channel_id))
+    if (e.deliveries.length && e.destinations.some((id) => !confirmed.has(id))) return 'partial'
+    return 'sent'
+  }
+  return e.status === 'cancelled' ? 'approved' : e.status
+}
+
+/** Every channel counts once, including a manual handoff with no receipt for the remaining destinations. */
+export function deliverySummary(e: Entry): string {
+  if (e.status === 'cancelled') return 'Cancelled'
+  const counts = (status: string) => e.deliveries.filter((d) => d.status === status).length
+  const missing = e.destinations.filter((id) => !e.deliveries.some((d) => d.channel_id === id)).length
+  const words: string[] = []
+  const add = (n: number, label: string) => { if (n) words.push(`${n} ${label}`) }
+  add(counts('sent'), 'sent')
+  add(counts('unknown'), 'to verify')
+  add(counts('failed'), 'failed')
+  add(counts('skipped'), 'skipped')
+  add(counts('sending'), 'sending')
+  if (missing && (e.deliveries.length || e.status === 'partial' || e.status === 'failed')) {
+    add(missing, e.status === 'publishing' ? 'waiting' : 'without a receipt')
+  }
+  return words.join(' · ')
+}
+
+/** Prefer unresolved receipts, the next open entry, then the most recent completed entry. */
+export function entryFor(c: Content, entries: Entry[], rev = c.latest_rev): Entry | undefined {
+  const mine = entries.filter((e) => e.content_id === c.id && e.status !== 'cancelled' && e.rev === rev)
+  return mine.find((e) => deliveryStage(e) === 'verify') ?? mine.find((e) => needsPerson(e, Date.now()))
+    ?? mine.find((e) => e.status === 'publishing' || e.status === 'scheduled') ?? mine[mine.length - 1]
+}
+
+export function previousEntry(c: Content, entries: Entry[]): Entry | undefined {
+  const previous = entries.filter((e) => e.content_id === c.id && e.status !== 'cancelled' && e.rev !== c.latest_rev)
+  return previous.find((e) => needsPerson(e, Date.now())) ?? previous.find((e) => ['publishing', 'scheduled'].includes(e.status))
+    ?? previous[previous.length - 1]
+}
+
+export function stageOf(c: Content, entries: Entry[]): Stage {
+  const last = c.revisions[c.revisions.length - 1]
+  if (!last.approved) return c.latest_approved_rev ? 'edited' : 'needs'
+  const current = entryFor(c, entries)
+  return current ? deliveryStage(current) : 'approved'
+}
+
+export function entriesByContent(entries: Entry[]): Map<number, Entry[]> {
+  const grouped = new Map<number, Entry[]>()
+  for (const e of entries) {
+    const group = grouped.get(e.content_id) ?? []
+    group.push(e)
+    grouped.set(e.content_id, group)
+  }
+  return grouped
+}
 
 /** A failed or partly sent service over a week old is history: it stays in Services > Past, not on Home. */
 export const STALE_MS = 7 * 86_400_000

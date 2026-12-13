@@ -14,9 +14,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import share
+from .. import services, share
 from ..deps import Auth, current, get_db, require
-from ..models import ContentItem, MediaItem, Organization, ShareLink, User, as_utc
+from ..models import ContentItem, MediaItem, Organization, Revision, ShareLink, User, as_utc, title_of
 from ..scope import Scope
 from ..storage import media_path
 
@@ -28,10 +28,13 @@ def _base(request: Request) -> str:
 
 
 def _row(request: Request, auth: Auth, link: ShareLink, names: dict[int, str]) -> dict:
-    token = share.token_of(request.app.state.box, link)
+    available = share.state(link) == "active" and share.available(auth.scope, request.app.state.settings, link)
+    token = share.token_of(request.app.state.box, link) if available else None
+    pin = link.preview or {}
     return {
         "id": link.id, "kind": link.kind, "media_id": link.media_id, "content_id": link.content_id, "label": link.label,
-        "allow_download": bool(link.allow_download), "state": share.state(link),
+        "allow_download": bool(link.allow_download), "state": share.state(link), "available": available,
+        "rev": pin.get("rev"), "draft": pin.get("draft"), "include_extras": pin.get("extras"),
         "url": share.address(_base(request), token) if token else None,
         "created_at": as_utc(link.created_at).isoformat(), "created_by": names.get(link.created_by or 0),
         "expires_at": as_utc(link.expires_at).isoformat(),
@@ -47,7 +50,8 @@ def _what(auth: Auth, link: ShareLink) -> str:
         m = auth.scope.get(MediaItem, link.media_id or 0)
         return m.title if m and m.removed_at is None else "A file that was deleted"
     c = auth.scope.get(ContentItem, link.content_id or 0)
-    return (c.title or f"Content {c.id}") if c else "Content that was deleted"
+    rev = auth.scope.get(Revision, (link.preview or {}).get("revision_id") or 0)
+    return (title_of(c, rev) or f"Content {c.id}") if c else "Content that was deleted"
 
 
 def _names(request: Request, auth: Auth, links: list[ShareLink]) -> dict[int, str]:
@@ -65,6 +69,8 @@ class ShareIn(BaseModel):
     days: int = share.DEFAULT_DAYS
     label: str = Field(default="", max_length=120)
     allow_download: bool = False
+    rev: int | None = Field(default=None, ge=1)
+    include_extras: bool = False
 
 
 @router.post("/api/shares", status_code=201)
@@ -73,6 +79,7 @@ def create(body: ShareIn, request: Request, auth: Auth = Depends(require("librar
         raise HTTPException(422, "Share a file, a post or a service")
     if body.days not in share.DAYS:
         raise HTTPException(422, f"A link lasts {', '.join(map(str, share.DAYS))} days")
+    rev = None
     if body.kind == "media":
         m = auth.scope.get(MediaItem, body.media_id or 0)
         if not m or m.removed_at is not None:
@@ -86,11 +93,23 @@ def create(body: ShareIn, request: Request, auth: Auth = Depends(require("librar
             raise HTTPException(409, "It's archived. Restore it to share it.")
         if body.kind == "service" and not (c.kind == "broadcast" and c.media_id):
             raise HTTPException(422, "Only a service with a recording can be shared as a whole service")
+        revs, approved = services.revisions(auth.scope, c)
+        latest = revs[-1]
+        approved_rev = next((r for r in reversed(revs) if r.id in approved), None)
+        rev = latest if body.rev == latest.rev else approved_rev or latest
+        if body.rev is not None and rev.rev != body.rev:
+            raise HTTPException(409, "That version changed. Reopen the service and choose the version to share.")
         target = {"media_id": None, "content_id": c.id}
     link, _ = share.make(auth.scope, request.app.state.box, kind=body.kind, days=body.days, label=body.label.strip(),
                          allow_download=body.allow_download, by=auth.user.id, **target)
-    auth.scope.audit("share.create", f"share:{link.id}", kind=link.kind, media_id=link.media_id, content_id=link.content_id, days=body.days)
-    return _row(request, auth, link, _names(request, auth, [link]))
+    link.preview = share.capture(auth.scope, link, rev, body.include_extras and link.kind in ("service", "media"))
+    row = _row(request, auth, link, _names(request, auth, [link]))
+    if not row["available"]:
+        raise HTTPException(409, "This recording has cuts, hidden sections or timing changes. Share a cleared export instead.")
+    auth.scope.audit("share.create", f"share:{link.id}", kind=link.kind, media_id=link.media_id, content_id=link.content_id,
+                     days=body.days, rev=link.preview["rev"], extras=link.preview["extras"])
+    auth.scope.db.commit()
+    return row
 
 
 @router.get("/api/shares")
@@ -185,7 +204,7 @@ def page(token: str, request: Request, db: Session = Depends(get_db)):
 @router.post("/api/public/share/{token}/opened", status_code=204)
 def opened(token: str, request: Request, db: Session = Depends(get_db)):
     link = _open(db, token)
-    if link is None:
+    if link is None or not share.available(Scope(db, link.org_id), request.app.state.settings, link):
         raise HTTPException(404, "Not found")
     if not _member_of(request, db, link.org_id):
         t = share.now()

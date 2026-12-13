@@ -1,21 +1,18 @@
 """AI help while writing a post, and the content plans posts belong to.
 
 ``POST /api/postai`` asks for one kind of help and changes nothing: the answer is shown, a person keeps what they want,
-saving makes a revision and an Admin approves it. Uses the organization's own AI key (Settings › Ask urPost, or
+saving makes a revision and an Admin approves it. Uses the organization's own AI key (Settings › AI providers › Writing, or
 URPOST_AI_* in private.env) and counts against the same monthly cost cap.
 """
 
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import askai, brand, plans, postai, postplan
+from .. import askai, brand, plans, postai, service_source
 from ..deps import Auth, current, require
 from ..models import Channel, ContentItem, ContentPlan, MediaItem, Organization, Revision, Series
-from ..storage import media_path
 
 router = APIRouter(tags=["postai"])
 
@@ -44,6 +41,7 @@ class HelpIn(BaseModel):
     hint: str = Field(default="", max_length=300)
     platforms: list[str] = Field(default_factory=list)
     content_id: int | None = None  # the post being edited (its plan and picture are used)
+    expected_rev: int | None = Field(default=None, ge=1)
     plan_id: int | None = None
     plan: plans.PlanIn | None = None  # a plan not saved yet (the New post sheet)
     media_id: int | None = None
@@ -53,9 +51,9 @@ class HelpIn(BaseModel):
 def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("content.write"))):
     if body.task not in postai.TASKS:
         raise HTTPException(422, "Unknown kind of help")
-    transcript = ""
-    if body.task == "describe":  # a service's title and description from its own transcript
-        transcript = _service_transcript(request, auth, body.content_id)
+    transcript, source, evidence = "", None, []
+    if body.task == "describe":
+        transcript, source, evidence = _service_transcript(request, auth, body.content_id, body.expected_rev)
     if body.task == "write" and len(body.idea.strip()) < 3:
         raise HTTPException(422, "Say in a few words what the post is about")
     if body.task not in ("write", "describe") and len(body.text.strip()) < 3:
@@ -74,9 +72,9 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
     db, st = auth.scope.db, request.app.state.settings
     cfg = askai.load(st, db, request.app.state.box, auth.org_id)
     if not cfg["api_key"]:
-        raise HTTPException(409, "Add an AI key in Settings › Ask urPost first.")
+        raise HTTPException(409, "Add an AI key in Settings › AI providers › Writing first.")
     if askai.spent(db, auth.org_id) >= cfg["monthly_cap"]:
-        raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › Ask urPost.")
+        raise HTTPException(409, f"This month's AI limit of ${cfg['monthly_cap']:.2f} is reached. An owner or admin can raise it in Settings › AI providers › Writing.")
 
     # What the AI is told about the plan and the post: only this organization's own data, through the scope.
     content = auth.scope.get(ContentItem, body.content_id) if body.content_id else None
@@ -95,9 +93,9 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
         last = max(auth.scope.all(Revision, Revision.content_id == content.id), key=lambda r: r.rev, default=None)
         t = (last.title if last and last.title else content.title)
         facts.append(f"Title: {t}")
-    mid = body.media_id or (content.media_id if content else None)
+    mid = source["video_id"] if source else body.media_id or (content.media_id if content else None)
     m = auth.scope.get(MediaItem, mid) if mid else None
-    if m is not None and not m.removed_at:
+    if m is not None and not m.removed_at and not source:
         facts.append(f"The post carries a {('picture' if m.kind == 'image' else 'video')}" + (f": {m.alt}" if getattr(m, "alt", None) else f" called \"{m.title}\""))
 
     b = brand.approved(auth.scope)
@@ -114,40 +112,36 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
         raise HTTPException(422, str(e)) from e
     askai.add_spent(db, auth.org_id, askai.cost(cfg, tin, tout))  # counted whether or not the answer is usable
     try:
-        out = postai.check(body.task, postai.parse(text), b[1] if b else None, platforms)
+        raw = postai.parse(text)
+        out = postai.check(body.task, raw, b[1] if b else None, platforms)
     except askai.AIError as e:
         db.commit()
         raise HTTPException(422, str(e)) from e
-    # The audit line says what kind of help was asked for, never the words.
-    auth.scope.audit(f"postai.{body.task}", str(content.id) if content else "", platforms=platforms, how=body.how or None)
+    # Charge the completed call even when an edit during the request makes the answer unusable.
+    audit_source = {k: source[k] for k in ("rev", "recording_id", "transcript_id", "omitted")} if source else {}
+    auth.scope.audit(f"postai.{body.task}", str(content.id) if content else "", platforms=platforms, how=body.how or None, **audit_source)
     db.commit()
+    if source:
+        db.expire_all()
+        _, current_source, _ = _service_transcript(request, auth, body.content_id, source["rev"])
+        if current_source != source:
+            raise HTTPException(409, "The recording or the available transcript changed. Ask again for the updated service.")
+        out["source"] = {**source, "evidence": service_source.citations(raw, evidence)}
     return {**out, "task": body.task, "brand_rev": b[0] if b else None, "ai": _ai_state(request, auth)}
 
 
-def _service_transcript(request: Request, auth: Auth, content_id: int | None) -> str:
-    """The transcript of a service's recording as timed lines, or a refusal in plain words (before any AI is paid for)."""
+def _service_transcript(request: Request, auth: Auth, content_id: int | None, expected_rev: int | None):
+    """Resolve the latest video, never default to the original after a recording replacement."""
     c = auth.scope.get(ContentItem, content_id) if content_id else None
-    if c is None or c.kind != "broadcast" or not c.media_id:
+    if c is None or c.kind != "broadcast" or not c.media_id or c.archived_at:
         raise HTTPException(422, "Choose the service to write for")
-    mid = postplan.source_media(auth.scope, c.media_id)
-    rows = [m for m in auth.scope.all(MediaItem, MediaItem.parent_id == mid, MediaItem.removed_at.is_(None), order_by=MediaItem.id)
-            if m.filename == "transcript.json"]
-    if not rows:
-        raise HTTPException(409, "This recording has no transcript yet. Transcribe it first, then try again.")
+    rev = max(auth.scope.all(Revision, Revision.content_id == c.id), key=lambda r: r.rev)
+    if expected_rev is not None and expected_rev != rev.rev:
+        raise HTTPException(409, "The service changed. Open its latest version before asking for suggestions.")
     try:
-        doc = json.loads(media_path(request.app.state.settings.media_dir, rows[-1]).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise HTTPException(409, "The transcript couldn't be read. Transcribe the recording again.") from e
-    lines = []
-    for s in doc.get("segments") or []:
-        t = " ".join(str(s.get("text") or "").split())
-        if t and isinstance(s.get("start"), (int, float)):
-            sec = int(s["start"])
-            lines.append(f"[{sec // 60}:{sec % 60:02d}] {t}")
-    text = "\n".join(lines)
-    if len(text) < 200:
-        raise HTTPException(409, "The transcript has almost no speech in it, so there is nothing to write from.")
-    return text[: postai.MAX_TRANSCRIPT]
+        return service_source.for_description(auth.scope, request.app.state.settings, c, rev, postai.MAX_TRANSCRIPT)
+    except service_source.Unavailable as e:
+        raise HTTPException(409, str(e)) from e
 
 
 def _service_facts(auth: Auth, c: ContentItem) -> list[str]:
@@ -165,7 +159,7 @@ def _service_facts(auth: Auth, c: ContentItem) -> list[str]:
 
 @router.get("/api/plans")
 def list_plans(auth: Auth = Depends(current)):
-    return [plans.row(auth.scope, p) for p in auth.scope.all(ContentPlan, order_by=ContentPlan.id.desc()) if not p.archived_at]
+    return plans.rows(auth.scope, auth.scope.all(ContentPlan, ContentPlan.archived_at.is_(None), order_by=ContentPlan.id.desc()))
 
 
 @router.get("/api/plans/{plan_id}")

@@ -30,6 +30,15 @@ class Scope:
         self._check(model)
         return select(model).where(model.org_id == self.org_id)  # type: ignore[attr-defined]
 
+    def columns(self, model: type[T], *where, fields, order_by=None):
+        """Read a few fields of one scoped table without loading a partial ORM object into the session."""
+        if not fields or any(getattr(field, "class_", None) is not model for field in fields):
+            raise TypeError("Choose columns from the scoped table")
+        q = self.select(model).with_only_columns(*fields).where(*where)
+        if order_by is not None:
+            q = q.order_by(order_by)
+        return self.db.execute(q).all()
+
     def all(self, model: type[T], *where, order_by=None) -> list[T]:
         q = self.select(model).where(*where)
         if order_by is not None:
@@ -53,6 +62,11 @@ class Scope:
         from .models import MediaItem
         self.db.execute(update(MediaItem).where(MediaItem.org_id == self.org_id, MediaItem.id == id_)
                         .values(id=MediaItem.id))
+
+    def lock_slot(self, id_: int) -> None:
+        """Read the date and its prepared words under the same SQLite write lock as the subsequent change."""
+        from .models import Slot
+        self.db.execute(update(Slot).where(Slot.org_id == self.org_id, Slot.id == id_).values(id=Slot.id))
 
     def add(self, obj: T) -> T:
         self._check(type(obj))
