@@ -54,3 +54,7 @@ Before production use, have the operations team repeat the restore with a protec
 The browser scripts now use the current tabs, review responses, visible button names, layout and date controls. Help uses a temporary empty church and signs in separately as owner and viewer. It checks all twelve Settings sections offered to the owner. Opening a page unsuccessfully or losing navigation fails the script. The local fixture has a new `--empty` option to support this test.
 
 Build the app first. With Python Playwright, Chromium, ffmpeg and the server environment installed, run `cd web && CHROME=/path/to/chromium python tests/test_help.py`. For a read-only check after deployment, compare Home help and Settings for an owner and a viewer. Check the church day, time and service name in a new schedule form, then close without saving.
+
+## Rehearsal evidence (Dec 13, 2026)
+
+[VERIFY](../VERIFY.md#service-preparation-and-approval-local-rehearsal-on-dec-13-2026) separates the local browser, media, timing, restore and notification checks from the checks still needed on staging. Compare the next approved services before and after an upgrade. Capture a backup first and use only isolated test destinations for a rehearsal.
