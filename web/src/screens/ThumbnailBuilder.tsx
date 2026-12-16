@@ -5,7 +5,7 @@ import '@fontsource-variable/oswald'
 import '@fontsource-variable/playfair-display'
 import '@fontsource/anton'
 import '@fontsource/great-vibes'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { api, can, type BrandKit, type DesignRow, type Media } from '../api'
 import { useStore } from '../store'
 import { BackLayer } from '../ui'
@@ -41,6 +41,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
   const [recording, setRecording] = useState<number | null>(mediaId)
   const [tab, setTab] = useState<'recording' | 'library'>('recording')
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false), [fontsReady, setFontsReady] = useState(false), [framePending, setFramePending] = useState(false)
+  const closeOnEscape = useEffectEvent(onClose)
   const busyRef = useRef(busy); busyRef.current = busy
   const [saved, setSaved] = useState<Saved | null>(null), [designer, setDesigner] = useState<number | null>(null)
   const [designerPreview, setDesignerPreview] = useState<{ signature: string; id: number } | null>(null)
@@ -54,7 +55,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
     const root = dialog.current
     root?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
     const trap = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busyRef.current) { e.preventDefault(); onClose(); return }
+      if (e.key === 'Escape' && !busyRef.current) { e.preventDefault(); closeOnEscape(); return }
       if (e.key !== 'Tab' || !root) return
       const items = [...root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')].filter(el => el.offsetParent !== null && !el.closest('[inert]'))
       if (!items.length) { e.preventDefault(); return }
@@ -64,7 +65,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
     }
     window.addEventListener('keydown', trap)
     return () => { window.removeEventListener('keydown', trap); previous?.focus() }
-  }, [designer, onClose])
+  }, [designer])
   const sourceKey = source?.kind === 'frame' ? source.url : source?.kind === 'library' ? String(source.id) : 'none'
   const signature = JSON.stringify([copy, extra, style, sourceKey, look, page])
   const photoId = source ? (source.kind === 'frame' ? -1 : source.id) : null

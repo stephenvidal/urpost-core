@@ -117,8 +117,8 @@ export function ReviewDecision({ live, choice, onBack, onSkip, onConfirm, onRelo
           {rev.thumbnail_id ? <img className="review-cover" src={`/api/library/${rev.thumbnail_id}/file`} alt="Upcoming thumbnail" /> : <span className="faint">No thumbnail selected. YouTube can use a frame from the video.</span>}
         </div>
       )}
-      {!!c.revisions[0]?.data.source && <Evidence key={c.id} item={c} />}
-      <TeamWork key={c.id} item={c} review />
+      {!!c.revisions[0]?.data.source && <Evidence key={`proof-${c.id}`} item={c} />}
+      <TeamWork key={`team-${c.id}`} item={c} review />
       <VersionsView data={rev.data} />
       {approve && v?.timing_review && <Notice tone="warn"><span className="stack-s">
         <b>These timings came from a different recording.</b>
