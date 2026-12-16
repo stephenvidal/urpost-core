@@ -51,3 +51,7 @@ Hermes task 019 runs a one-time dry run, optional apply and readback for existin
 ## Complete teaching passages and editable suggestions (Dec 16, 2026)
 
 Weekly Studio groups timed lines, exposes editable teaching boundaries and scans long transcripts in overlapping windows. AI picks source indices. Exact quotes come from the entire selection. Paraphrases and reflections are separate editable alternatives and never replace the original audio. Check exclusion boundaries and compare the source before approving each draft.
+
+## AI Design Studio (Dec 16, 2026)
+
+In Thumbnail Builder or New template, describe a look and preview up to three editable layouts. Refine one with another instruction, dismiss, or use it and finish in Designer. Saving and attaching are still separate choices. The configured writing provider sees style, title and direction, never photo bytes. Layout suggestions use the normal AI budget and private cache.

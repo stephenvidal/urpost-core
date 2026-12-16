@@ -24,8 +24,10 @@ from ..models import CalendarEntry, ContentItem, Design, DesignTemplate, MediaIt
 from ..security import can
 from ..storage import media_path, safe_name
 from .library import in_use, media_row
+from . import concepts
 
 router = APIRouter(prefix="/api/designs", tags=["designs"])
+router.include_router(concepts.router)
 
 MAX_DOC = 200_000  # characters of layout JSON
 MAX_IMAGE = 15 * 1024 * 1024

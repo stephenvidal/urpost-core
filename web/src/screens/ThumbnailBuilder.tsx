@@ -1,3 +1,4 @@
+import DesignStudio, { compose, type Concept } from './DesignStudio'
 import '@fontsource-variable/bricolage-grotesque'
 import '@fontsource-variable/instrument-sans'
 import '@fontsource-variable/montserrat'
@@ -28,6 +29,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
   const [extra, setExtra] = useState({ speaker: speaker ?? '', date: date ?? '' })
   // Auto-design: 'core' is the original builder; any other value is a template key from the three suggestions.
   const [look, setLook] = useState('core'), [page, setPage] = useState(0)
+  const [concept, setConcept] = useState<Concept | null>(null)
   const [kit, setKit] = useState<BrandKit | null>(null)
   const [looks, setLooks] = useState<{ key: string; label: string; doc: Doc }[]>([])
   // Reuse: the schedule's look and the latest designs that fill in from a service, refilled with this week's words.
@@ -67,7 +69,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
     return () => { window.removeEventListener('keydown', trap); previous?.focus() }
   }, [designer])
   const sourceKey = source?.kind === 'frame' ? source.url : source?.kind === 'library' ? String(source.id) : 'none'
-  const signature = JSON.stringify([copy, extra, style, sourceKey, look, page])
+  const signature = JSON.stringify([copy, extra, style, sourceKey, look, page, look === 'design-ai' ? concept : null])
   const photoId = source ? (source.kind === 'frame' ? -1 : source.id) : null
   useEffect(() => { api.brandKit().then((k) => setKit(k.saved ? k : null)).catch(() => undefined) }, [])
   useEffect(() => {
@@ -103,13 +105,20 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
     return () => { live = false }
   }, [copy, extra, kit, photoId, page, fontsReady])
   useEffect(() => { if (look !== 'core' && !look.startsWith('d') && looks.length && !looks.some((l) => l.key === look)) setLook('core') }, [looks, look])
+  const words = useMemo(() => ({ title: copy.title, subtitle: [copy.series, copy.subtitle, copy.part].filter(Boolean).join(' · '),
+    ...extra, photo: photoId, logo: kit?.logo_media_id }), [copy, extra, photoId, kit])
   const layout = useMemo(() => {
     if (!fontsReady) return { doc: null, error: '' }
+    if (look === 'design-ai' && concept) {
+      const doc = compose(concept, words)
+      Object.assign(doc.bg, { zoom: style.zoom, fx: style.fx, fy: style.fy })
+      return { doc, error: '' }
+    }
     const picked = look === 'core' ? null : [...pastLooks, ...looks].find((l) => l.key === look)
     if (picked) return { doc: picked.doc.bg.media_id ? { ...picked.doc, bg: { ...picked.doc.bg, zoom: style.zoom, fx: style.fx, fy: style.fy } } : picked.doc, error: '' }
     try { const ctx = document.createElement('canvas').getContext('2d')!; return { doc: makeCoreDoc(ctx, copy, style, source?.kind === 'frame' ? -1 : source?.id ?? null), error: '' } }
     catch (e) { return { doc: null, error: e instanceof Error ? e.message : 'Could not fit the text.' } }
-  }, [copy, style, source, fontsReady, look, looks, pastLooks])
+  }, [copy, style, source, fontsReady, look, looks, pastLooks, concept, words])
   const [logo, setLogo] = useState<HTMLImageElement | null>(null)
   useEffect(() => { if (!kit?.logo_media_id) { setLogo(null); return }; let live = true; void imageFrom(`/api/library/${kit.logo_media_id}/file`).then((i) => { if (live) setLogo(i) }).catch(() => undefined); return () => { live = false } }, [kit?.logo_media_id])
   const images = useMemo<Images>(() => {
@@ -163,6 +172,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
         <span className="tb-kicker">Looks{kit ? ' · in your brand kit' : ''}</span>
         <div className="tb-look-row">
           <button type="button" className="tb-look" aria-pressed={look === 'core'} onClick={() => setLook('core')}><span className="tb-look-core">Aa</span><span>Core Build</span></button>
+          {concept && <button type="button" className="tb-look" aria-pressed={look === 'design-ai'} onClick={() => setLook('design-ai')}><LookPreview doc={compose(concept, words)} images={images} /><span>{concept.name}</span></button>}
           {pastLooks.map((l) => <button type="button" key={l.key} className="tb-look" aria-pressed={look === l.key} onClick={() => setLook(l.key)}><LookPreview doc={l.doc} images={images} /><span>{l.id === scheduleLook ? '★ ' : 'Used before · '}{l.label}</span></button>)}
           {looks.map((l) => <button type="button" key={l.key + page} className="tb-look" aria-pressed={look === l.key} onClick={() => setLook(l.key)}><LookPreview doc={l.doc} images={images} /><span>{l.label}</span></button>)}
           <button type="button" className="tb-look tb-look-more" disabled={!looks.length} onClick={() => { setPage(page + 1); setLook('core') }}><span className="tb-look-core">↻</span><span>Three more</span></button>
@@ -170,6 +180,7 @@ export default function ThumbnailBuilder({ title, seriesName, seriesId, seriesLo
       </div>
       <p className="tb-note">This is a preview. Nothing is added to the Library until you save.</p></section>
     <section className="tb-controls"><h2>Make it yours</h2><label className="tb-field"><span>Title</span><textarea aria-label="Title" value={copy.title} maxLength={250} onChange={e => setCopy({ ...copy, title: e.target.value })} /></label>
+      <DesignStudio words={words} images={images} size={{ key: 'youtube', w: 1280, h: 720 }} apply={c => { autoPicked.current = true; setConcept(c); setLook('design-ai'); setMessage(c.name + ' applied to your preview.') }} />
       <div className="tb-row"><label className="tb-field"><span>Subtitle <small>optional</small></span><input value={copy.subtitle} maxLength={160} onChange={e => setCopy({ ...copy, subtitle: e.target.value })} /></label><label className="tb-field"><span>Part <small>optional</small></span><input value={copy.part} maxLength={80} onChange={e => setCopy({ ...copy, part: e.target.value })} /></label></div>
       <label className="tb-field"><span>Series <small>optional</small></span><input value={copy.series} maxLength={120} onChange={e => setCopy({ ...copy, series: e.target.value })} /></label>
       <div className="tb-row"><label className="tb-field"><span>Speaker <small>optional</small></span><input value={extra.speaker} maxLength={80} onChange={e => setExtra({ ...extra, speaker: e.target.value })} /></label><label className="tb-field"><span>Date <small>optional</small></span><input value={extra.date} maxLength={40} placeholder={standIns.when} onChange={e => setExtra({ ...extra, date: e.target.value })} /></label></div>

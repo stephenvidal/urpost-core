@@ -1,3 +1,4 @@
+import DesignStudio from './DesignStudio'
 import '../design/fonts'
 import { blankPicturePrompt, canGenerate, PicturePrompt, pictureRequest } from './PicturePrompt'
 import { type PointerEvent as RPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -134,6 +135,8 @@ function Start({ preset, mode, onClose, onStart }: { preset?: string; mode: Mode
             ))}
           </div>
         </div>
+        <DesignStudio key={s.key} words={{ title: name, subtitle: 'Series', speaker: 'Speaker', date: 'Date' }} size={s}
+          apply={(_, doc) => onStart(doc, name.trim())} />
         {[{ title: 'Built-in', list: TEMPLATES }, { title: 'Artistic', list: ARTISTIC }].map((g) => (
         <div key={g.title} className="field"><span>{g.title}</span>
           <div className="tpl-grid">
