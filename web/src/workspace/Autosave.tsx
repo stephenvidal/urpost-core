@@ -3,7 +3,7 @@ import { call, type PlanBody, type Platform } from '../api'
 import { useUnsaved } from '../nav'
 
 type Form = { kind: string; media_id: string; title: string; body: string }
-type Draft = Form & { plan: PlanBody; versions: Partial<Record<Platform, string>>; use_default: boolean }
+type Draft = Form & { plan: PlanBody; versions: Partial<Record<Platform, string>>; use_default: boolean; suggest_time?: boolean }
 export type Snapshot = { version: number; value: Partial<Draft>; updated_at: string | null }
 const path = '/api/workspace/draft'
 export const readDraft = () => call<Snapshot>('GET', path)

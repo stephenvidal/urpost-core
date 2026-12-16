@@ -44,7 +44,7 @@ export type Content = {
   more_history?: boolean
   revisions: Revision[]
   airs?: Airs | null
-  plan?: { purpose: PlanLine['purpose']; at: string | null; channels: number[] } | null
+  plan?: { purpose: PlanLine['purpose'] | 'post'; at: string | null; channels: number[] } | null
   content_plan?: ContentPlan | null
 }
 /** What a set of posts is for. A post written on its own has a one-item plan; a campaign (later) has many items. */
@@ -528,7 +528,7 @@ export const api = {
   logout: () => call('POST', '/api/auth/logout'),
   content: () => call<Content[]>('GET', '/api/content?compact=true'),
   contentHistory: (id: number) => call<Content>('GET', `/api/content/${id}`),
-  createContent: (b: { compose_version?: number; kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
+  createContent: (b: { suggest_time?: boolean; compose_version?: number; kind: string; title: string; body: string; media_id?: number | null; thumbnail_default_version?: number; plan?: PlanBody; plan_id?: number; data?: Record<string, unknown> }) =>
     call<Content>('POST', '/api/content', b),
   useAsService: (media_id: number, slot_id?: number, expected_key?: string) => call<Content & { created: boolean; format_problem: string | null }>('POST', '/api/content/from-media', { media_id, ...(slot_id ? { slot_id, expected_key } : {}) }),
   thumbnailSettings: () => call<ThumbnailSettings>('GET', '/api/thumbnail-settings'),
@@ -537,7 +537,7 @@ export const api = {
   postAiStatus: () => call<PostAiStatus>('GET', '/api/postai/status'),
   postAi: (b: AiAsk) => call<AiAnswer>('POST', '/api/postai', b),
   editPlan: (id: number, b: PlanBody) => call<ContentPlan>('PATCH', `/api/plans/${id}`, b),
-  edit: (id: number, body: string, extra?: { expected_rev?: number; thumbnail_id?: number | null; media_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
+  edit: (id: number, body: string, extra?: { withdraw?: Pick<Entry, "id" | "scheduled_at" | "rev" | "destinations">; expected_rev?: number; thumbnail_id?: number | null; media_id?: number | null; title?: string; data?: Record<string, unknown> }) => call<Content>('POST', `/api/content/${id}/revisions`, { body, ...extra }),
   approve: (id: number, rev: number, check?: ReviewCheck) => call<Content>('POST', `/api/content/${id}/revisions/${rev}/approve`, check),
   library: () => call<Media[]>('GET', '/api/library'),
   media: (id: number) => call<Media>('GET', `/api/library/${id}`),

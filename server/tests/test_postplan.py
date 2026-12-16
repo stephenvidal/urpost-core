@@ -101,7 +101,7 @@ def test_an_aired_service_asks_for_a_transcript_then_drafts_then_suggests(app, o
     assert w.post(f"/api/addon/jobs/{job['id']}/complete", json={"result": {"content_ids": ids}}).status_code == 200
     tz = ZoneInfo(owner.get("/api/auth/me").json()["org"]["timezone"])  # lines are wall-clock times in the organization's zone
     plans = [owner.get(f"/api/content/{i}").json()["plan"] for i in ids]
-    assert plans[2] is None  # a third clip has no line: no suggestion
+    assert plans[2]["purpose"] == "clip" and plans[2]["at"] and not plans[2]["channels"]  # fallback
     assert [p["purpose"] for p in plans[:2] + plans[3:]] == ["clip", "clip", "notes"]
     local = [as_utc(datetime.fromisoformat(p["at"])).astimezone(tz) for p in plans[:2] + plans[3:]]
     assert [(x.weekday(), x.hour, x.minute) for x in local] == [(6, 12, 0), (0, 18, 30), (2, 9, 0)]

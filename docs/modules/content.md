@@ -65,3 +65,9 @@ Use Update existing link in Share or Settings → Shared links to change the sel
 ## Stable review and typing during refresh (Dec 16, 2026)
 
 The source comparison and team panel use distinct React keys. The shared sheet and thumbnail editor keep focus and the caret in place while refreshed callbacks still close the current dialog. The browser regression checks six consecutive parent refreshes on phone and desktop, an expanded comparison, mid-word typing and Escape.
+
+## Generated post times and scheduled edits (Dec 16, 2026)
+
+New Weekly Studio and add-on drafts carry proposed local times. A matching post plan supplies a weekday, hour and channels. Fallback suggestions start the next day, avoid occupied times and leave channels for review. Write with AI selects the optional time suggestion in the composer. Approving content alone creates no date. Review suggested time opens an editable schedule. Weekly Studio keeps its separate confirmation of selected revisions, dates and channels.
+
+Preview & manage opens the revision attached to the calendar date, including its per-platform wording. A scheduler can change or cancel a pending date. A person with scheduling and writing access can edit for reapproval. Saving withdraws that one date and writes a new revision in the same transaction. Time and destinations become suggestions again. Other dates and delivery receipts remain intact. Published posts keep their receipts and links. This does not remove copies on external channels.

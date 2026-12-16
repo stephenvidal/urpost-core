@@ -16,6 +16,7 @@ const KIND: Record<string, string> = { video: 'Video title', clip: 'Clip', notes
 
 /** What kind of post a draft is, in words. */
 const kindOf = (c: Content) => {
+  if (c.format === 'social') return 'Social post'
   const part = c.plan?.purpose ?? aiOf(c.revisions[0])?.part
   return part ? KIND[part] ?? null : c.kind === 'broadcast' ? 'Live service' : null
 }
@@ -23,10 +24,10 @@ const kindOf = (c: Content) => {
 /** Posts as a board: where each one is on its path, what it is, and the next tap. Nothing here approves for anyone:
  *  Approve is the Admin's own tap on the exact revision they see. */
 export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake: () => void }) {
-  const { me, content, entries, channels, refresh, go } = useStore()
+  const { me, content, entries, channels, go } = useStore()
   const [more, setMore] = useState<Record<string, number>>({})
   const [search, setSearch] = useState('')
-  const { busy, run } = useDo()
+
   const tz = me.org.timezone
   const [review, setReview] = useState<number | null>(null)
   const live = content.filter((c) => !c.archived_at)
@@ -90,18 +91,18 @@ export function Board({ onOpen, onMake }: { onOpen: (id: number) => void; onMake
                     })}</span>
                   )}
                   <span className="cluster">
-                    {receipt && (attention || receipt.rev !== last.rev || st === 'sent') &&
+                    {receipt && (attention || receipt.rev !== last.rev || st === 'sent' || st === 'scheduled') &&
                       <button className={attention ? 'btn sm primary' : 'btn sm'} onClick={() => receipt.live
                         ? go('service', { content: c.id, svc: 'golive' }) : go('services', { entry: receipt.id })}>
-                        {check === 'held' || check === 'scheduled' ? 'Open date' : check === 'verify' ? 'Check channels' : 'View receipt'}
+                        {check === 'held' || check === 'scheduled' ? (receipt.live ? 'Open date' : 'Preview & manage') : check === 'verify' ? 'Check channels' : 'View receipt'}
                       </button>}
                     {(st === 'needs' || st === 'edited') && mayApprove && (
-                      <button className="btn sm primary" disabled={busy} onClick={() => setReview(c.id)}>Review</button>
+                      <button className="btn sm primary" onClick={() => setReview(c.id)}>Review</button>
                     )}
-                    {st === 'approved' && maySchedule && at && at.channels.length > 0 && (
-                      <button className="btn sm primary" disabled={busy} onClick={() => void run(async () => { await api.schedule({ content_id: c.id, rev: last.rev, scheduled_at: at.at!, destinations: at.channels }); await refresh() }, 'Scheduled')}>Use suggested time</button>
+                    {st === 'approved' && maySchedule && at && (
+                      <button className="btn sm primary" onClick={() => go('calendar', { schedule: c.id })}>Review suggested time</button>
                     )}
-                    <button className="btn sm" onClick={() => onOpen(c.id)}>{st === 'approved' ? 'Choose a time' : attention ? (c.kind === 'post' ? 'View post' : 'View service') : 'Open'}</button>
+                    <button className="btn sm" onClick={() => onOpen(c.id)}>{st === 'approved' && !at ? 'Choose a time' : attention ? (c.kind === 'post' ? 'View post' : 'View service') : 'Open'}</button>
                   </span>
                 </article>
               )

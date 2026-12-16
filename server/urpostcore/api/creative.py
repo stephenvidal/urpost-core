@@ -6,7 +6,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, Field
 
-from .. import addons, askai, creative, service_source, writing
+from .. import addons, askai, creative, postplan, service_source, writing
 from ..deps import Auth, require
 from ..models import (Approval, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series,
                       StudioOrigin, WorkspaceNote, as_utc, now, title_of)
@@ -75,8 +75,6 @@ def _week(auth, request, c, r, info):
     tz = org_tz(scope.db, auth.org_id)
     today = now().astimezone(tz)
     output = []
-    kinds = {"article": "notes", "study": "notes", "devotional": "notes", "quote": "quote", "social": "reminder",
-             "clip": "clip", "highlight": "clip", "thumbnail": "video"}
     origins = scope.all(StudioOrigin, StudioOrigin.source_id == c.id, StudioOrigin.source_rev == r.rev, order_by=StudioOrigin.id)
     for origin in origins:
         if as_utc(origin.source_created) != as_utc(c.created_at):
@@ -87,20 +85,21 @@ def _week(auth, request, c, r, info):
         rev = content._latest(auth, post.id)
         eligible = _eligible(auth, request, post, rev, channels)
         stale = origin.proof["fingerprint"] != info["fingerprint"] or origin.proof["transcript_id"] != info["transcript_id"]
-        line = next((x for x in lines if x["purpose"] == kinds.get(origin.kind)), None)
+        line = next((x for x in lines if x["purpose"] == postplan.STUDIO_PURPOSE.get(origin.kind)), None)
         when = today.replace(hour=10, minute=0, second=0, microsecond=0) + timedelta(days=1+len(output) % 7)
         if line:
             h, m = map(int, line["time"].split(":"))
             when = today.replace(hour=h, minute=m, second=0, microsecond=0) + timedelta(days=(line["weekday"]-today.weekday()) % 7)
             if when <= today:
                 when += timedelta(days=7)
+        when = postplan.pending_time(post, tz, today) or when
         existing = scope.one(CalendarEntry, CalendarEntry.content_id == post.id, CalendarEntry.status != "cancelled")
         job = None
         if origin.kind in ("clip", "highlight"):
             job = next((j for j in scope.all(Job, Job.kind == "clip", order_by=Job.id.desc()) if j.subject.get("content_id") == post.id), None)
         output.append({"id": post.id, "kind": origin.kind, "title": title_of(post, rev), "rev": rev.rev, "stale": stale,
                        "approved": bool(scope.one(Approval, Approval.revision_id == rev.id)),
-                       "eligible": eligible, "channels": [x for x in (line["channels"] if line else []) if x in eligible],
+                       "eligible": eligible, "channels": [x for x in (post.suggest_channels or (line["channels"] if line else [])) if x in eligible],
                        "at": when.isoformat(), "entry": existing.id if existing else None, "status": existing.status if existing else None,
                        "proof": origin.proof if not stale else None, "media_id": rev.media_id or post.media_id,
                        "job": {"id": job.id, "status": job.status, "progress": job.progress, "error": job.error} if job else None})
@@ -176,6 +175,10 @@ def make(content_id: int, body: Draft, request: Request, auth: Auth = Depends(re
         data["media_id"] = creative.graphic(auth.scope, settings, body.kind, title_of(c, r), chunks[0]["text"],
                                             info["recording_id"], auth.user.id)
     post = content.create(content.ContentIn(**data), request, auth)
+    series = auth.scope.get(Series, c.series_id) if c.series_id else None
+    plan = series.post_plan if series else None
+    lines = plan["lines"] if plan and plan.get("enabled") else []
+    postplan.prefill(auth.scope, auth.scope.get(ContentItem, post["id"]), postplan.STUDIO_PURPOSE[body.kind], lines)
     proof = {**info, "first": body.first, "last": body.last, "start": start, "end": end, "question": question, **usage}
     auth.scope.add(StudioOrigin(source_id=c.id, source_rev=r.rev, source_created=c.created_at, content_id=post["id"],
                                 kind=body.kind, signature=signature, proof=proof, created_by=auth.user.id))

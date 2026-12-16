@@ -22,6 +22,7 @@ class Draft(BaseModel):
     plan: dict = Field(default_factory=dict)
     versions: dict[Literal["facebook", "instagram", "youtube"], str] = Field(default_factory=dict)
     use_default: bool = True
+    suggest_time: bool = False
 
 
 @router.get("/draft")

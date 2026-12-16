@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from . import addons, series as series_svc
-from .models import Broadcast, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series, Slot, as_utc, now, title_of
+from .models import Broadcast, CalendarEntry, Channel, ContentItem, ContentPlan, Job, MediaItem, Revision, Series, Slot, as_utc, now, title_of
 from .scope import Scope
 
 # The video's title and description, a clip caption, the study notes, a quote post, a midweek reminder.
@@ -236,6 +236,62 @@ def _queue_drafts(scope: Scope, s: Series | None, bc: Broadcast, transcript_id: 
     return True
 
 
+# Local wall times. The calendar stays empty until a scheduler explicitly confirms.
+DEFAULT_TIMES = {"clip": "18:00", "notes": "09:00", "quote": "08:00", "reminder": "12:00", "video": "19:00"}
+STUDIO_PURPOSE = {"article": "notes", "study": "notes", "devotional": "notes", "newsletter": "notes",
+                  "quote": "quote", "social": "reminder", "clip": "clip", "highlight": "clip", "thumbnail": "video"}
+
+
+def prefill(scope: Scope, post: ContentItem, purpose: str, lines: list[dict] | None = None,
+            window: ContentPlan | None = None) -> None:
+    """Reserve no calendar space. Prefer a matching plan line, then stagger like drafts across days."""
+    if post.suggest_at or post.kind != "post":
+        return
+    tz = series_svc.org_tz(scope.db, scope.org_id)
+    after = now()
+    local = after.astimezone(tz)
+    busy = {as_utc(row.suggest_at) for row in scope.columns(
+        ContentItem, ContentItem.archived_at.is_(None), ContentItem.suggest_at > after, fields=(ContentItem.suggest_at,))}
+    busy.update(as_utc(row.scheduled_at) for row in scope.columns(
+        CalendarEntry, CalendarEntry.status == "scheduled", CalendarEntry.scheduled_at > after,
+        fields=(CalendarEntry.scheduled_at,)))
+    post.plan_purpose = purpose
+    for line in lines or []:
+        if line["purpose"] == purpose:
+            at = next_at(after, line["weekday"], line["time"], tz)
+            if at not in busy:
+                post.suggest_at, post.suggest_channels = at, line["channels"]
+                return
+    hour, minute = series_svc.parse_time(DEFAULT_TIMES.get(purpose, "10:00"))
+    day = local.date() + timedelta(days=1)
+    if window and window.starts_on:
+        day = max(day, as_utc(window.starts_on).astimezone(tz).date())
+    until = as_utc(window.ends_on).astimezone(tz).date() if window and window.ends_on else None
+    if until == local.date():
+        day = until
+    while not until or day <= until:
+        at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz).astimezone(timezone.utc)
+        if at <= after:
+            at = (after + timedelta(hours=1)).replace(second=0, microsecond=0)
+            if until and at.astimezone(tz).date() > until:
+                return
+        if at not in busy:
+            post.suggest_at = at
+            return
+        day += timedelta(days=1)
+
+
+def pending_time(post: ContentItem, tz, current: datetime) -> datetime | None:
+    """Move an expired proposal by whole local weeks without changing any scheduled entry."""
+    if not post.suggest_at:
+        return None
+    at = as_utc(post.suggest_at)
+    if at > current:
+        return at
+    local = at.astimezone(tz)
+    return next_at(current, local.weekday(), local.strftime("%H:%M"), tz)
+
+
 def after_job(scope: Scope, job: Job, result: dict) -> None:
     """Called when any add-on job succeeds: moves a plan from transcript to drafts, and from drafts to suggestions."""
     p = job.payload or {}
@@ -258,7 +314,7 @@ def after_job(scope: Scope, job: Job, result: dict) -> None:
 def suggest(scope: Scope, s: Series, plan: dict, bc: Broadcast, content_ids: list[int]) -> int:
     """Gives each draft the day, time and channels of the next unused plan line of its kind. Returns how many."""
     tz = series_svc.org_tz(scope.db, scope.org_id)
-    after = as_utc(bc.ended_at or now())
+    after = max(as_utc(bc.ended_at or now()), now())
     by_purpose: dict[str, list[dict]] = {}
     for ln in plan["lines"]:
         by_purpose.setdefault(ln["purpose"], []).append(ln)

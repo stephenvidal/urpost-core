@@ -4,7 +4,7 @@ import { readDraft, useAutosave, type Snapshot } from '../workspace/Autosave'
 import { ReviewSheet } from './Review'
 import { EntrySheet } from './Calendar'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { aiOf, ApiError, api, can, clipOf, plainJobError, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Content } from '../api'
+import { aiOf, ApiError, api, can, clipOf, plainJobError, type Airs, type PlanBody, type Platform, type ArticleCheck, type CinematicInfo, type ClipCut, type Entry, type Content } from '../api'
 import { deliveryStage, deliverySummary, entriesByContent, entryFor, previousEntry, STAGE_LABEL, STAGE_TONE, stageOf, useStore } from '../store'
 import { dateLong, dateShort, Empty, Field, Glyph, Icon, DeleteAll, DeleteForGood, Notice, PageHead, Prose, Path, Pill, Sheet, Skeleton, Tabs, timeOf, useDo, useLoad, useToast } from '../ui'
 import { CoverPanel, ThumbnailStudio, thumbnailBuilderAvailable } from './CoverPanel'
@@ -35,6 +35,7 @@ export function ContentScreen() {
   const toast = useToast()
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<number | null>(null)
+  const [revise, setRevise] = useState<Entry>()
   const [creating, setCreating] = useState(false)
   const [making, setMaking] = useState<boolean | number>(false)
   const [view, setView] = useState<View>(() => { try { return localStorage.getItem('urpost.postsView') === 'list' ? 'list' : 'board' } catch { return 'board' } })
@@ -44,7 +45,11 @@ export function ContentScreen() {
   // A live service has its own page; posts open in their sheet.
   const openItem = (id: number) => { const c = content.find((x) => x.id === id); if (c && c.kind === 'broadcast' && c.media_id) go('service', { content: id }); else setSelected(id) }
   useEffect(() => {
-    if (open?.content) { setSelected(open.content); clearOpen() }
+    if (open?.content) {
+      setRevise(open.sub === 'revise' ? entries.find(e => e.id === open.entry && e.content_id === open.content) : undefined)
+      setSelected(open.content)
+      clearOpen()
+    }
     else if (open?.sub === 'new' && can(me, 'content.write')) { setCreating(true); clearOpen() }
     else if (open?.makePosts || open?.waiting) { setMaking(open.makePosts ?? true); clearOpen() }
   }, [open, clearOpen])
@@ -105,19 +110,20 @@ export function ContentScreen() {
       ))}
 
       {making !== false && <MakePostsSheet focus={typeof making === 'number' ? making : undefined} onOpen={openItem} onClose={() => setMaking(false)} />}
-      {current && <DetailSheet c={current} onClose={() => setSelected(null)} onSchedule={() => { const id = current?.id; setSelected(null); go('calendar', { schedule: id ?? true }) }} />}
+      {current && <DetailSheet key={current.id} c={current} revise={revise?.content_id === current.id ? revise : undefined} onClose={() => { setSelected(null); setRevise(undefined) }} onSchedule={() => { const id = current?.id; setSelected(null); go('calendar', { schedule: id ?? true }) }} />}
       {creating && <NewSheet onClose={() => setCreating(false)} onSaved={async (c) => { await refresh(); setCreating(false); setSelected(c.id) }} />}
     </>
   )
 }
 
-function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => void; onSchedule: () => void }) {
+function DetailSheet({ c, revise, onClose, onSchedule }: { c: Content; revise?: Entry; onClose: () => void; onSchedule: () => void }) {
   const { me, entries, channels, refresh, go } = useStore()
   const tz = me.org.timezone
   const last = c.revisions[c.revisions.length - 1]
   const [review, setReview] = useState(false)
   const [editRev, setEditRev] = useState(last.rev)
-  const [editing, setEditing] = useState(false)
+  const [withdraw, setWithdraw] = useState(revise)
+  const [editing, setEditing] = useState(!!revise)
   const [text, setText] = useState(last.body)
   const [name, setName] = useState(c.title)
   const savedVersions = () => ({ ...((last.data?.versions ?? {}) as Partial<Record<Platform, string>>) })
@@ -145,9 +151,10 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
   // When it goes out (its scheduled time, else the plan's suggestion) and the platforms it is meant for, for the preview.
   const when = entryFor(c, entries)
   const receipt = when ?? previousEntry(c, entries)
+  const scheduled = !service && receipt && ['scheduled','held'].includes(receipt.status) && can(me,'schedule.edit') ? receipt : undefined
   const previewOn = [...new Set([...(c.content_plan?.channels ?? []), ...(when?.destinations ?? c.plan?.channels ?? []).map((id) => channels.find((x) => x.id === id)?.provider)])]
     .filter((p): p is Platform => p === 'facebook' || p === 'instagram' || p === 'youtube')
-  if (review) return <ReviewSheet startId={c.id} onClose={() => setReview(false)} />
+  if (review) return <ReviewSheet single startId={c.id} onClose={() => setReview(false)} />
   if (c.archived_at) return (
     <Sheet title={c.title || `Content ${c.id}`} eyebrow="Archived" onClose={onClose}>
       <Notice>Archived {dateShort(c.archived_at, tz)}. It is kept exactly as it was, with every revision and approval, but can't be edited or scheduled until it's restored.</Notice>
@@ -169,7 +176,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
         <Pill tone={STAGE_TONE[deliveryStage(receipt)]}>Revision {receipt.rev} · {STAGE_LABEL[deliveryStage(receipt)]}</Pill>
         {deliverySummary(receipt) && <span className="faint">{deliverySummary(receipt)}</span>}
         <button type="button" className="btn sm" onClick={() => go('services', { entry: receipt.id })}>
-          {receipt.status === 'held' || receipt.status === 'scheduled' ? 'Open date' : 'View receipt'}
+          {receipt.status === 'held' || receipt.status === 'scheduled' ? 'Preview & manage' : 'View receipt'}
         </button>
       </div>}
       {editing ? (
@@ -177,7 +184,9 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           ev.preventDefault()
           const vChanged = JSON.stringify(versions) !== JSON.stringify(savedVersions())
           const data = vChanged ? (() => { const d: Record<string, unknown> = { ...last.data }; if (Object.keys(versions).length) d.versions = versions; else delete d.versions; return d })() : undefined
-          if (await run(() => api.edit(c.id, text, { expected_rev: editRev, ...(name.trim() !== c.title ? { title: name.trim() } : {}), ...(data ? { data } : {}) }), `Saved as revision ${last.rev + 1}`)) { await refresh(); setEditing(false) }
+          if (await run(() => api.edit(c.id, text, { expected_rev: editRev,
+            ...(withdraw ? { withdraw: { id: withdraw.id, rev: withdraw.rev, scheduled_at: withdraw.scheduled_at, destinations: withdraw.destinations } } : {}),
+            ...(name.trim() !== c.title ? { title: name.trim() } : {}), ...(data ? { data } : {}) }), `Saved as revision ${last.rev + 1}`)) { await refresh(); setWithdraw(undefined); setEditing(false) }
         }}>
           <Field label={service ? 'Title (on YouTube and Facebook)' : 'Title'}><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={service ? 100 : 300} required aria-label="Title" /></Field>
           <Field label={service ? 'Description' : 'Text'}><textarea className="textarea" value={text} onChange={(e) => setText(e.target.value)} aria-label={service ? 'Description' : 'Text'} rows={6} /></Field>
@@ -186,10 +195,11 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           <AiTools text={text} setText={setText} ctx={{ content_id: c.id }} platforms={(c.content_plan?.channels ?? []) as Platform[]} />
           {c.kind === 'post' && <VersionsEditor text={text} versions={versions} setVersions={setVersions} platforms={(c.content_plan?.channels ?? []) as Platform[]} ctx={{ content_id: c.id }} />}
           {c.kind === 'post' && <PostPreview title={name} text={text} versions={versions} mediaId={last.media_id ?? c.media_id} at={when?.scheduled_at ?? c.plan?.at} platforms={previewOn} />}
-          <p className="muted">Saving makes revision {last.rev + 1}. {last.approved ? 'It needs approval again; until then the approved version is what goes out.' : 'Approve it once everything looks right.'}</p>
+          {withdraw ? <Notice tone="warn">Saving cancels the {dateLong(withdraw.scheduled_at, tz)} date at {timeOf(withdraw.scheduled_at, tz)}. The new draft needs approval and a separate schedule confirmation. Other dates stay in place.</Notice> :
+          <p className="muted">Saving makes revision {last.rev + 1}. {last.approved ? 'It needs approval again; until then the approved version is what goes out.' : 'Approve it once everything looks right.'}</p>}
           <div className="cluster">
-            <button className="btn primary" disabled={busy || !name.trim() || (text === last.body && name.trim() === c.title && JSON.stringify(versions) === JSON.stringify(savedVersions()))}>Save</button>
-            <button type="button" className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditing(false) }}>Cancel</button>
+            <button className="btn primary" disabled={busy || !name.trim() || (text === last.body && name.trim() === c.title && JSON.stringify(versions) === JSON.stringify(savedVersions()))}>{withdraw ? 'Unschedule and save draft' : 'Save'}</button>
+            <button type="button" className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setWithdraw(undefined); setEditing(false) }}>Cancel</button>
           </div>
         </form>
       ) : (
@@ -231,7 +241,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
               <button className="btn primary" disabled={busy} onClick={() => setReview(true)}><Icon name="check" size={18} />Review and approve</button>
             )}
             {can(me, 'schedule.edit') && last.approved && !onCalendar && (!when || st === 'sent') && airs?.state !== 'waiting' && <button className="btn primary" onClick={onSchedule}><Icon name="calendar" size={18} />Schedule</button>}
-            {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditRev(last.rev); setEditing(true) }}><Icon name="edit" size={18} />Edit with AI help</button>}
+            {can(me, 'content.write') && !service && <button className="btn" onClick={() => { setText(last.body); setName(c.title); setVersions(savedVersions()); setEditRev(last.rev); setWithdraw(scheduled); setEditing(true) }}><Icon name="edit" size={18} />{scheduled ? 'Edit for reapproval' : 'Edit with AI help'}</button>}
             <ShareButton target={service ? { kind: 'service', content_id: c.id } : { kind: 'post', content_id: c.id }} title={c.title || `Content ${c.id}`}
               label={service ? 'Share a service preview' : 'Share'} />
           </div>
@@ -419,7 +429,7 @@ export function AIDetails({ c }: { c: Content }) {
   const plan = c.plan?.at ? c.plan : null
   return (
     <div className="ai-box stack-s">
-      {plan && <Notice>The post plan suggests {dateShort(plan.at!, me.org.timezone)}, {timeOf(plan.at!, me.org.timezone)}{plan.channels.length ? ` on ${plan.channels.map((id) => channels.find((x) => x.id === id)?.name ?? `channel ${id}`).join(' and ')}` : ''}. It is only a suggestion; nothing goes out until an Admin approves it and it is scheduled.</Notice>}
+      {plan && <Notice>Suggested time · {dateShort(plan.at!, me.org.timezone)}, {timeOf(plan.at!, me.org.timezone)}{plan.channels.length ? ` on ${plan.channels.map((id) => channels.find((x) => x.id === id)?.name ?? `channel ${id}`).join(' and ')}` : ''}. It is only a suggestion; nothing goes out until an Admin approves it and it is scheduled.</Notice>}
       <span className="eyebrow"><Icon name="spark" size={14} /> {first.data.source ? 'Selected from the transcript' : (first.author_name ?? 'AI drafts') + ' wrote the first draft'}</span>
       {ai.part === 'clip' && (
         <>
@@ -729,7 +739,8 @@ function NewEditor({ onClose, onSaved, initial }: NewProps & { initial: Snapshot
   const connected = PLATFORMS.filter((p) => channels.some((c) => c.provider === p && c.status !== 'removed'))
   const [plan, setPlan] = useState<PlanBody>(old.plan ?? { goal: 'other', starts_on: null, ends_on: null, channels: connected })
   const [versions, setVersions] = useState<Partial<Record<Platform, string>>>(old.versions ?? {})
-  const draft = useAutosave(initial, { ...f, plan, versions, use_default: useDefault })
+  const [suggestTime, suggest] = useState(old.suggest_time ?? false)
+  const draft = useAutosave(initial, { ...f, plan, versions, use_default: useDefault, suggest_time: suggestTime })
   const { busy, run } = useDo()
   const post = f.kind === 'post'
   const platforms = (plan.channels ?? []) as Platform[]
@@ -745,7 +756,7 @@ function NewEditor({ onClose, onSaved, initial }: NewProps & { initial: Snapshot
             return await api.createContent({
               compose_version,
               ...f, media_id: f.media_id ? Number(f.media_id) : null,
-              ...(post ? { plan, ...(Object.keys(versions).length ? { data: { versions } } : {}) } : {}),
+              ...(post ? { plan, suggest_time: suggestTime, ...(Object.keys(versions).length ? { data: { versions } } : {}) } : {}),
               ...(f.kind === 'broadcast' && useDefault && settings.data?.upcoming_thumbnail_id && !settings.error ? { thumbnail_default_version: settings.data.version } : {}),
             })
           }
@@ -760,10 +771,10 @@ function NewEditor({ onClose, onSaved, initial }: NewProps & { initial: Snapshot
         <Field label="Type"><select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
           <option value="post">Post</option><option value="broadcast">Live broadcast (plays a recording)</option></select></Field>
         {post && <PlanFields plan={plan} setPlan={setPlan} />}
-        {post && <AiWrite ctx={ctx} platforms={platforms} onUse={(t) => setF({ ...f, body: t, title: f.title || firstWords(t) })} />}
+        {post && <AiWrite ctx={ctx} platforms={platforms} onUse={(t) => { suggest(true); setF({ ...f, body: t, title: f.title || firstWords(t) }) }} />}
         <Field label="Title"><input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required aria-label="Title" /></Field>
         <Field label="Text"><textarea className="textarea" rows={post ? 7 : 4} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required aria-label="Text" /></Field>
-        {post && <AiTools text={f.body} setText={(t) => setF({ ...f, body: t })} ctx={ctx} platforms={platforms} />}
+        {post && <AiTools text={f.body} setText={(t) => { suggest(true); setF({ ...f, body: t }) }} ctx={ctx} platforms={platforms} />}
         <Field label={f.kind === 'broadcast' ? 'Recording to play live' : 'Picture or video (optional)'}><select className="select" value={f.media_id} required={f.kind === 'broadcast'} onChange={(e) => setF({ ...f, media_id: e.target.value })}>
           <option value="">{f.kind === 'broadcast' ? 'Choose a recording…' : 'None'}</option>{(media.data ?? []).filter((m) => f.kind !== 'broadcast' || m.kind === 'recording').map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></Field>
         {post && <VersionsEditor text={f.body} versions={versions} setVersions={setVersions} platforms={platforms} ctx={ctx} />}
@@ -775,6 +786,7 @@ function NewEditor({ onClose, onSaved, initial }: NewProps & { initial: Snapshot
           </> : <p className="muted">No workspace default is set (version {settings.data.version}).</p>}
           {conflict && <Notice tone="warn">{conflict}</Notice>}
         </div>}
+        {post && <label className="check"><input type="checkbox" checked={suggestTime} onChange={e => suggest(e.target.checked)} />Suggest a posting time for review</label>}
         {post && <p className="faint">Saving makes a draft. Nothing is posted until an Admin approves these exact words and it is scheduled.</p>}
         <button className="btn primary block" disabled={busy || tooLong || (f.kind === 'broadcast' && !settings.data && !settings.error)}>Save draft</button>
       </form>
