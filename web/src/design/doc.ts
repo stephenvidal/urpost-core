@@ -250,9 +250,9 @@ export async function exportJpeg(d: Doc, images: Images): Promise<Blob> {
   c.width = d.w
   c.height = d.h
   render(c.getContext('2d')!, d, images)
-  for (const q of [0.92, 0.85, 0.78, 0.7, 0.6]) {
+  for (const q of [0.92, 0.85, 0.78, 0.7, 0.6, 0.5, 0.4, 0.3]) {
     const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', q))
-    if (b && (b.size < 1.9 * 1024 * 1024 || q === 0.6)) return b
+    if (b && b.size < 2_000_000) return b
   }
   throw new Error("Couldn't make the picture")
 }

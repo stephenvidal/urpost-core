@@ -22,6 +22,7 @@ class SettingsIn(BaseModel):
 
 def validate_image(auth: Auth, request: Request, media_id: int) -> int:
     from PIL import Image, UnidentifiedImageError
+    from ..thumbnail_fit import MAX_INPUT, convert
 
     m = auth.scope.get(MediaItem, media_id)
     if not m or m.content_type not in ("image/jpeg", "image/png") or m.offloaded_at:
@@ -29,18 +30,19 @@ def validate_image(auth: Auth, request: Request, media_id: int) -> int:
     try:
         path = media_path(request.app.state.settings.media_dir, m)
         with path.open('rb') as f:
-            data = f.read(2 * 1024 * 1024 + 1)
-        if not data or len(data) > 2 * 1024 * 1024:
+            data = f.read(MAX_INPUT + 1)
+        if not data or len(data) > MAX_INPUT:
             raise ValueError("size")
+        data, mime = convert(data, m.content_type)
         import io
         with Image.open(io.BytesIO(data)) as im:
-            if im.format not in ('JPEG', 'PNG') or im.get_format_mimetype() != m.content_type:
+            if im.format not in ('JPEG', 'PNG') or im.get_format_mimetype() != mime:
                 raise ValueError("format")
             if im.width < 1 or im.height < 1 or im.width * im.height > 40_000_000:
                 raise ValueError("dimensions")
             im.load()
     except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
-        raise HTTPException(422, "Choose a readable JPEG or PNG under 2 MiB") from None
+        raise HTTPException(422, "Choose a readable JPEG or PNG up to 40 megapixels") from None
     return m.id
 
 

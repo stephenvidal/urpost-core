@@ -186,6 +186,7 @@ def generate(body: GenIn, request: Request, auth: Auth = Depends(require("librar
         raise HTTPException(409, f"This month's limit of {cfg['monthly_cap']} pictures leaves {max(left, 0)}. "
                                  "An owner or admin can raise it in Settings › AI providers › Pictures.")
     from ..capacity import check_space
+    from ..thumbnail_fit import convert
     if st.pilot_library_mb > 0 or st.team_library_mb > 0:
         check_space(auth.scope, st, 1)
         db.commit()  # no database write lock while waiting for an external service
@@ -196,8 +197,9 @@ def generate(body: GenIn, request: Request, auth: Auth = Depends(require("librar
     except images.ImageError as e:
         raise HTTPException(422, str(e)) from e
     images.add_used(db, auth.org_id, len(got))  # counted when the service answered, so a retry loop can't run up a bill
+    db.commit()  # provider usage is billable even if decoding or storage fails
+    got = [convert(raw, mime) for raw, mime in got]
     if st.pilot_library_mb > 0 or st.team_library_mb > 0:
-        db.commit()  # billable calls are recorded even when an image can't fit
         check_space(auth.scope, st, sum(len(data) for data, _ in got))
     title = "Generated: " + " ".join(body.prompt.split())[:60]
     written, out = [], []

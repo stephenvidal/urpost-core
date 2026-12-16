@@ -20,7 +20,6 @@ export function CoverPicker({ items, onCancel, onUse, canUpload = false }: { ite
   }, [onCancel, busy])
   const upload = async (file?: File) => {
     if (!file) return
-    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 2 * 1024 * 1024) { setError('Choose a JPEG or PNG under 2 MiB.'); return }
     setBusy(true); setError('')
     try {
       const m = await api.upload(file, file.name, 'image')
@@ -31,7 +30,8 @@ export function CoverPicker({ items, onCancel, onUse, canUpload = false }: { ite
     <div className="pick-grid">{[...items, ...added].map(item => <button type="button" className="pick" key={item.id} aria-pressed={selected === item.id} disabled={busy} onClick={() => setSelected(item.id)}>
       <img src={`/api/library/${item.id}/file`} alt="" loading="lazy" /><span className="clip faint">{item.name}</span>
     </button>)}</div>
-    {canUpload && <label className="btn sm cover-upload"><Icon name="upload" size={16} />Upload image<input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e => { void upload(e.target.files?.[0]); e.currentTarget.value = '' }} /></label>}
+    {canUpload && <label className="btn sm cover-upload"><Icon name="upload" size={16} />Upload image<input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/bmp,image/tiff" disabled={busy} onChange={e => { void upload(e.target.files?.[0]); e.currentTarget.value = '' }} /></label>}
+    {canUpload && <span className="faint" role="status">{busy ? "Preparing image…" : "Pictures are automatically fitted under 2 MB."}</span>}
     {error && <span className="bad-ink" role="alert">{error}</span>}
     <div className="cluster"><button type="button" className="btn primary sm" disabled={busy || selected === null} onClick={async () => {
       if (selected === null || busy) return

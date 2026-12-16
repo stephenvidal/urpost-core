@@ -204,10 +204,11 @@ def graphic(scope, settings, kind, title, text, parent_id, actor):
     fit("Service recording" if kind == "thumbnail" else title, h-140, w-170, 90, 30, False, "#fff3dd")
     buf = io.BytesIO()
     img.save(buf, "PNG")
-    raw = buf.getvalue()
+    from .thumbnail_fit import convert
+    raw, mime = convert(buf.getvalue(), "image/png")
     uploads.check_size(scope, settings, len(raw))
-    media = scope.add(MediaItem(kind="image", title=title[:290], filename=kind + ".png", size=len(raw), parent_id=parent_id,
-                                created_by=actor, content_type="image/png", sha256=hashlib.sha256(raw).hexdigest()))
+    media = scope.add(MediaItem(kind="image", title=title[:290], filename=kind + (".png" if mime == "image/png" else ".jpg"), size=len(raw), parent_id=parent_id,
+                                created_by=actor, content_type=mime, sha256=hashlib.sha256(raw).hexdigest()))
     path = media_path(settings.media_dir, media)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(raw)

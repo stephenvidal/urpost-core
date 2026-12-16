@@ -513,10 +513,17 @@ async def attach_derived(media_id: int, request: Request, filename: str, kind: s
         raise HTTPException(422, "Unknown kind")
     data = await request.body()
     from ..capacity import check_space
+    from io import BytesIO
+    from starlette.concurrency import run_in_threadpool
+    from ..thumbnail_fit import prepare
+    mime = request.headers.get("content-type") or "application/octet-stream"
+    replacement, filename, mime = await run_in_threadpool(prepare, BytesIO(data), len(data), kind, filename, mime)
+    if replacement is not None:
+        data = replacement
     check_space(a.scope, request.app.state.settings, len(data))
     m = a.scope.add(MediaItem(
         kind=kind, title=title or filename, filename=filename, parent_id=parent.id, size=len(data),
-        content_type=request.headers.get("content-type") or "application/octet-stream",
+        content_type=mime,
         sha256=hashlib.sha256(data).hexdigest()))
     path = media_path(request.app.state.settings.media_dir, m)
     path.parent.mkdir(parents=True, exist_ok=True)
