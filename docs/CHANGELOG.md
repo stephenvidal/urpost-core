@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 16, 2026
+- [Check builder compression and input limits](modules/studio.md#check-builder-compression-and-input-limits-dec-16-2026).
 - [Automatically fit pictures under 2 MB](modules/studio.md#automatically-fit-pictures-under-2-mb-dec-16-2026).
 
 ## Dec 13, 2026

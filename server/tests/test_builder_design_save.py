@@ -219,9 +219,9 @@ def test_failed_writer_holds_lock_until_its_files_are_cleaned(live, live_app, jp
         event.remove(live_app.state.engine, "before_cursor_execute", watch_begin)
 
 
-def test_builder_rejects_exactly_two_mib_before_decoding(live, jpeg):
+def test_builder_rejects_invalid_trailing_bytes_even_when_compression_is_available(live, jpeg):
     at_limit = jpeg + b"x" * (2 * 1024 * 1024 - len(jpeg))
-    assert builder(live, str(uuid4()), at_limit).status_code == 413
+    assert builder(live, str(uuid4()), at_limit).status_code == 422
     assert live.get("/api/designs").json() == []
 
 
@@ -328,3 +328,22 @@ def test_201_is_committed_before_immediate_socket_attach(live, live_app, jpeg):
         thread.join(timeout=10)
         sock.close()
         assert not thread.is_alive()
+
+def test_builder_fits_large_valid_cover_and_frame(live, jpeg):
+    # JPEG comment segments add metadata without changing the decoded dimensions.
+    comment = b"\xff\xfe\xff\xff" + b"x" * 65533
+    large = jpeg[:2] + comment * 32 + jpeg[2:]
+    assert len(large) > 2 * 1024 * 1024
+    response = builder(live, str(uuid4()), large)
+    assert response.status_code == 201, response.text
+    assert len(live.get("/api/library").json()) == 2
+    for item in live.get("/api/library").json():
+        assert 0 < item["size"] < 2_000_000
+        assert item["content_type"] == "image/jpeg"
+
+
+def test_builder_bounds_input_before_decoding(live, jpeg):
+    from urpostcore.api.designs import MAX_IMAGE
+    oversized = jpeg + b"x" * (MAX_IMAGE + 1 - len(jpeg))
+    assert builder(live, str(uuid4()), oversized, frame=False).status_code == 413
+    assert live.get("/api/designs").json() == []
