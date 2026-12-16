@@ -26,6 +26,13 @@ class ChurchIn(BaseModel):
     study_time: str | None = None
     speaker: str | None = None
     default_privacy: str | None = None
+    writing_direction: str | None = None
+    design_direction: str | None = None
+    teaching_guidance: str | None = None
+    retired_words: str | None = None
+    service_mix: str | None = None
+    study_mix: str | None = None
+    special_mix: str | None = None
     timezone: str | None = None
     name: str | None = None
 

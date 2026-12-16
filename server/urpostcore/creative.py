@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from . import brand, service_source, writing
+from . import brand, church, service_source, writing
 from .models import ContentItem, MediaItem, Organization, Revision, StudioOrigin, as_utc, title_of
 from .storage import media_path
 
@@ -96,9 +96,10 @@ def prompt(scope, lines):
         'Return teaching_start and teaching_end as inclusive local indices for the teaching portion (null if none). Output ONLY JSON {"teaching_start":0,"teaching_end":6,"moments":[{"first":0,"last":1,"question":0}]}. Use zero-based inclusive transcript indices. '
         "Do not output prose. Questions are " + json.dumps(QUESTIONS)
     )
+    system += church.guidance(scope, "selection")
     if voice:
         system += "\nApproved audience and voice preferences:\n" + brand.prompt_block(voice[1])
-    user = json.dumps([[i, s["start"], s["end"], s["text"]] for i, s in enumerate(lines)], ensure_ascii=False)
+    user = numbered(lines)
     return system, user, voice[0] if voice else None
 
 
@@ -271,3 +272,7 @@ def programs(lines, moments, items, dismissed, video):
             chosen.add((kind, moment["first"]))
         output[mix] = rows
     return output
+
+
+def numbered(lines):
+    return json.dumps([[i, s["start"], s["end"], s["text"]] for i, s in enumerate(lines)], ensure_ascii=False)

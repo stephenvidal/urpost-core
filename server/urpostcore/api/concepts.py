@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import askai, writing
+from .. import askai, church, writing
 from ..deps import Auth, require
 from ..models import BrandKit
 
@@ -66,7 +66,7 @@ def concepts(body: Brief, request: Request, auth: Auth = Depends(require("jobs.c
     cfg = writing.config(auth, request)
     kit = auth.scope.one(BrandKit)
     brand = {k: getattr(kit, k) for k in ("colors", "heading_font", "body_font")} if kit else {}
-    user = json.dumps({"brief": body.model_dump(), "brand": brand})
+    user = json.dumps({"brief": body.model_dump(), "brand": brand, "layout_preferences": church.guidance(auth.scope, "design")})
     key = writing.digest("visual", SYSTEM, user, cfg["provider"], writing.model(cfg))
 
     def checked(text, usage):
