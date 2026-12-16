@@ -75,3 +75,29 @@ def test_a_failed_entry_can_be_marked_reviewed_and_back(owner):
     r = owner.post(f"/api/calendar/{eid}/acknowledge", json={}).json()
     assert r["acknowledged_at"] and r["status"] == "failed"
     assert owner.post(f"/api/calendar/{eid}/acknowledge", json={"undo": True}).json()["acknowledged_at"] is None
+
+
+def test_withdraw_for_reapproval_is_atomic_and_requires_rescheduling(owner):
+    cid = approved(owner)
+    url = f"/api/content/{cid}/revisions"
+    entry = owner.post("/api/calendar", json={"content_id": cid, "rev": 1, "scheduled_at": "2035-05-01T17:00:00Z"}).json()
+    edit = {"body": "new draft", "expected_rev": 1, "withdraw": entry}
+    assert owner.post(url, json=edit | {"withdraw": entry | {"scheduled_at": WHEN}}).status_code == 409
+    assert owner.post(url, json=edit | {"thumbnail_id": 99999}).status_code in (404, 422)
+    assert owner.get("/api/calendar").json()[0]["status"] == "scheduled"
+    result = owner.post(url, json=edit)
+    assert result.status_code == 201, result.text
+    item = result.json()
+    assert item["latest_rev"] == 2 and item["latest_approved_rev"] == 1
+    assert item["plan"]["at"] == entry["scheduled_at"]
+    assert owner.get("/api/calendar").json()[0]["status"] == "cancelled"
+    assert owner.post(url + "/2/approve").status_code == 200
+    assert owner.get("/api/calendar").json()[0]["status"] == "cancelled"
+
+
+def test_compose_suggestion_respects_plan_dates_without_booking(owner):
+    response = owner.post("/api/content", json={"title": "Reflection", "body": "Review this.", "suggest_time": True,
+                                              "plan": {"starts_on": "2035-05-01", "ends_on": "2035-05-03"}})
+    assert response.status_code == 201, response.text
+    assert response.json()["plan"]["at"].startswith("2035-05-01")
+    assert owner.get("/api/calendar").json() == []

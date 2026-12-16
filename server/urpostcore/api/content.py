@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -22,6 +22,7 @@ KINDS = ("post", "broadcast")
 
 
 class ContentIn(BaseModel):
+    suggest_time: bool = False
     compose_version: int | None = Field(None, ge=0)
     kind: str = "post"
     title: str = ""
@@ -47,7 +48,15 @@ class SeriesTag(BaseModel):
     series_id: int | None = None  # null takes the tag off
 
 
+class WithdrawDate(BaseModel):
+    id: int
+    rev: int
+    scheduled_at: datetime
+    destinations: list[int]
+
+
 class RevisionIn(BaseModel):
+    withdraw: WithdrawDate | None = None
     body: str
     expected_rev: int | None = Field(default=None, ge=1)
     title: str | None = None  # left out: keeps the last one's. The title YouTube and Facebook show; part of what is approved
@@ -129,6 +138,13 @@ def _rows(auth: Auth, items: list[ContentItem], *, all_items: bool = False, comp
     plans_by_id = {p["id"]: p for p in plans.rows(scope, selected, items if all_items else None)}
     placements = _placements(auth, items, {r.id: r.rev for r in revs})
     rows = [_render(c, by_content[c.id], approvals, names, placements.get(c.id), plans_by_id.get(c.plan_id)) for c in items]
+    from .. import postplan
+    from ..series import org_tz
+    if any(c.suggest_at for c in items):
+        tz, current_time = org_tz(scope.db, scope.org_id), now()
+        for c, row in zip(items, rows):
+            if c.suggest_at and row["plan"]:
+                row["plan"]["at"] = postplan.pending_time(c, tz, current_time).isoformat()
     from ..models import StudioOrigin
     formats = {o.content_id: o.kind for o in scope.columns(StudioOrigin, *(
         () if all_items else (StudioOrigin.content_id.in_([c.id for c in items]),)
@@ -271,6 +287,9 @@ def create(body: ContentIn, request: Request, auth: Auth = Depends(require("cont
                                    created_by=auth.user.id, plan_id=plan_id))
     auth.scope.add(Revision(content_id=c.id, rev=1, body=body.body, data=body.data, thumbnail_id=thumb,
                             upcoming_thumbnail_mode=mode, thumbnail_default_version=version, author_id=auth.user.id))
+    if body.suggest_time and c.kind == "post":
+        from .. import postplan
+        postplan.prefill(auth.scope, c, "post", window=auth.scope.get(ContentPlan, plan_id))
     auth.scope.audit("content.create", str(c.id), kind=c.kind)
     result = detail(auth, c)
     if body.kind == 'broadcast' and body.thumbnail_default_version is not None:
@@ -585,6 +604,21 @@ def edit_in_transaction(content_id: int, body: RevisionIn, auth: Auth):
     if body.data is None and body.body == prev.body and title == prev.title and "thumbnail_id" not in body.model_fields_set \
             and media == prev.media_id:
         return detail(auth, c)  # nothing changed: no new revision to approve again
+    if body.withdraw:
+        if not _can(auth.role, "schedule.edit"):
+            raise HTTPException(403, "Only a scheduler can withdraw a post.")
+        selected = body.withdraw
+        e = auth.scope.get(CalendarEntry, selected.id)
+        if (not e or c.kind != "post" or e.content_id != c.id or e.status not in ("scheduled", "held")
+                or body.expected_rev != prev.rev or find_revision(auth, c.id, selected.rev).id != e.revision_id
+                or selected.scheduled_at.tzinfo is None or as_utc(e.scheduled_at) != selected.scheduled_at
+                or e.destinations != selected.destinations or auth.scope.one(Delivery, Delivery.entry_id == e.id)):
+            raise HTTPException(409, "The scheduled post changed. Reopen the calendar before editing.")
+        # This runs under lock_content. Saving and withdrawing must succeed or roll back together.
+        e.status, e.note = "cancelled", None
+        c.plan_purpose = c.plan_purpose or "post"
+        c.suggest_at, c.suggest_channels = e.scheduled_at, list(e.destinations)
+        auth.scope.audit("calendar.withdraw", str(e.id), content=c.id, rev=selected.rev)
     thumb = _thumbnail(auth, body.thumbnail_id) if "thumbnail_id" in body.model_fields_set else prev.thumbnail_id
     mode, version = prev.upcoming_thumbnail_mode, prev.thumbnail_default_version
     if mode is not None and 'thumbnail_id' in body.model_fields_set and thumb != prev.thumbnail_id:

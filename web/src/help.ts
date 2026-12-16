@@ -121,9 +121,9 @@ export const HELP: Record<string, Topic> = {
   'posts.board': {
     title: 'Board',
     what: 'Follow each post from review through scheduling to delivery. Held, failed and uncertain deliveries appear in Delivery checks.',
-    how: ['Search a long board by title or words, or choose Show more in a column.', 'Open the receipt to check each channel. If a delivery is uncertain, look for the post on that channel before choosing whether to retry.', 'A retry for one channel leaves other channels alone. A previous receipt stays with the version that was sent.'],
+    how: ['Search a long board by title or words, or choose Show more in a column.', 'Choose Preview & manage to see the scheduled version, change the time or cancel. Edit for reapproval withdraws that date when you save. Approve the new draft and confirm a date again. Open the receipt to check each channel. If a delivery is uncertain, look for the post on that channel before choosing whether to retry.', 'A retry for one channel leaves other channels alone. A previous receipt stays with the version that was sent.'],
     admin: 'Choose Review to check the exact version before you approve.',
-    producer: 'Use suggested time schedules an already approved post.',
+    producer: 'Review suggested time opens an editable date and channel list. Confirm and schedule adds the approved post to the calendar.',
     limited: 'Read only.',
   },
   'posts.list': {

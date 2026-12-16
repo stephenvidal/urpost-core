@@ -262,7 +262,7 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
         </details>}
         {x.job?.error && <Notice tone="warn">{x.job.error}</Notice>}
         <div className="cluster">
-          {x.entry && <button className="btn sm" onClick={() => go('services', { entry: x.entry! })}>Open date</button>}
+          {x.entry && <button className="btn sm" onClick={() => go('calendar', { entry: x.entry! })}>{x.status === 'scheduled' ? 'Preview & manage' : 'View post details'}</button>}
           {incomplete && !x.stale && can(me,'jobs.create') && d.can_render && <button className="btn sm" disabled={busy} onClick={() => void render(x)}>{waiting(x) ? 'Cancel render' : x.job ? 'Resume render' : 'Make video'}</button>}
           {post && !x.stale && !x.approved && canReview && !incomplete && <button className="btn sm primary" onClick={() => setReviewing(x.id)}>Review revision {x.rev}</button>}
           <button className="btn sm" onClick={() => go('content', { content: x.id })}>Open post</button>
@@ -271,10 +271,11 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
           {post && !x.approved && <AssignmentButton compact target={{ content: post }} />}
         </div>
         {x.approved && !x.stale && !x.entry && !x.eligible.length && <span className="muted">No connected channel can accept this format. Check channels or use an export.</span>}
+        {!x.entry && !x.stale && !v && <span className="muted">Suggested · {dateShort(x.at,tz)} at {timeOf(x.at,tz)} ({tz}) · Not scheduled</span>}
         {isScheduler && canPlan(x) && <>
           <label className="check"><input type="checkbox" checked={!!v} onChange={() => setSelected(v ? selected.filter(s => s.id !== x.id) : [...selected, { id: x.id, rev: x.rev, at: x.at, channels: x.channels }])} />Include in schedule</label>
           {v && <div className="stack-s">
-            <Field label={'Time in ' + tz}><input className="input" type="datetime-local" value={v.at ? isoToZoned(v.at, tz) : ''} onChange={e => update(x.id, { at: zonedToIso(e.target.value,tz) || '' })} /></Field>
+            <Field label={'Time in ' + tz}><input className="input" type="datetime-local" value={v.at ? isoToZoned(v.at, tz) : ''} onChange={e => update(x.id, { at: e.target.value ? zonedToIso(e.target.value,tz) : '' })} /></Field>
             {channels.filter(c => x.eligible.includes(c.id)).map(c => <label className="check" key={c.id}><input type="checkbox" checked={v.channels.includes(c.id)} onChange={() => update(x.id, { channels: v.channels.includes(c.id) ? v.channels.filter(n => n !== c.id) : [...v.channels,c.id] })} />{c.name}</label>)}
           </div>}
         </>}

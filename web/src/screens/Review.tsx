@@ -111,6 +111,7 @@ export function ReviewDecision({ live, choice, onBack, onSkip, onConfirm, onRelo
       {service && !program.data && !program.error && <Skeleton rows={3} />}
       {v && rev.rev === v.rev && <ProgramReview v={v} choice={choice} />}
       {program.data && !program.data.possible && <Notice tone="warn">{program.data.sound_only ? 'This is audio only. Keep the date and prepare a cinematic version before approval.' : 'No playable recording is available. Check the file in What airs.'}</Notice>}
+      {c.kind === 'post' && !mine.length && c.plan?.at && <Notice>Suggested time · {dateLong(c.plan.at, me.org.timezone)} at {timeOf(c.plan.at, me.org.timezone)} ({me.org.timezone}). Approving the post leaves the time and channels for a scheduler to confirm.</Notice>}
       {c.kind === 'post' ? <PostPreview title={rev.title || c.title} text={rev.body} versions={(rev.data?.versions ?? {}) as Partial<Record<Platform, string>>} mediaId={rev.media_id ?? c.media_id} at={mine[0]?.scheduled_at ?? c.plan?.at} /> : (
         <div className="stack-s">
           <span className="eyebrow">Description</span><p className="review-body">{rev.body || 'No description yet'}</p>

@@ -61,3 +61,23 @@ def test_partial_week_needs_approval_and_a_fresh_source(owner):
     assert len(owner.get("/api/calendar").json()) == 1
     owner.post("/api/content/1/archive")
     assert owner.post(f"/api/content/{other}/revisions/1/approve").status_code == 409
+
+
+def test_generated_time_is_stable_editable_and_requires_confirmation(owner):
+    from datetime import datetime
+    url, pin = source(owner)
+    ch = channel(owner)
+    owner.post(f"/api/channels/{ch}/check")
+    ids = [owner.post(url + "/draft", json={**pin, "first": n, "last": n, "kind": "social"}).json()["content_id"]
+           for n in (0, 1)]
+    times = [owner.get(f"/api/content/{i}").json()["plan"]["at"] for i in ids]
+    assert len(set(times)) == 2 and all(datetime.fromisoformat(t) > now() for t in times)
+    assert [x["at"] for x in owner.get(url).json()["items"]] == times
+    proposal = {"id": ids[0], "rev": 1, "at": times[0], "channels": [ch]}
+    body = {**pin, "selected": [proposal]}
+    assert owner.post(url + "/schedule", json=body).status_code == 409
+    assert owner.post(f"/api/content/{ids[0]}/revisions/1/approve").status_code == 200
+    assert owner.get("/api/calendar").json() == []
+    proposal["at"] = (datetime.fromisoformat(times[0]) + timedelta(minutes=35)).isoformat()
+    assert owner.post(url + "/schedule", json=body).status_code == 200
+    assert owner.get("/api/calendar").json()[0]["scheduled_at"] == proposal["at"]

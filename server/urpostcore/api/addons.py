@@ -624,6 +624,11 @@ def draft(body: DraftIn, a: AddonAuth = Depends(addon("drafts.create"))):
             raise HTTPException(422, "No such library item")
         c = a.scope.add(ContentItem(kind="post", title=body.title, media_id=body.media_id))
         rev, thumb, prev = 1, None, None
+        if isinstance(ai, dict):
+            from .. import postplan
+            purpose = next((k for k, part in postplan.AI_PART.items() if part == ai.get("part")), None)
+            if purpose:
+                postplan.prefill(a.scope, c, purpose)
     a.scope.add(Revision(content_id=c.id, rev=rev, body=body.body, title=prev.title if prev else None, data=body.data, thumbnail_id=thumb,
                          upcoming_thumbnail_mode=prev.upcoming_thumbnail_mode if prev else None,
                          thumbnail_default_version=prev.thumbnail_default_version if prev else None,

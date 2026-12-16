@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, can, type Entry, type Series, type Slot, type Website } from '../api'
+import { PostPreview } from './PostPreview'
+import { api, can, type Platform, type Entry, type Series, type Slot, type Website } from '../api'
 import { deliveryStage, deliverySummary, STAGE_LABEL, STAGE_TONE, useStore } from '../store'
 import { SlotDetails } from './SlotDetails'
 import { OpenSlot, SchedulesPanel } from './Services'
@@ -110,14 +111,17 @@ export function ServicesScreen({ calendar = false }: { calendar?: boolean }) {
 }
 
 export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
-  const { me, content, channels, refresh } = useStore()
+  const { me, content, channels, refresh, go } = useStore()
   const tz = me.org.timezone
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
   const [changing, setChanging] = useState(false)
   const [confirmChannel, setConfirmChannel] = useState<number | null>(null)
   const c = content.find((x) => x.id === e.content_id)
-  const t = c?.revisions.find((r) => r.rev === e.rev)?.title || c?.title || `Content ${e.content_id}`
+  const sent = c?.revisions.find(r => r.rev === e.rev)
+  const t = sent?.title || (sent ? 'Post' : c?.title) || `Content ${e.content_id}`
+  const platforms = [...new Set(e.destinations.map(id => channels.find(ch => ch.id === id)?.provider))]
+    .filter((p): p is Platform => p === 'facebook' || p === 'instagram' || p === 'youtube')
   const receiptIds = [...new Set([...e.destinations, ...e.deliveries.map((d) => d.channel_id)])]
   const failed = e.deliveries.filter((d) => d.status === 'failed').length
   const finished = e.status === 'partial' || e.status === 'failed'
@@ -138,6 +142,18 @@ export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
           
         </div>
       )}
+      {!e.live && c?.kind === 'post' && sent && <>
+        <strong>Preview · Revision {sent.rev}</strong>
+        {platforms.length > 0 ? <PostPreview key={sent.rev} title={t} text={sent.body}
+          versions={(sent.data?.versions ?? {}) as Partial<Record<Platform, string>>}
+          mediaId={sent.media_id ?? c.media_id} at={e.scheduled_at} platforms={platforms} />
+          : <p className="week-text">{sent.body}</p>}
+        {e.rev !== c.latest_rev && <Notice>Revision {c.latest_rev} is newer. This preview shows the version attached to this date.</Notice>}
+        {edit && can(me, 'content.write') && !c.archived_at && ['scheduled','held'].includes(e.status) && !changing && !confirm &&
+          <button className="btn" onClick={() => { onClose(); go('content', { content: c.id, entry: e.id, sub: 'revise' }) }}>
+            {e.rev === c.latest_rev ? 'Edit for reapproval' : 'Edit latest draft for reapproval'}
+          </button>}
+      </>}
       {!e.live && <div className="stack">
         <p className="eyebrow">Channels</p>
         <div className="list">
@@ -175,10 +191,10 @@ export function EntrySheet({ e, onClose }: { e: Entry; onClose: () => void }) {
       {edit && (e.status === 'scheduled' || e.status === 'held') && (changing
         ? <ChangeForm e={e} onDone={() => setChanging(false)} />
         : confirm
-          ? <div className="cluster"><button className="btn danger" disabled={busy} onClick={async () => { await act(() => api.changeEntry(e.id, { status: 'cancelled' }), 'Cancelled'); onClose() }}>Yes, cancel it</button><button className="btn" onClick={() => setConfirm(false)}>Keep it</button></div>
+          ? <div className="cluster"><button className="btn danger" disabled={busy} onClick={async () => { if (await run(async () => { await api.changeEntry(e.id, { status: 'cancelled' }); await refresh(); return true }, 'Schedule cancelled')) onClose() }}>Yes, cancel it</button><button className="btn" onClick={() => setConfirm(false)}>Keep it</button></div>
           : <div className="cluster">
               <button className={e.status === 'held' ? 'btn primary' : 'btn'} onClick={() => setChanging(true)}><Icon name="edit" size={18} />{e.status === 'held' ? 'Pick a new time' : 'Change time or channels'}</button>
-              <button className="btn quiet danger" onClick={() => setConfirm(true)}>Cancel this</button>
+              <button className="btn quiet danger" onClick={() => setConfirm(true)}>{e.live ? 'Cancel this' : 'Cancel scheduled post'}</button>
             </div>)}
     </Sheet>
   )
@@ -235,11 +251,16 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
   const choices = ok.filter((c) => !(live(c) && placed(c.id))).map((c) => ({ key: `${c.id}:${c.latest_approved_rev}`, label: `${c.title || `Content ${c.id}`}${c.latest_approved_rev !== c.latest_rev ? ' (approved version; newer edits wait for approval)' : ''}` }))
   const already = ok.filter((c) => live(c) && placed(c.id)).map((c) => ({ c, e: placed(c.id)! }))
   const first = choices.find((x) => Number(x.key.split(':')[0]) === start)
-  const [f, setF] = useState(() => {
-    const c = content.find((x) => x.id === start)
+  function prefill(key: string) {
+    const c = ok.find(x => x.id === Number(key.split(':')[0]))
+    const plan = c?.kind === 'post' && c.latest_rev === c.latest_approved_rev ? c.plan : null
+    const at = plan?.at && Date.parse(plan.at) > Date.now() ? isoToZoned(plan.at, tz) : ''
     const series = c?.airs && 'destinations' in c.airs ? c.airs.destinations : []
-    return { key: first?.key ?? '', at: '', dest: series.filter((id) => connected.some((ch) => ch.id === id && ch.provider !== 'wordpress')), privacy: me.org.church?.default_privacy ?? 'public' }
-  })
+    const dest = (plan?.channels ?? series).filter(id => connected.some(ch => ch.id === id &&
+      (!plan || ch.status === 'connected') && (ch.provider !== 'wordpress' || c?.format === 'article')))
+    return { key, at, dest, privacy: me.org.church?.default_privacy ?? 'public' }
+  }
+  const [f, setF] = useState(() => prefill(first?.key ?? ''))
   const [choice, number] = f.key.split(':').map(Number)
   const item = ok.find(c => c.id === choice)
   const revision = item?.revisions.find(x => x.rev === number)
@@ -260,13 +281,17 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
       {choices.length === 0 && already.length > 0 ? <div className="stack"><Notice tone="ok">Everything approved is already on the calendar.</Notice>{alreadyList}</div> : choices.length === 0 ? <div className="notice"><Icon name="alert" size={18} /><div className="stack-s"><span>Nothing is approved yet. Only approved content can be scheduled.</span><span>Uploaded a service video? Open it in Studio › Files and choose <strong>Use as a service</strong>, then have an Admin approve it.</span><span><button type="button" className="btn sm" onClick={() => { onClose(); go('library', { studio: 'files' }) }}>Open Studio</button>{' '}<button type="button" className="btn sm" onClick={() => { onClose(); go('content') }}>Review posts</button></span></div></div> : (
         <form className="stack" onSubmit={async (e) => {
           e.preventDefault()
+          if (!revision?.approved || item?.latest_approved_rev !== number) { toast('The approved revision changed. Choose the post again.', 'bad'); return }
+          const time = zonedToIso(f.at, tz)
+          if (!time || !(Date.parse(time) > Date.now()) || isoToZoned(time, tz) !== f.at) { toast('Choose a valid future time.', 'bad'); return }
           const [id, rev] = f.key.split(':').map(Number)
           let warn: string | undefined
-          if (await run(async () => { const r = await api.schedule({ content_id: id, rev, scheduled_at: zonedToIso(f.at, tz), destinations: f.dest, ...(website ? { website: web } : {}), ...(askPrivacy ? { privacy: f.privacy } : {}) }); warn = r.warnings?.[0]; return true }, 'Scheduled')) { if (warn) toast(warn, 'bad'); await refresh(); onClose() }
+          if (await run(async () => { const r = await api.schedule({ content_id: id, rev, scheduled_at: time, destinations: f.dest, ...(website ? { website: web } : {}), ...(askPrivacy ? { privacy: f.privacy } : {}) }); warn = r.warnings?.[0]; return true }, 'Scheduled')) { if (warn) toast(warn, 'bad'); await refresh(); onClose() }
         }}>
-          <Field label="What"><select className="select" value={f.key} onChange={(e) => { setF({ ...f, key: e.target.value, dest: [] }); setWeb(defaults) }} required>
+          <Field label="What"><select className="select" value={f.key} onChange={(e) => { setF(prefill(e.target.value)); setWeb(defaults) }} required>
             <option value="" disabled>Choose…</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
           {alreadyList}
+          {item?.plan?.at && item.latest_rev === number && <Notice>Suggested for {dateLong(item.plan.at, tz)} at {timeOf(item.plan.at, tz)}. Adjust the time and check the channels before confirming.</Notice>}
           <Field label={`When (${tz})`}><input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} required /></Field>
           {askPrivacy && <Field label="Who can watch on YouTube"><select className="select" value={f.privacy} onChange={(e) => setF({ ...f, privacy: e.target.value })}><option value="public">Public</option><option value="unlisted">Unlisted (a rehearsal)</option><option value="private">Private</option></select></Field>}
           {isLive && <div className="notice"><Icon name="video" size={18} /><div>This plays its recording live. It goes on air at that time on each channel, and the checks run the day before, an hour before and 15 minutes before.</div></div>}
@@ -288,7 +313,7 @@ function ScheduleSheet({ start, onClose, onOpenEntry }: { start?: number; onClos
           </div>}
           {ready.length < channels.length && <p className="faint">A channel must pass "Check login" before anything is sent to it.</p>}
           <p className="muted">It goes out at that time exactly as approved. If it is missed by more than 2 hours it is held for you instead.</p>
-          <button className="btn primary block" disabled={busy || !f.key || !f.at || f.dest.length === 0}>Schedule</button>
+          <button className="btn primary block" disabled={busy || !f.key || !f.at || !revision?.approved || f.dest.length === 0}>{item?.kind === 'post' ? 'Confirm and schedule' : 'Schedule'}</button>
         </form>
       )}
     </Sheet>
