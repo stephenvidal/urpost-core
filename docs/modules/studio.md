@@ -39,3 +39,7 @@ Files, thumbnail backgrounds and post pictures share `PicturePrompt.tsx`. The pr
 Library uploads, add-on images, generated pictures, weekly graphics and design saves share a strict 2,000,000-byte ceiling. Compatible JPEGs and PNGs below it keep their bytes. Larger photos can become JPEGs. Transparent artwork stays PNG. Conversion respects orientation, avoids cropping and reduces resolution when needed. Converted multi-frame images use the first frame. Conversion accepts supported raster files up to 64 MiB and 40 megapixels, subject to the installation's upload and storage limits.
 
 Existing library pictures remain in place. Cover validation and YouTube delivery can fit a large legacy JPEG or PNG in memory. To check after rollout, upload a large photo, inspect its downloaded size, try it on an upcoming service and a replay, and check a transparent logo against a coloured background.
+
+## Check builder compression and input limits (Dec 16, 2026)
+
+A builder cover and its editable frame with large valid JPEG comment segments must both fit under 2 MB after saving. Trailing garbage is still rejected as invalid image data. The 15 MiB builder input cap remains enforced before decode.
