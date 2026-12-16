@@ -15,6 +15,7 @@ type Item = {
   proof: (Moment & { start: number; end: number; method: string; model?: string; voice?: number }) | null
 }
 type Studio = {
+  programs?: Record<string, Proposal[]>; default_mix?: string
   title: string; source: { first: number; last: number; range_version: number; rev: number; fingerprint: string; recording_id: number; video_id: number; omitted: number; truncated: boolean }
   lines: Cue[]; voice: number | null; formats: Record<string, string>; questions: string[]; configured: boolean; can_render: boolean
   references: { name: string; valid: boolean; verse: string }[]; kjv: boolean; dismissed: number[]
@@ -119,6 +120,83 @@ function Wording({id,d,moment,accept}: {id:number; d:Studio; moment:Moment; acce
   </div>
 }
 
+type Proposal = { kind: string; moment: Moment }
+const mixes: Record<string, string> = { balanced: 'Balanced week', teaching: 'Deeper study', outreach: 'Outreach' }
+const videoKind = (k: string) => k === 'clip' || k === 'highlight'
+
+function PrepareWeek({ d, id, reload, review }: { d: Studio; id: number; reload: () => Promise<void>; review: () => void }) {
+  const { me, refresh } = useStore()
+  const toast = useToast()
+  const [mix, setMix] = useState(d.default_mix ?? 'balanced')
+  const [custom, setCustom] = useState<Proposal[] | null>(null)
+  const [render, setRender] = useState(false)
+  const [progress, setProgress] = useState('')
+  const [issue, setIssue] = useState('')
+  const moments = d.suggestion!.moments.filter(m => !d.dismissed.includes(m.first))
+  const rows = custom ?? d.programs?.[mix] ?? []
+  const choices = (kind: string, except = -1) => moments.filter(m => {
+    const duration = d.lines[m.last].end - d.lines[m.first].start
+    return (!videoKind(kind) || duration >= 5 && duration <= 180)
+      && !d.items.some(x => x.kind === kind && x.proof?.first === m.first)
+      && !rows.some((x, i) => i !== except && x.kind === kind && x.moment.first === m.first)
+  })
+  const valid = rows.every((r, i) => choices(r.kind, i).some(m => m.first === r.moment.first))
+  const words = (m: Moment) => d.lines.slice(m.first, m.last + 1).map(l => l.text).join(' ')
+  async function create() {
+    setIssue('')
+    const retry: Proposal[] = [], errors: string[] = []
+    try {
+      for (const row of rows) {
+        setProgress('Preparing ' + (rows.indexOf(row) + 1) + ' of ' + rows.length)
+        let saved = false
+        try {
+          const r = await call<{ content_id: number; reused: boolean }>('POST', apiPath(id) + '/draft',
+            { ...pin(d), kind: row.kind, ...row.moment, from_suggestion: true })
+          saved = true
+          if (!r.reused && render && videoKind(row.kind)) await call('POST', '/api/creative/items/' + r.content_id + '/render')
+        } catch (e) {
+          if (!saved) retry.push(row)
+          errors.push(d.formats[row.kind] + (saved ? ' saved. Retry rendering in Review. ' : ' · ') + (e as Error).message)
+        }
+      }
+      setCustom(retry)
+      await Promise.all([refresh(), reload()])
+      if (errors.length) setIssue(errors.join(' · '))
+      else { toast('Drafts ready for review'); review() }
+    } finally { setProgress('') }
+  }
+  return <details id="prepare-week" className="workspace-fold"><summary>Prepare my week · {rows.length} drafts</summary>
+    <div className="stack" inert={!!progress}>
+      <p className="muted">Start with suggested moments. Swap a passage or change the mix. Each draft needs approval before scheduling.</p>
+      <div className="cluster">{Object.entries(mixes).map(([key, label]) =>
+        <button className={'btn sm' + (mix === key ? ' primary' : '')} aria-pressed={mix === key} key={key}
+          onClick={() => { setMix(key); setCustom(null) }}>{label}</button>)}</div>
+      {!valid && <Notice tone="warn">Some selections changed. Choose a mix again to refresh.</Notice>}
+      {rows.map(({ kind, moment }, i) => <div key={i} className="stack-s">
+        <div className="spread"><strong>{i + 1} · {d.formats[kind]}</strong>
+          <button className="link-btn" onClick={() => setCustom(rows.filter((_, n) => n !== i))}>Remove</button></div>
+        <select aria-label={'Passage for ' + d.formats[kind]} className="select" value={moment.first}
+          onChange={e => setCustom(rows.map((r, n) => i === n ? { kind, moment: moments.find(m => m.first === +e.target.value)! } : r))}>
+          {choices(kind, i).map(m => <option key={m.first} value={m.first}>{clock(d.lines[m.first].start)} · {words(m).slice(0, 65)}</option>)}
+        </select>
+        <span>{words(moment)}</span>
+      </div>)}
+      <div className="cluster">{Object.entries(d.formats).map(([kind, label]) => {
+        const next = choices(kind)[0]
+        if (videoKind(kind) && !d.can_render) return null
+        return <button key={kind} className="btn sm" disabled={!next || rows.length >= 12}
+          onClick={() => setCustom([...rows, { kind, moment: next }])}>+ {label}</button>
+      })}</div>
+      {!rows.length && <small>Choose available formats above or select another passage below.</small>}
+      {rows.some(r => videoKind(r.kind)) && can(me, 'jobs.create') && <label>
+        <input type="checkbox" checked={render} onChange={e => setRender(e.target.checked)} /> Queue new videos for rendering</label>}
+      <button className="btn primary" disabled={!!progress || !rows.length || !valid} onClick={create}>Create {rows.length} drafts for review</button>
+    </div>
+    <div role="status">{progress}</div>
+    {issue && <Notice tone="warn">{issue}</Notice>}
+  </details>
+}
+
 function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () => Promise<void>; review: () => void }) {
   const { me, go, refresh } = useStore()
   const groups = sentences(d)
@@ -148,7 +226,7 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
   }
   const find = async () => {
     const r = await run(() => call<NonNullable<Studio['suggestion']>>('POST', apiPath(id) + '/suggest', pin(d)))
-    if (r) { await reload(); select(r.moments[0]) }
+    if (r) { await reload(); select(r.moments[0]); requestAnimationFrame(() => { const panel = document.querySelector<HTMLDetailsElement>("#prepare-week"); if (panel) { panel.open = true; panel.scrollIntoView({ block: "nearest" }) } }) }
   }
   const skip = async () => {
     if (await run(() => call<{ok: boolean}>('POST', apiPath(id) + '/dismiss', { ...pin(d), first, reason, elapsed: Math.floor((Date.now()-start.current)/1000) }), 'Feedback recorded')) {
@@ -187,6 +265,11 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
         <button className="btn" disabled={busy||hi<lo} onClick={()=>void run(async()=>{await call('PUT',apiPath(id)+'/teaching',{...pin(d),first:lo,last:hi,version:d.source.range_version});await reload()},'Teaching boundaries saved')}>Save boundaries</button>
       </div>
     </details>
+    {d.suggestion && d.programs ? <PrepareWeek d={d} id={id} reload={reload} review={review} /> :
+      !!groups.length && d.configured && canRun && !d.suggestion && <div className="cluster">
+        <button className="btn primary" disabled={busy || d.estimate > d.remaining} onClick={() => void find()}>{busy ? 'Finding moments…' : 'Prepare my week'}</button>
+        <small>Find moments first · up to {money(d.estimate)} · preview before creating drafts</small>
+      </div>}
     {!!groups.length && <div className="studio-columns">
       <div className="stack">
         <section className="card stack">

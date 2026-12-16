@@ -55,3 +55,7 @@ Weekly Studio groups timed lines, exposes editable teaching boundaries and scans
 ## AI Design Studio (Dec 16, 2026)
 
 In Thumbnail Builder or New template, describe a look and preview up to three editable layouts. Refine one with another instruction, dismiss, or use it and finish in Designer. Saving and attaching are still separate choices. The configured writing provider sees style, title and direction, never photo bytes. Layout suggestions use the normal AI budget and private cache.
+
+## Prepare my week (Dec 16, 2026)
+
+In Weekly Studio, choose a balanced, teaching or outreach mix after finding moments. Add or remove drafts, swap passages and optionally queue videos. Each format skips previously used passages of that format and respects personal dismissals. Progress and errors are per draft. Suggested times avoid scheduled service slots from one hour before until two hours after the start. Review, approval and scheduling are separate actions.

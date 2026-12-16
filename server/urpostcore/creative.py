@@ -238,3 +238,36 @@ def graphic(scope, settings, kind, title, text, parent_id, actor, direct=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(raw)
     return media.id
+
+
+MIXES = {
+    "balanced": ["clip", "quote", "social", "devotional", "newsletter"],
+    "teaching": ["study", "quote", "devotional", "social", "article"],
+    "outreach": ["clip", "social", "quote", "highlight", "social", "thumbnail"],
+}
+
+
+def programs(lines, moments, items, dismissed, video):
+    """Prefer new source material across formats. Never repeat a passage within a format."""
+    used = {(i["kind"], i["proof"]["first"]) for i in items if i["proof"]}
+    output = {}
+    for mix, formats in MIXES.items():
+        chosen = set(used)
+        rows = []
+        for kind in formats:
+            timed = kind in ("clip", "highlight")
+            if timed and not video:
+                continue
+            candidates = [m for m in moments if m["first"] not in dismissed and (kind, m["first"]) not in chosen
+                          and (not timed or 5 <= lines[m["last"]]["end"] - lines[m["first"]]["start"] <= 180)]
+            if not candidates:
+                continue
+            def rank(m):
+                a, b = m["first"], m["last"]
+                size = sum(len(l["text"]) for l in lines[a:b+1])
+                return (sum(first == a for _, first in chosen), abs(size - (130 if kind == "quote" else 420)))
+            moment = min(candidates, key=rank)
+            rows.append({"kind": kind, "moment": moment})
+            chosen.add((kind, moment["first"]))
+        output[mix] = rows
+    return output
