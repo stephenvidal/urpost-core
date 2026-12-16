@@ -342,6 +342,7 @@ def clip_video(job_id: int, body: ClipVideoIn, a: AddonAuth = Depends(addon("job
     if not service_source.for_recording(a.scope, m.parent_id).allows(p.get("start"), p.get("end")):
         raise HTTPException(409, "The recording changed. Check the clip against the current hidden sections.")
     clip = {k: p.get(k) for k in ("start", "end", "format", "captions")} | {"job_id": j.id}
+    clip.update({k: p[k] for k in ("style", "pan") if k in p})
     cover = a.scope.get(MediaItem, body.poster_id) if body.poster_id else None
     thumb = last.thumbnail_id
     if cover and cover.kind == "image" and cover.parent_id == m.parent_id:

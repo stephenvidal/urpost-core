@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/church", tags=["church"])
 
 
 class ChurchIn(BaseModel):
+    broadcast_name: str | None = None
     service_name: str | None = None
     service_day: int | None = None
     service_time: str | None = None

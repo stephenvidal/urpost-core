@@ -27,7 +27,6 @@ import httpx
 
 KIND = "clip"
 FRAMES = {
-    # The exact centre for now; panning the crop window comes with the clip editor.
     "vertical": ("crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=1080:1920,setsar=1", (1080, 1920)),
     "square": ("crop='min(iw,ih)':'min(iw,ih)',scale=1080:1080,setsar=1", (1080, 1080)),
     "landscape": ("scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1", (1920, 1080)),
@@ -92,8 +91,52 @@ def has_video(ffprobe: str, path: Path) -> bool:
                for s in json.loads(out or "{}").get("streams", []))
 
 
-def ffmpeg_args(src: Path, out: Path, start: float, end: float, fmt: str, captions: bool, video: bool) -> list[str]:
+def study_emblem(directory: Path) -> str:
+    """Draw an open book and light in native portrait coordinates, with a gentle entrance."""
+    book = ("m 0 36 b 27 32 59 36 84 56 l 84 112 b 64 95 31 88 0 91 "
+            "m 90 56 b 116 36 148 32 174 36 l 174 91 b 142 88 111 95 90 112 "
+            "m 84 0 l 90 0 90 18 105 18 105 24 90 24 90 44 84 44 84 24 69 24 69 18 84 18")
+    doc = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+[V4+ Styles]
+Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
+Style: Book,DejaVu Sans,20,&H0088CDF4,&H0088CDF4,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+[Events]
+Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
+"""
+    (directory / "book.ass").write_text(doc + r"Dialogue: 0,0:00:00.00,0:03:01.00,Book,,0,0,0,,{\move(453,393,453,356,0,1200)\fad(420,0)\p1}" + book + "\n", encoding="utf-8")
+    return "ass=book.ass"
+
+
+def lettering(directory: Path, brand: str, study: bool) -> list[str]:
+    """Keep editable wording out of the filter expression and disable drawtext expansions."""
+    lines = []
+    def line(name, text, y, size, colour, font="DejaVuSans"):
+        value = " ".join(text.split())
+        (directory / f"{name}.txt").write_text(value, encoding="utf-8")
+        lines.append(f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/{font}.ttf:textfile={name}.txt:"
+                     f"expansion=none:fontcolor={colour}:fontsize={min(size, 900 // max(1, len(value)))}:"
+                     f"x=(w-text_w)/2:y={y}:shadowcolor=black@0.6:shadowy=2")
+    if brand:
+        if brand.lower().endswith(" broadcast"):
+            line("name", brand[:-10].strip().upper(), 164, 55, "0xFFF4D8", "DejaVuSerif-Bold")
+            line("label", "B R O A D C A S T", 244, 28, "0xF4CD88", "DejaVuSans-Bold")
+        else:
+            line("name", brand, 186, 48, "0xFFF4D8", "DejaVuSerif-Bold")
+    if study:
+        lines.append(study_emblem(directory))
+        line("bible", "Bible", 510, 154, "0xFFF4D8", "DejaVuSerif")
+        line("study", "S T U D Y", 695, 66, "0xF4CD88", "DejaVuSans-Bold")
+    return lines
+
+
+def ffmpeg_args(src: Path, out: Path, start: float, end: float, fmt: str, captions: bool, video: bool,
+                pan: float = 0.5, study: bool = False, brand: str = "") -> list[str]:
     frame, (w, h) = FRAMES.get(fmt, FRAMES["vertical"])
+    if fmt == "vertical":
+        frame = frame.replace(",scale=", f":x=(iw-ow)*{min(1.0, max(0.0, pan)):.6f}:y=(ih-oh)/2,scale=")
     length = end - start
     subs = []
     if captions:
@@ -101,7 +144,19 @@ def ffmpeg_args(src: Path, out: Path, start: float, end: float, fmt: str, captio
         style = (f"FontName=DejaVu Sans,FontSize={size},Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H99000000,"
                  f"BorderStyle=3,Outline=3,Shadow=0,Alignment=2,MarginV={margin},MarginL=30,MarginR=30")
         subs = [f"subtitles=clip.srt:force_style='{style}'"]
-    if video:
+    if fmt == "vertical":
+        subs = lettering(out.parent, brand, study) + subs
+    if study and fmt == "vertical":
+        # A moving field of light with a live voice trace. Use the exact audio interval from the original.
+        bg = (f"gradients=s=540x960:r=30:d={length:.2f}:type=radial:x0=120:y0=320:x1=500:y1=905:"
+              "c0=0x77523E:c1=0x213950:c2=0x090F24:nb_colors=3:speed=0.002:seed=7")
+        graph = ("[0:v]scale=1080:1920,setsar=1[sky];"
+                 "[1:a]aformat=channel_layouts=mono,showwaves=s=792x136:mode=cline:rate=30:scale=sqrt:draw=full:"
+                 "colors=0xF6CB84,format=rgba[voice];"
+                 "[sky][voice]overlay=x=144:y=890:eof_action=pass," + ",".join(subs) + "[portrait]")
+        args = ["-f", "lavfi", "-i", bg, "-ss", f"{start:.2f}", "-t", f"{length:.2f}", "-i", str(src),
+                "-filter_complex", graph, "-map", "[portrait]", "-map", "1:a:0", "-shortest"]
+    elif video:
         args = ["-ss", f"{start:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-vf", ",".join([frame, *subs])]
     else:  # sound only: the captions on the church's navy
         args = ["-f", "lavfi", "-i", f"color=c=0x15213f:s={w}x{h}:r=30", "-ss", f"{start:.2f}", "-t", f"{length:.2f}",
@@ -208,7 +263,9 @@ def handle(client: httpx.Client, job: dict, workdir: Path, ffmpeg: str = "ffmpeg
     if cues:
         (workdir / "clip.srt").write_text(srt(cues), encoding="utf-8")
     out = workdir / "clip.mp4"
-    render(ffmpeg, ffmpeg_args(src, out, start, end, fmt, bool(cues), has_video(ffprobe, src)), end - start, workdir, beat)
+    render(ffmpeg, ffmpeg_args(src, out, start, end, fmt, bool(cues), has_video(ffprobe, src),
+                               pan=float(p.get("pan", 0.5)), study=p.get("style") == "study",
+                               brand=p.get("broadcast_name", "")), end - start, workdir, beat)
     poster = workdir / "poster.jpg"
     subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{min(1.0, (end - start) / 2):.2f}",
                     "-i", str(out), "-frames:v", "1", "-q:v", "3", str(poster)], cwd=workdir, timeout=120, check=False)

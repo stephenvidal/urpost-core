@@ -45,3 +45,9 @@ Stephen asked that anything held by the app's own rules can be forced to go on, 
 For a protected source, the drafts worker receives only eligible timed lines from the file endpoint, even for work already queued. The response carries cut boundaries for checking proposed clips. The bundled worker drops clips crossing protected material and leaves the raw file off the video-description draft. Core checks clip requests and returned clips too. Existing authenticated production and storage workers still need access to originals for their jobs. No change can retract a file a worker already received.
 
 Local tests exercise the actual HTTP contract with a fake writing model. On rollout update the bundled drafts container with Core. Check a synthetic protected recording in staging and confirm that the draft contains no raw attachment.
+
+## Portrait clips by service type (Dec 16, 2026)
+
+A vertical clip from a study schedule uses the original passage audio with a moving background, book emblem, voice waveform and optional transcript captions. Other vertical clips start centered. Open the clip post and choose Change the cut to drag the frame or use the horizontal slider. Pan runs from 0 at the left edge to 1 at the right. It stays fixed throughout the clip. The clips worker must be updated with core. Re-rendering produces a draft and keeps the previously approved video intact. Square and landscape keep their existing formats.
+
+Church details offers optional broadcast lettering for future vertical clips and cinematic service renders. Review replacements compares a previous name against loaded content, schedules and media titles. Copying a suggestion changes no records. Graphics, audio, video and external channel listings require separate review.

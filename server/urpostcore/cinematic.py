@@ -184,7 +184,7 @@ def look(scope: Scope, c: ContentItem) -> dict:
              when(ch["study_name"], ch["study_day"], ch["study_time"])] if ch.get("saved") else []
     return {
         "title": title_of(c, last) or c.title,
-        "series": series.name if series else "",
+        "series": ch["broadcast_name"] or (series.name if series else ""),
         "kind": kind,
         "speaker": speaker,
         "org": org.name if org else "",

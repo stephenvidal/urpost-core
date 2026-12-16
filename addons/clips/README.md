@@ -18,3 +18,7 @@ Run with core's `compose.yaml` (turned on in Add-ons › Included), or by hand:
 
 Needs `ffmpeg` (with libass) and `ffprobe`. The crop is the exact centre for now; panning and zooming the
 crop window is the clip editor's job.
+
+Vertical jobs accept a normalized horizontal pan (default 0.5) or the study motion treatment.
+Study jobs use the source audio and transcript at the selected times. The broadcast name is optional.
+Install the updated worker with core so it recognizes these fields. FFmpeg needs gradients, showwaves, drawtext and libass.

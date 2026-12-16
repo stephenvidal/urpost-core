@@ -1,3 +1,4 @@
+import { PortraitCrop } from './PortraitCrop'
 import { TeamWork } from '../workspace/Team'
 import { readDraft, useAutosave, type Snapshot } from '../workspace/Autosave'
 import { ReviewSheet } from './Review'
@@ -206,7 +207,7 @@ function DetailSheet({ c, onClose, onSchedule }: { c: Content; onClose: () => vo
           {c.content_plan && c.kind === 'post' && planLine(c.content_plan) && <span className="faint">Plan: {planLine(c.content_plan)}</span>}
           <AIDetails c={c} />
           {c.kind === 'post' && <LearnFromEdit c={c} />}
-          {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel c={c} />}
+          {aiOf(c.revisions[0])?.part === 'clip' && <ClipPanel key={c.id} c={c} />}
           {service && can(me, 'content.write') && <RecordingPanel key={last.rev} c={c} />}
           {service && <CinematicPanel c={c} />}
           {service && (
@@ -562,6 +563,8 @@ function ClipPanel({ c }: { c: Content }) {
   const ai = aiOf(c.revisions[0])!
   const last = c.revisions[c.revisions.length - 1]
   const cut = clipOf(last)
+  const [pan, setPan] = useState(cut?.pan ?? 0.5)
+  const profile = useLoad(async () => can(me, 'jobs.create') ? api.clipProfile(c.id) : null)
   const kinds = useLoad(() => api.jobKinds())
   const jobs = useLoad(() => api.jobs())
   const job = (jobs.data ?? []).find((j) => j.kind === 'clip' && j.subject.content_id === c.id)
@@ -592,7 +595,7 @@ function ClipPanel({ c }: { c: Content }) {
         </div>
       ) : null}
       {last.media_id && cut && (
-        <span className="faint">{FORMATS.find((f) => f.key === cut.format)?.label} · {mmss(cut.start)} to {mmss(cut.end)}{cut.captions ? ' · captions' : ''} · part of revision {last.rev}{last.approved ? ', approved' : ', approve it to post this video'}</span>
+        <span className="faint">{cut.style === 'study' ? 'Cinematic Bible study' : FORMATS.find((f) => f.key === cut.format)?.label} · {mmss(cut.start)} to {mmss(cut.end)}{cut.captions ? ' · captions' : ''} · part of revision {last.rev}{last.approved ? ', approved' : ', approve it to post this video'}</span>
       )}
       {working ? (
         <div className="cluster"><Pill tone="gold">{job!.status === 'leased' ? `Making the video ${Math.round(job!.progress * 100)}%` : 'Waiting to make the video'}</Pill></div>
@@ -606,12 +609,16 @@ function ClipPanel({ c }: { c: Content }) {
           <div><div className="seg" role="group" aria-label="Shape">
             {FORMATS.map((f) => <button key={f.key} type="button" aria-pressed={fmt === f.key} onClick={() => setFmt(f.key)}>{f.label}</button>)}
           </div></div>
+          {fmt === 'vertical' && (profile.data?.style === 'study'
+            ? <Notice>Bible study · A cinematic 9:16 clip with the original voice, moving light and an audio waveform.</Notice>
+            : profile.data?.video ? <PortraitCrop key={ai.recording_id} id={ai.recording_id} pan={pan} change={setPan} start={s ?? 0} end={e ?? 0} />
+            : profile.error ? <Notice tone="warn">{profile.error}</Notice> : null)}
           <label className="check"><input type="checkbox" checked={captions} onChange={() => setCaptions(!captions)} />Captions from the transcript</label>
           {!on && <span className="faint">Turn on Clips in Add-ons to make the video.</span>}
           {on && bad && <span className="faint">{bad}.</span>}
           <div className="cluster">
             <button className="btn primary" disabled={busy || !on || !!bad} onClick={() => void run(async () => {
-              await api.makeClip(c.id, { start: s!, end: e!, format: fmt, captions }); await jobs.reload(); setOpen(false)
+              await api.makeClip(c.id, { start: s!, end: e!, format: fmt, captions, pan }); await jobs.reload(); setOpen(false)
             }, 'Making the video')}><Icon name="video" size={18} />{last.media_id ? 'Make it again' : 'Make the video'}</button>
             {last.media_id && <button className="btn" onClick={() => setOpen(false)}>Cancel</button>}
           </div>
