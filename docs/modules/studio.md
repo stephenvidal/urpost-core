@@ -47,3 +47,7 @@ A builder cover and its editable frame with large valid JPEG comment segments mu
 ## Prepare thumbnail copies for existing pictures (Dec 16, 2026)
 
 Hermes task 019 runs a one-time dry run, optional apply and readback for existing local photos at or above 2,000,000 bytes. Check the production result on hermes/019. Each converted file gets a separate library entry with its source as parent, its own checksum, the original alt text and generated flag. Search for “Thumbnail · ” in Files. Existing services and pictures are unchanged. The tool is manual and is excluded from the runtime image.
+
+## Complete teaching passages and editable suggestions (Dec 16, 2026)
+
+Weekly Studio groups timed lines, exposes editable teaching boundaries and scans long transcripts in overlapping windows. AI picks source indices. Exact quotes come from the entire selection. Paraphrases and reflections are separate editable alternatives and never replace the original audio. Check exclusion boundaries and compare the source before approving each draft.

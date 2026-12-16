@@ -116,7 +116,7 @@ def read_segments(path: Path, policy: Restrictions) -> tuple[list[dict], int]:
     return segments, len(doc["segments"]) - len(segments)
 
 
-def for_description(scope: Scope, settings: Settings, c: ContentItem, rev: Revision, limit: int) -> tuple[str, dict, list[dict]]:
+def for_description(scope: Scope, settings: Settings, c: ContentItem, rev: Revision, limit: int | None) -> tuple[str, dict, list[dict]]:
     """Build the exact model input, the source label and only the timed lines included in that input."""
     video_id = rev.media_id or c.media_id
     source_id = postplan.source_media(scope, video_id)
@@ -131,7 +131,7 @@ def for_description(scope: Scope, settings: Settings, c: ContentItem, rev: Revis
     rules = for_recording(scope, source_id, settings, include=rev)
     segments, omitted = read_segments(media_path(settings.media_dir, doc), rules)
     lines = []
-    remaining = limit
+    remaining = limit if limit is not None else float("inf")
     for s in segments:
         sec = int(s["start"])
         line = f"[{sec // 60}:{sec % 60:02d}] {s['text']}"

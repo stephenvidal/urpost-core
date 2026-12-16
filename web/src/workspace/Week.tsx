@@ -15,10 +15,10 @@ type Item = {
   proof: (Moment & { start: number; end: number; method: string; model?: string; voice?: number }) | null
 }
 type Studio = {
-  title: string; source: { rev: number; fingerprint: string; recording_id: number; video_id: number; omitted: number; truncated: boolean }
+  title: string; source: { first: number; last: number; range_version: number; rev: number; fingerprint: string; recording_id: number; video_id: number; omitted: number; truncated: boolean }
   lines: Cue[]; voice: number | null; formats: Record<string, string>; questions: string[]; configured: boolean; can_render: boolean
   references: { name: string; valid: boolean; verse: string }[]; kjv: boolean; dismissed: number[]
-  model: string; estimate: number; remaining: number; suggestion: { moments: Moment[]; usage: Usage } | null; items: Item[]
+  model: string; estimate: number; remaining: number; suggestion: { range?: number[]; moments: Moment[]; usage: Usage } | null; items: Item[]
 }
 const clock = (t: number) => Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0')
 const icons: Record<string, IconName> = { quote: 'image', clip: 'video', highlight: 'play', article: 'content', study: 'file', devotional: 'sun', social: 'channels', newsletter: 'mail', thumbnail: 'studio' }
@@ -77,15 +77,56 @@ function StudioPanel({ id, rev, title }: { id: number; rev: number; title: strin
       <button className="btn" onClick={() => go('service', { content: id, svc: 'after' })}>View service<Icon name="arrow" size={17} /></button>
     </PageHead>
     <Tabs label="Weekly studio" tabs={[{ id: 'moments', label: 'Source & drafts' }, { id: 'work', label: 'Review & schedule (' + data.items.length + ')' }]} value={tab} onChange={setTab} />
-    {tab === 'moments' ? <Moments key={data.source.fingerprint} d={data} id={id} reload={reload} review={() => setTab('work')} /> :
+    {tab === 'moments' ? <Moments key={data.source.fingerprint + ':' + data.source.range_version} d={data} id={id} reload={reload} review={() => setTab('work')} /> :
       <WeekPlan d={data} id={id} reload={reload} create={() => setTab('moments')} />}
     {!data.can_render && can(me, 'jobs.create') && <p className="faint">Video rendering requires the Clips add-on. Graphics and writing are available independently.</p>}
   </>
 }
 
+function sentences(d: Studio) {
+  const groups: Moment[] = []
+  let start = d.source.first
+  for (let i=start; i<=d.source.last; i++) {
+    const row = d.lines[i]
+    if (i === d.source.last || /[.!?][”"’]*$/.test(row.text.trim()) || i-start >= 7 || d.lines[i+1].start-row.end > 2) {
+      groups.push({ first:start, last:i, question:0 })
+      start = i+1
+    }
+  }
+  return groups
+}
+
+function Wording({id,d,moment,accept}: {id:number; d:Studio; moment:Moment; accept:(mode:string,text:string)=>void}) {
+  const [mode, setMode] = useState('paraphrase')
+  const [instruction, direct] = useState('')
+  const [options, show] = useState<string[]>([])
+  const [text, edit] = useState('')
+  const [attempt, retry] = useState(0)
+  const {busy,run} = useDo()
+  return <div className="stack-s">
+    <div className="cluster">{['paraphrase','reflection'].map(m => <button key={m} className={'btn sm'+(mode===m?' primary':'')} disabled={busy}
+      onClick={() => {setMode(m);show([]);edit('');retry(0)}}>{m==='paraphrase'?'Polished paraphrase':'Reflection'}</button>)}</div>
+    <Field label="Direction (optional)"><input className="input" value={instruction} maxLength={500} onChange={e=>direct(e.target.value)} placeholder="Shorter, devotional, or closer to Pastor’s tone" /></Field>
+    <button className="btn" disabled={busy} onClick={async()=>{
+      const result = await run(()=>call<{options:string[]}>('POST',apiPath(id)+'/rewrite',{...pin(d), ...moment,mode,instruction,attempt}))
+      if(result){show(result.options);edit(result.options[0]);retry(attempt+1)}
+    }}><Icon name="spark" size={16}/>{busy?'Writing…':attempt?'Try again':'Suggest wording'}</button>
+    {options.map((o,i)=><button className="moment" key={i} aria-pressed={text===o} onClick={()=>edit(o)}>{o}</button>)}
+    <Field label="Edit before accepting"><textarea className="textarea" rows={3} maxLength={1500} value={text} onChange={e=>edit(e.target.value)} /></Field>
+    <div className="cluster"><button className="btn primary" disabled={!text.trim()||busy} onClick={()=>accept(mode,text.trim())}>Accept {mode}</button>
+      <button className="btn" onClick={()=>{show([]);edit('');accept('exact','')}}>Decline · use original</button></div>
+    <small>Rewrites are labeled separately from direct quotes. Audio and captions stay original.</small>
+  </div>
+}
+
 function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () => Promise<void>; review: () => void }) {
   const { me, go, refresh } = useStore()
-  const [picked, pick] = useState<Moment>(() => d.suggestion?.moments.find(m => !d.dismissed.includes(m.first)) ?? { first: 0, last: Math.min(1, d.lines.length-1), question: 0 })
+  const groups = sentences(d)
+  const [lo, setLo] = useState(Math.min(d.source.first,d.lines.length-1))
+  const [hi, setHi] = useState(Math.max(0,d.source.last))
+  const [copy,setCopy] = useState({mode:'exact',wording:''})
+  const words = (m:Moment) => d.lines.slice(m.first,m.last+1).map(l=>l.text).join(' ')
+  const [picked, pick] = useState<Moment>(() => d.suggestion?.moments.find(m => !d.dismissed.includes(m.first)) ?? groups[0] ?? {first:0,last:0,question:0})
   const [chosen, setChosen] = useState(['quote','social'])
   const [issue, setIssue] = useState('')
   const [reason, setReason] = useState('')
@@ -101,7 +142,7 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
   const matching = d.suggestion?.moments.some(m => m.first === first && m.last === last && m.question === question)
   const canRun = can(me, 'jobs.create')
   const select = (m: Moment) => {
-    pick(m)
+    pick(m);setCopy({mode:"exact",wording:""})
     setDismiss(false); setReason(''); start.current = Date.now()
     if (player.current) { player.current.pause(); player.current.currentTime = d.lines[m.first].start }
   }
@@ -124,7 +165,7 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
       for (const kind of chosen) {
         try {
           const r = await call<{ content_id: number; reused: boolean }>('POST', apiPath(id) + '/draft',
-            { ...pin(d), kind, ...picked, from_suggestion: !!matching })
+            { ...pin(d), kind, ...picked, ...(kind==='thumbnail'?{}:copy), from_suggestion: !!matching })
           success++
           if (canRun && d.can_render && !r.reused && ['clip','highlight'].includes(kind)) await call('POST', '/api/creative/items/' + r.content_id + '/render')
         } catch (e) { fails.push(d.formats[kind] + ' · ' + (e instanceof Error ? e.message : 'Could not save')) }
@@ -135,27 +176,40 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
       else review()
     } finally { setSubmitting(false) }
   }
-  const results = d.lines.map((s,i) => ({ ...s, i })).filter(s => s.text.toLowerCase().includes(query.trim().toLowerCase()))
+  const results = groups.filter(s => words(s).toLowerCase().includes(query.trim().toLowerCase()))
   return <>
-    <div className="studio-columns">
+    <details className="workspace-fold"><summary>Teaching boundaries · {groups.length ? clock(d.lines[d.source.first].start)+' – '+clock(d.lines[d.source.last].end) : 'Adjust the excluded range'}</summary>
+      <div className="stack-s">
+        <small>Leave out lyrics and the closing invitation. This changes the shared Studio selection only. Protected sections stay hidden.</small>
+        <Field label="Begin teaching"><select className="select" value={lo} onChange={e=>setLo(+e.target.value)}>{d.lines.map((l,i)=><option key={i} value={i}>{clock(l.start)} · {l.text.slice(0,55)}</option>)}</select></Field>
+        <Field label="End teaching"><select className="select" value={hi} onChange={e=>setHi(+e.target.value)}>{d.lines.map((l,i)=><option key={i} value={i}>{clock(l.end)} · {l.text.slice(0,55)}</option>)}</select></Field>
+        {d.suggestion?.range && <button className="btn" onClick={()=>{setLo(d.suggestion!.range![0]);setHi(d.suggestion!.range![1])}}>Preview AI boundaries</button>}
+        <button className="btn" disabled={busy||hi<lo} onClick={()=>void run(async()=>{await call('PUT',apiPath(id)+'/teaching',{...pin(d),first:lo,last:hi,version:d.source.range_version});await reload()},'Teaching boundaries saved')}>Save boundaries</button>
+      </div>
+    </details>
+    {!!groups.length && <div className="studio-columns">
       <div className="stack">
         <section className="card stack">
           <div className="spread"><strong>Source recording</strong><Pill>{clock(line.start)} – {clock(end)}</Pill></div>
           <video className="studio-player" key={first + '-' + last} controls playsInline preload="metadata" ref={player} src={media(d.source.video_id) + '#t=' + line.start + ',' + end}
             onTimeUpdate={e => { if (e.currentTarget.currentTime >= end) e.currentTarget.pause() }} />
-          <blockquote className="exact-quote">“{line.text}”</blockquote>
+          <blockquote className="exact-quote">“{words(picked)}”</blockquote>
           <p className="faint">Exact transcript · {d.lines.length} lines · {d.source.omitted} excluded{d.source.truncated ? ' · Partial transcript' : ''}</p>
           <button className="btn sm studio-jump" onClick={() => document.getElementById('studio-suggestions')?.scrollIntoView({ block: 'start' })}><Icon name="spark" size={16} />Suggestions & formats</button>
           <details className="workspace-fold"><summary>Choose another passage</summary>
             <input type="search" className="input" aria-label="Search transcript" placeholder="Search this recording" value={query} onChange={e => setQuery(e.target.value)} />
-            <div className="cue-list">{results.slice(0,100).map(s => <button key={s.i} aria-pressed={first === s.i} onClick={() => select({ first: s.i, last: s.i, question })}>
-              <b>{clock(s.start)}</b>{s.text}</button>)}
+            <div className="cue-list">{results.slice(0,100).map(s => <button key={s.first} aria-pressed={first === s.first} onClick={() => select({...s,question})}>
+              <b>{clock(d.lines[s.first].start)}</b>{words(s)}</button>)}
               {results.length > 100 && <p className="faint">Showing the first 100 matches. Narrow your search.</p>}
               {!results.length && <p>No matches.</p>}
             </div>
           </details>
-          <Field label="End of passage"><select className="select" value={last} onChange={e => pick({ ...picked, last: Number(e.target.value) })}>
-            {d.lines.slice(first,first+25).map((s,i) => <option key={i} value={first+i}>{clock(s.end)} · {s.text.slice(0,50)}</option>)}
+          <div className="cluster">
+            <button className="btn sm" disabled={first<=d.source.first||last-first>=24} onClick={()=>select({...picked,first:first-1})}>Include previous line</button>
+            <button className="btn sm" disabled={first===last} onClick={()=>select({...picked,first:first+1})}>Trim start</button>
+          </div>
+          <Field label="End of passage"><select className="select" value={last} onChange={e => select({ ...picked, last: Number(e.target.value) })}>
+            {d.lines.slice(first,Math.min(first+25,d.source.last+1)).map((s,i) => <option key={i} value={first+i}>{clock(s.end)} · {s.text.slice(0,50)}</option>)}
           </select></Field>
           <details className="workspace-fold"><summary>Scripture check · {d.references.length} reference{d.references.length === 1 ? '' : 's'}</summary>
             <p className="muted">This check covers the full permitted transcript. Compare the speaker’s words against the cited passage. Reference lookup cannot establish intent or translation.</p>
@@ -171,7 +225,7 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
           {d.suggestion ? <>
             {d.suggestion.moments.filter(m => !d.dismissed.includes(m.first)).map(m =>
               <button key={m.first} className="moment" aria-pressed={first === m.first} onClick={() => select(m)}>
-                <b>{clock(d.lines[m.first].start)}</b><span>{d.lines[m.first].text}</span></button>)}
+                <b>{clock(d.lines[m.first].start)}</b><span>{words(m)}</span></button>)}
             <p className="faint">{window.__URPOST_DEMO__ ? 'Simulated suggestions' : d.suggestion.usage.model} · {money(d.suggestion.usage.cost)} estimated · Reusable</p>
             {matching && !d.dismissed.includes(first) && (dismiss ? <div className="stack-s">
               <Field label="Why skip this moment?"><input className="input" value={reason} maxLength={500} onChange={e => setReason(e.target.value)} /></Field>
@@ -184,6 +238,10 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
           </>}
         </section>
         <section className="card stack">
+          {canRun && d.configured && <details className="workspace-fold"><summary>Enhance or reword</summary>
+            <Wording key={first+'-'+last} id={id} d={d} moment={picked} accept={(mode,wording)=>setCopy({mode,wording})}/>
+          </details>}
+          {copy.wording && <Notice>Accepted {copy.mode} · {copy.wording}</Notice>}
           <strong>What would you like to make?</strong>
           <div className="format-grid">{Object.entries(d.formats).map(([key,label]) => <button className="format" key={key} aria-pressed={chosen.includes(key)}
             disabled={submitting} onClick={() => setChosen(chosen.includes(key) ? chosen.filter(k => k !== key) : [...chosen,key])}>
@@ -191,12 +249,12 @@ function Moments({ d, id, reload, review }: { d: Studio; id: number; reload: () 
           <Field label="Reflection prompt"><select className="select" value={question} onChange={e => pick({ ...picked, question: Number(e.target.value) })}>
             {d.questions.map((q,i) => <option key={i} value={i}>{q}</option>)}
           </select></Field>
-          <p className="faint">Quotes use the first line. Longer pieces use the selected passage. Each item needs its own approval.</p>
+          <p className="faint">Drafts use the entire selection or your accepted wording. Each item needs its own approval.</p>
           {issue && <Notice tone="warn">{issue}</Notice>}
           <button className="btn primary" disabled={!chosen.length || submitting || busy} onClick={() => void save()}>{submitting ? 'Preparing…' : 'Prepare ' + chosen.length + (chosen.length === 1 ? ' draft' : ' drafts')}</button>
         </section>
       </div>
-    </div>
+    </div>}
   </>
 }
 
