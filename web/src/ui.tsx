@@ -3,7 +3,7 @@ import { HELP, TOPIC_BY_TITLE } from './help'
 import { ROLE_INFO } from './api'
 import { StoreCtx } from './store'
 import { createPortal } from 'react-dom'
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 
 // ---- Icons: one stroke set, so every screen shares weight and corners -----------------------------------
 const PATHS = {
@@ -325,10 +325,12 @@ export function BackLayer({ onBack }: { onBack: () => void }) {
 export function Sheet({ title, eyebrow, onClose, children }: { title: string; eyebrow?: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useBackLayer(true, onClose)
+  // Polling can replace the callback while a person types. Manage focus only on mount and unmount.
+  const close = useEffectEvent(onClose)
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
-    ref.current?.focus()
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus()
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
     document.addEventListener('keydown', key)
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -337,7 +339,7 @@ export function Sheet({ title, eyebrow, onClose, children }: { title: string; ey
       document.body.style.overflow = overflow
       prev?.focus?.()
     }
-  }, [onClose])
+  }, [])
   // Rendered on the page body, not where it was opened: a sheet opened from inside a title (the help mark) must not inherit the title's type.
   return createPortal(
     <div className="layer" role="dialog" aria-modal="true" aria-label={title}>

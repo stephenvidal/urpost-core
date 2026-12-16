@@ -20,7 +20,9 @@ def route_api(route):
     req = route.request
     path = req.url.split('/api/', 1)[1].split('?')[0]
     status = 200
-    if path == 'content' and req.method == 'GET': result = [content]
+    if path == 'workspace/draft':
+        result = dict(version=0, value={}, updated_at=None) if req.method == 'GET' else dict(version=req.post_data_json['version'] + 1, value=req.post_data_json, updated_at=None)
+    elif path == 'content' and req.method == 'GET': result = [content]
     elif path == 'content' and req.method == 'POST':
         body = req.post_data_json; writes.append((path, body))
         if conflict_create:

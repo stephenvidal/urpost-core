@@ -61,3 +61,7 @@ New post autosaves words, plan, platform versions and media selection to the sig
 New service and post previews follow the latest approval by default. Approval writes a new snapshot of the recording, thumbnail and captions. A scheduled link checks the calendar on every page and file request and pauses when there is no scheduled entry. Locked links can share an approved revision or the current draft. Related posts, clips and transcripts require an explicit locked preview. Older links remain locked.
 
 Use Update existing link in Share or Settings → Shared links to change the selection without replacing the token, expiry, download setting or open history. Only approved replacements are allowed. The December 16 production repair checks the source and render fingerprint, approval, unique active legacy service link and original token, then validates the public view inside the transaction. It expires at UTC midnight. Remove preview_repair after rollout.
+
+## Stable review and typing during refresh (Dec 16, 2026)
+
+The source comparison and team panel use distinct React keys. The shared sheet and thumbnail editor keep focus and the caret in place while refreshed callbacks still close the current dialog. The browser regression checks six consecutive parent refreshes on phone and desktop, an expanded comparison, mid-word typing and Escape.
