@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import brand, insights, versions
+from .. import brand, insights, postreach, versions
 from ..deps import Auth, current, require
 from ..models import Organization, Slot, WorkspaceNote, as_utc, now
 from ..security import can
@@ -29,7 +29,7 @@ def _history(auth):
 def view(request: Request, auth: Auth = Depends(current)):
     comparisons, count = _report(auth, request)
     team = can(auth.role, "brand.write")
-    return {"groups": comparisons, "count": count, "ideas": insights.EXPERIMENTS,
+    return {"post_times": postreach.report(auth.scope), "groups": comparisons, "count": count, "ideas": insights.EXPERIMENTS,
             "experiments": _history(auth)[:15] if team else []}
 
 

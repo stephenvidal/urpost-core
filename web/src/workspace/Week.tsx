@@ -1,3 +1,4 @@
+import type { Timing } from './Learning'
 import { Remember } from '../screens/Remember'
 import { useEffect, useRef, useState } from 'react'
 import { call, can } from '../api'
@@ -10,6 +11,7 @@ type Moment = { first: number; last: number; question: number }
 type Cue = { start: number; end: number; text: string }
 type Usage = { voice: number | null; model: string; provider: string; cost: number }
 type Item = {
+  alternatives?: (Timing & { at: string })[]
   id: number; rev: number; kind: string; title: string; media_id: number | null; stale: boolean; approved: boolean
   at: string; channels: number[]; eligible: number[]; entry: number | null; status: string | null
   job: { id: number; status: string; progress: number; error: string | null } | null
@@ -363,7 +365,9 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
   const isScheduler = can(me,'schedule.edit')
   const canReview = can(me,'content.approve')
   const current = (v: Pick) => d.items.some(x => x.id === v.id && x.rev === v.rev && canPlan(x))
-  const invalid = selected.some(v => !current(v) || !v.channels.length || !v.at || +new Date(v.at) <= Date.now())
+  const conflict = selected.some(a => selected.some(b => a.id !== b.id && +new Date(a.at) === +new Date(b.at)
+    && a.channels.some(channel => b.channels.includes(channel))))
+  const invalid = conflict || selected.some(v => !current(v) || !v.channels.length || !v.at || +new Date(v.at) <= Date.now())
   function update(key: number, patch: Partial<Pick>) { setSelected(selected.map(v => v.id === key ? { ...v, ...patch } : v)) }
   async function schedule() {
     const done = await run(() => call<{ entries: number[] }>('POST', apiPath(id) + '/schedule', { ...pin(d), selected }), 'Selected posts scheduled')
@@ -383,13 +387,18 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
     {selected.length > 0 && <div className="cluster">
       <button className="btn primary" disabled={busy || invalid} onClick={() => setConfirm(true)}>Review schedule ({selected.length})</button>
       <button className="btn" onClick={() => setSelected([])}>Clear selection</button>
-      {invalid && <p className="muted">Check each selected revision, time and channel.</p>}
+      {invalid && <p className="muted">{conflict ? 'Two posts share a channel and time. Adjust one time to continue.' : 'Check each selected revision, time and channel.'}</p>}
     </div>}
     <div className="week-grid">{d.items.map(x => {
       const post = content.find(c => c.id === x.id && c.latest_rev === x.rev)
       const v = selected.find(s => s.id === x.id)
       const clip = ['clip','highlight'].includes(x.kind)
       const incomplete = clip && !x.media_id
+      const revision = post?.revisions.at(-1)
+      const copy = [x.title, revision?.body, ...Object.values(revision?.data?.versions ?? {})].join(' ').toLowerCase()
+      const retired = (me.org.church.retired_words ?? '').split('\n').map(s => s.trim()).filter(s => s && copy.includes(s.toLowerCase()))
+      const repeated = revision?.body && d.items.some(y => y.id < x.id && y.kind === x.kind && !y.stale &&
+        content.find(c => c.id === y.id)?.revisions.at(-1)?.body.trim() === revision.body.trim())
       return <section className="card stack" key={x.id}>
         <div className="spread">
           <strong className="cluster"><Icon name={icons[x.kind]} size={20} />{d.formats[x.kind]}</strong>
@@ -403,6 +412,8 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
           {d.lines.slice(x.proof.first,x.proof.last+1).map(s => <p className="muted" key={s.start}>{clock(s.start)} · {s.text}</p>)}
           <p className="faint">Compare any edits, titles and reflection questions against the original speech.</p>
         </details>}
+        {!!retired.length && <Notice tone="warn">Check retired wording · {retired.join(', ')}. Choose another passage if the wording is part of a direct quote.</Notice>}
+        {repeated && <Notice tone="warn">An earlier draft in this format has the same wording.</Notice>}
         {x.job?.error && <Notice tone="warn">{x.job.error}</Notice>}
         <div className="cluster">
           {x.entry && <button className="btn sm" onClick={() => go('calendar', { entry: x.entry! })}>{x.status === 'scheduled' ? 'Preview & manage' : 'View post details'}</button>}
@@ -420,6 +431,11 @@ function WeekPlan({ d, id, reload, create }: { d: Studio; id: number; reload: ()
           {v && <div className="stack-s">
             <Field label={'Time in ' + tz}><input className="input" type="datetime-local" value={v.at ? isoToZoned(v.at, tz) : ''} onChange={e => update(x.id, { at: e.target.value ? zonedToIso(e.target.value,tz) : '' })} /></Field>
             {channels.filter(c => x.eligible.includes(c.id)).map(c => <label className="check" key={c.id}><input type="checkbox" checked={v.channels.includes(c.id)} onChange={() => update(x.id, { channels: v.channels.includes(c.id) ? v.channels.filter(n => n !== c.id) : [...v.channels,c.id] })} />{c.name}</label>)}
+            {x.alternatives?.filter(a => v.channels.includes(a.channel)).map(a =>
+              <div key={a.channel} className="stack-s">
+                <small>{a.name} · Median seven-day interactions for this format were {a.best.median} at {a.best.hour}:00 over {a.best.days} dates, versus {a.next.median} at {a.next.hour}:00.</small>
+                <button className="btn sm" onClick={() => update(x.id, { at: a.at })}>Try {dateShort(a.at, tz)} at {timeOf(a.at, tz)} for this post</button>
+              </div>)}
           </div>}
         </>}
       </section>

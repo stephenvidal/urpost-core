@@ -146,3 +146,13 @@ def test_ministry_preferences_are_explicit_and_separated(app, owner):
     assert "Gentle tone" in str(calls[1]) and "Old program" in str(calls[1]) and "Art deco" not in str(calls[1])
     assert owner.put("/api/church", json={"service_mix": "other"}).status_code == 422
     assert owner.put("/api/church", json={"writing_direction": ""}).json()["writing_direction"] == ""
+
+
+def test_legacy_prefix_requires_original_version_and_transcript():
+    from urpostcore.creative import matches
+    info = {"fingerprint": "new", "legacy_fingerprint": "old", "transcript_id": 1}
+    original = {"fingerprint": "old", "truncated": True, "transcript_id": 1}
+    assert matches(original, info)
+    assert not matches(dict(original, truncated=False), info)
+    assert not matches(original, dict(info, transcript_id=2))
+    assert not matches(original, dict(info, legacy_fingerprint="edited"))

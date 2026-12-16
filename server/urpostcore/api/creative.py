@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, Field
 
-from .. import addons, askai, church, creative, postplan, service_source, writing
+from .. import addons, askai, church, creative, postplan, postreach, service_source, writing
 from ..deps import Auth, require
 from ..models import (Approval, CalendarEntry, Channel, ContentItem, Job, MediaItem, Revision, Series,
                       StudioOrigin, WorkspaceNote, as_utc, now, title_of)
@@ -141,7 +141,7 @@ def _week(auth, request, c, r, info):
             continue
         rev = content._latest(auth, post.id)
         eligible = _eligible(auth, request, post, rev, channels)
-        stale = origin.proof["fingerprint"] != info["fingerprint"] or origin.proof["transcript_id"] != info["transcript_id"]
+        stale = not creative.matches(origin.proof, info)
         line = next((x for x in lines if x["purpose"] == postplan.STUDIO_PURPOSE.get(origin.kind)), None)
         when = today.replace(hour=10, minute=0, second=0, microsecond=0) + timedelta(days=1+len(output) % 7)
         if line:
@@ -160,6 +160,7 @@ def _week(auth, request, c, r, info):
                        "at": when.isoformat(), "entry": existing.id if existing else None, "status": existing.status if existing else None,
                        "proof": origin.proof if not stale else None, "media_id": rev.media_id or post.media_id,
                        "job": {"id": job.id, "status": job.status, "progress": job.progress, "error": job.error} if job else None})
+    postreach.proposals(scope, output)
     return output
 
 
@@ -312,7 +313,12 @@ def schedule(content_id: int, body: Schedule, request: Request, auth: Auth = Dep
     c, r, info, _ = _get(auth, request, content_id, body.rev, body.fingerprint)
     rows = {x["id"]: x for x in _week(auth, request, c, r, info)}
     entries = []
+    occupied = set()
     for s in body.selected:
+        slots = {(s.at, channel) for channel in s.channels}
+        if occupied.intersection(slots):
+            raise HTTPException(409, "Two posts in this selection share a time and channel.")
+        occupied.update(slots)
         row = rows.get(s.id)
         if not row or row["entry"] or not row["approved"] or row["stale"] or row["rev"] != s.rev:
             raise HTTPException(409, "A selected post is no longer available, approved and unscheduled. Refresh the week.")
@@ -347,8 +353,8 @@ def proof(post_id: int, request: Request, auth: Auth = Depends(require("content.
     item = auth.scope.one(StudioOrigin, StudioOrigin.content_id == post_id)
     if not item:
         raise HTTPException(404, "This post has no weekly studio source.")
-    _, _, info, lines = _get(auth, request, item.source_id, item.source_rev, item.proof["fingerprint"])
-    if info["transcript_id"] != item.proof["transcript_id"]:
+    _, _, info, lines = _get(auth, request, item.source_id, item.source_rev)
+    if not creative.matches(item.proof, info):
         raise HTTPException(409, "The transcript was replaced. Choose a fresh passage.")
     rows = lines[item.proof["first"]:item.proof["last"]+1]
     refs, edition = creative.references(request.app.state.settings, " ".join(line["text"] for line in rows))

@@ -242,14 +242,7 @@ STUDIO_PURPOSE = {"article": "notes", "study": "notes", "devotional": "notes", "
                   "quote": "quote", "social": "reminder", "clip": "clip", "highlight": "clip", "thumbnail": "video"}
 
 
-def prefill(scope: Scope, post: ContentItem, purpose: str, lines: list[dict] | None = None,
-            window: ContentPlan | None = None) -> None:
-    """Reserve no calendar space. Prefer a matching plan line, then stagger like drafts across days."""
-    if post.suggest_at or post.kind != "post":
-        return
-    tz = series_svc.org_tz(scope.db, scope.org_id)
-    after = now()
-    local = after.astimezone(tz)
+def availability(scope, after):
     busy = {as_utc(row.suggest_at) for row in scope.columns(
         ContentItem, ContentItem.archived_at.is_(None), ContentItem.suggest_at > after, fields=(ContentItem.suggest_at,))}
     busy.update(as_utc(row.scheduled_at) for row in scope.columns(
@@ -262,6 +255,18 @@ def prefill(scope: Scope, post: ContentItem, purpose: str, lines: list[dict] | N
     def available(at):
         return at not in busy and all(not start - timedelta(hours=1) <= at < start + timedelta(hours=2) for start in services)
 
+    return available
+
+
+def prefill(scope: Scope, post: ContentItem, purpose: str, lines: list[dict] | None = None,
+            window: ContentPlan | None = None) -> None:
+    """Reserve no calendar space. Prefer a matching plan line, then stagger like drafts across days."""
+    if post.suggest_at or post.kind != "post":
+        return
+    tz = series_svc.org_tz(scope.db, scope.org_id)
+    after = now()
+    local = after.astimezone(tz)
+    available = availability(scope, after)
     post.plan_purpose = purpose
     for line in lines or []:
         if line["purpose"] == purpose:

@@ -11,7 +11,9 @@ type Trial = {
   version: number; title: string; series: string; owner: string; question: string; method: string; channel: string
   observation: string; target?: string; outcome?: Result; note?: string; proposed?: number; suggested: string; rule?: string
 }
-type Report = { groups: Group[]; count: number; ideas: Idea[]; experiments: Trial[] }
+type Hour = { hour: number; days: number; median: number }
+export type Timing = { channel: number; kind: string; name: string; best: Hour; next: Hour }
+type Report = { post_times?: { measured: number; missing: number; rows: Timing[] }; groups: Group[]; count: number; ideas: Idea[]; experiments: Trial[] }
 const url = '/api/insights'
 const experiments = url + '/experiments'
 const labels: Record<Result,string> = { helpful: 'Helped', uncertain: 'Unclear', stop: 'Stop here' }
@@ -153,6 +155,19 @@ export function Learning() {
       </div>}
       {active || used ? <FollowUp t={(active ?? used)!} saved={reload} /> : g && can(me,'brand.write') && <TryOne key={g.id} g={g} ideas={data.ideas} saved={reload} />}
     </div>
+    {data.post_times && <Section title="When your posts reach people">
+      <div className="card stack">
+        <strong>{data.post_times.measured} seven-day readings · {me.org.timezone}</strong>
+        <p className="muted">Public Weekly Studio posts on Facebook, Instagram and YouTube. We compare reactions or likes plus comments on the same channel and format over 14 weeks. Each hour needs three different dates. Missing counts are excluded.</p>
+        {data.post_times.missing > 0 && <span>{data.post_times.missing} unavailable readings</span>}
+        {!data.post_times.rows.length && <Notice>No clear lead between two comparable hours yet. Weekly Studio will keep your usual schedule suggestions.</Notice>}
+        {data.post_times.rows.map(r => <div className="stack-s" key={r.channel + r.kind}>
+          <strong>{r.name} · {r.kind} · Try {r.best.hour}:00</strong>
+          <span>Median interactions at {r.best.hour}:00 were {r.best.median} across {r.best.days} dates, compared with {r.next.median} at {r.next.hour}:00 across {r.next.days} dates.</span>
+        </div>)}
+        <small>Timing is one possible explanation. Try a suggested time in Review &amp; schedule and compare results.</small>
+      </div>
+    </Section>}
     {past.some(t => t !== used || active) && <Section title="Earlier experiments"><div className="week-grid">{past.filter(t => t !== used || active).map(t => <FollowUp key={t.observation} t={t} saved={reload} />)}</div></Section>}
   </>
 }

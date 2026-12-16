@@ -21,7 +21,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import comments
+from . import comments, postreach
 from .broadcast import facebook, youtube
 from .models import Broadcast, BroadcastDestination, Channel, ReachStat, as_utc, now as utcnow
 
@@ -81,6 +81,8 @@ class ReachReader:
             self._each(b, now, live=True)
         for b in ended:
             self._each(b, now, live=False)
+        if not live:
+            postreach.readings(self, now)
 
     def _each(self, b: Broadcast, now: datetime, live: bool) -> None:
         with self.factory() as db:
