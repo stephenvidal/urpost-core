@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 16, 2026
+- [Complete teaching passages and editable suggestions](modules/studio.md#complete-teaching-passages-and-editable-suggestions-dec-16-2026).
 - [Review generated posting times and edit scheduled posts](modules/content.md#generated-post-times-and-scheduled-edits-dec-16-2026).
 - [Keep reviews and text focus stable during refresh](modules/content.md#stable-review-and-typing-during-refresh-dec-16-2026).
 - [Frame vertical clips by service type and review broadcast lettering](modules/addons.md#portrait-clips-by-service-type-dec-16-2026).

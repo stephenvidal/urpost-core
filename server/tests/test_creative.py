@@ -41,7 +41,7 @@ def test_model_may_select_but_cannot_write_a_quote_or_spend_twice(app, owner):
     assert draft.status_code == 201, draft.text
     assert owner.post(url + "/draft", json=data).json()["reused"]
     post = owner.get("/api/content/" + str(draft.json()["content_id"])).json()
-    assert post["media_id"] and post["revisions"][0]["body"] == "“" + LINES[0] + "”"
+    assert post["media_id"] and post["revisions"][0]["body"] == "“" + " ".join(LINES[:2]) + "”"
     assert not post["latest_approved_rev"]
 
 
@@ -81,3 +81,29 @@ def test_generated_time_is_stable_editable_and_requires_confirmation(owner):
     proposal["at"] = (datetime.fromisoformat(times[0]) + timedelta(minutes=35)).isoformat()
     assert owner.post(url + "/schedule", json=body).status_code == 200
     assert owner.get("/api/calendar").json()[0]["scheduled_at"] == proposal["at"]
+
+
+def test_teaching_range_and_rewrites(app, owner):
+    url, pin = source(owner)
+    assert owner.put(url + "/teaching", json={**pin, "version": 0, "first": 1, "last": 3}).status_code == 200
+    with_key(owner, monthly_cap=1)
+    sent = []
+    fake_ai(app, lambda *_: {"options": ["A place for everyone."]}, sent)
+    payload = {**pin, "first": 1, "last": 2, "mode": "reflection"}
+    assert owner.post(url + "/rewrite", json=payload).json()["options"] == ["A place for everyone."]
+    assert LINES[0] not in str(sent) and LINES[4] not in str(sent)
+    draft = {**payload, "kind": "social", "wording": "Who could you welcome?"}
+    assert owner.post(url + "/draft", json={**draft, "first": 0}).status_code == 409
+    assert owner.post(url + "/draft", json={**draft, "mode": "exact"}).status_code == 422
+    item = owner.post(url + "/draft", json=draft).json()["content_id"]
+    row = owner.get(f"/api/content/{item}").json()
+    assert row["revisions"][0]["body"].startswith("Who could you welcome?")
+    assert not row["latest_approved_rev"]
+
+
+def test_long_transcript_windows_have_overlap_and_cover_the_end():
+    from urpostcore.creative import windows
+    lines = [{"text": "word " * 60}] * 600
+    parts = list(windows(lines, 3, 598))
+    assert len(parts) > 3 and parts[0][0] == 3 and parts[-1][0]+len(parts[-1][1]) == 599
+    assert all(a+len(chunk) > b for (a, chunk), (b, _) in zip(parts, parts[1:]))
