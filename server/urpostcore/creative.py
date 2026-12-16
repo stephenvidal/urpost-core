@@ -36,12 +36,25 @@ def source(scope, settings, content_id, rev=None):
     if not r:
         raise HTTPException(409, "This version is no longer available.")
     try:
-        _, info, lines = service_source.for_description(scope, settings, c, r, limit=None)
+        transcript, info, lines = service_source.for_description(scope, settings, c, r, limit=None)
     except service_source.Unavailable as exc:
         raise HTTPException(409, str(exc)) from exc
     # Include the exact times as well as text, even when an edit moves a cue within the same second.
     info["fingerprint"] = writing.digest(info["fingerprint"], r.id, as_utc(c.created_at).isoformat(), lines)
+    # Preserve provenance for existing drafts pinned to the legacy 90k transcript prefix.
+    if len(transcript) > 90000:
+        prefix = transcript[:90001].rsplit("\n", 1)[0]
+        if len(prefix) <= 90000:
+            text_hash = hashlib.sha256(prefix.encode()).hexdigest()
+            info["legacy_fingerprint"] = writing.digest(text_hash, r.id, as_utc(c.created_at).isoformat(),
+                                                        lines[:prefix.count("\n") + 1])
     return c, r, info, lines
+
+
+def matches(proof, info):
+    return (proof["transcript_id"] == info["transcript_id"] and
+            (proof["fingerprint"] == info["fingerprint"] or
+             (proof.get("truncated") and proof["fingerprint"] == info.get("legacy_fingerprint"))))
 
 
 def blocked(scope, settings, content_id, revision=None):
@@ -55,8 +68,7 @@ def blocked(scope, settings, content_id, revision=None):
     try:
         c, _, info, _ = source(scope, settings, origin.source_id, origin.source_rev)
         return (as_utc(origin.source_created) != as_utc(c.created_at)
-                or origin.proof["fingerprint"] != info["fingerprint"]
-                or origin.proof["transcript_id"] != info["transcript_id"])
+                or not matches(origin.proof, info))
     except (HTTPException, OSError, ValueError, KeyError):
         return True
 

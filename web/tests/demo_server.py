@@ -163,6 +163,12 @@ def answer(system, user):
         detail = "Keep the subject in clear focus with precise edges, visible surface detail and balanced spacing."
         suggestion = prompt + (" " if prompt.endswith((".", "?", "!")) else ". ") + detail
         return {"prompt": suggestion if len(suggestion) <= 600 and detail not in prompt else prompt}
+    if "Design three distinctive" in system:
+        return {"concepts": [dict(name=font.title(), background="#161d38", ink="#ffffff", accent="#f8d07c", font=font,
+                                  body="instrument", align=align, width=78, top=26, size=14, upper=False, shapes=[])
+                             for font, align in (("anton", "left"), ("playfair", "center"), ("oswald", "right"))]}
+    if "alternatives for a church audience" in system:
+        return {"options": ["Make room for another person at your table.", "Who could you invite this week?"]}
     if "selecting exact moments" in system:
         return {"moments": [{"first": 3, "last": 4, "question": 3}, {"first": 0, "last": 1, "question": 0},
                             {"first": 4, "last": 5, "question": 1}]}

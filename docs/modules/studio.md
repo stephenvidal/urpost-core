@@ -63,3 +63,7 @@ In Weekly Studio, choose a balanced, teaching or outreach mix after finding mome
 ## Ministry preferences (Dec 16, 2026)
 
 Owners and admins can set writing, Scripture, retired language and design preferences in Church details, with a separate starting mix per service type. Remember this direction previews the church-wide change before it is saved. Clearing a preference stops it from being included in future prompts. Dismissals stay personal. Approved brand voice, original transcriptions and approvals remain separate.
+
+## Evidence for post timing (Dec 16, 2026)
+
+Insights shows seven-day likes or reactions plus comments for public Weekly Studio deliveries to Facebook, Instagram and YouTube. The reach worker skips live broadcasts, uses existing credentials and the YouTube allowance, and never retrieves comment text. Missing readings are excluded. Over 14 weeks the system compares median daily interactions for the same channel and format, requiring three distinct local dates per hour and a clear lead over another hour. Choose an optional alternative after selecting a channel in Review and schedule. No dates or approvals change automatically. Review also flags repeated content, retired words and selection conflicts. AI layouts are available on post pictures too.

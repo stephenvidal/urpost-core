@@ -1,3 +1,4 @@
+import DesignStudio, { compose, type Concept } from './DesignStudio'
 import '../design/fonts'
 import { blankPicturePrompt, canGenerate, PicturePrompt, pictureRequest } from './PicturePrompt'
 import './PostPreview.css'
@@ -121,6 +122,7 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
   const [source, setSource] = useState<Source>('quote')
   const [shape, setShape] = useState<Shape>('square')
   const [page, setPage] = useState(0)
+  const [concept, setConcept] = useState<Concept | null>(null)
   const [pick, setPick] = useState(0)
   const [kit, setKit] = useState<BrandKit | null>(null)
   const [pictures, setPictures] = useState<PictureView | null>(null)
@@ -173,7 +175,10 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
     if (logo && kit?.logo_media_id) m.set(kit.logo_media_id, logo)
     return m
   }, [photo, logo, kit?.logo_media_id])
-  const chosen = looks[Math.min(pick, looks.length - 1)]
+  const context = { title: words.trim(), speaker: byline.trim(), photo: photo?.id, logo: kit?.logo_media_id }
+  const chosen = pick === -1 && concept && context.title
+    ? { key: JSON.stringify(concept), label: concept.name, doc: compose(concept, context, w, h) }
+    : looks[Math.min(pick, looks.length - 1)]
   const needPhoto = source !== 'quote' && !photo
 
   const makeAi = () => run(async () => {
@@ -214,7 +219,7 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
   return (
     <div className="pp-maker stack-s">
       <label className="field"><span>Words on the picture</span>
-        <textarea className="textarea" rows={2} value={words} maxLength={240} onChange={(e) => { setWords(e.target.value); setPick(0) }} aria-label="Words on the picture" /></label>
+        <textarea className="textarea" rows={2} value={words} maxLength={240} onChange={(e) => { setWords(e.target.value); if (pick !== -1) setPick(0) }} aria-label="Words on the picture" /></label>
       <label className="field"><span>Name under it (optional)</span>
         <input className="input" value={byline} maxLength={80} onChange={(e) => setByline(e.target.value)} aria-label="Name under it" /></label>
       <div className="seg pp-sources" role="group" aria-label="Picture">
@@ -256,6 +261,8 @@ function Maker({ c, onClose, onUsed }: { c: Content; onClose: () => void; onUsed
       </div>
       {needPhoto ? <Notice>{source === 'frame' ? 'Taking a frame from the recording…' : source === 'ai' ? 'Make an AI picture to see the looks.' : 'Choose a picture to see the looks.'}</Notice> : !words.trim() ? <Notice>Write the words for the picture.</Notice> : (
         <>
+          <DesignStudio key={shape} words={context} images={images} size={{ key: shape, w, h }}
+            apply={c => { setConcept(c); setPick(-1) }} />
           {chosen && <Canvas doc={chosen.doc} images={images} big label={`Preview: ${chosen.label}`} />}
           <div className="pp-looks" role="group" aria-label="Looks">
             {looks.map((l, i) => (

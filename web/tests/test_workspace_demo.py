@@ -61,8 +61,35 @@ def week(desktop, phone):
     phone.get_by_text("YouTube · Sample", exact=True).first.click()
     button(phone, "Review selected dates").click()
     button(phone, "Schedule 1 approved post").click()
-    expect(phone.get_by_text("Open date", exact=True)).to_have_count(1)
+    expect(phone.get_by_text("Preview & manage", exact=True)).to_have_count(1)
     expect(phone.get_by_role("button", name="Review revision 1")).to_have_count(1)
+
+
+def design_and_plan(page):
+    button(page, "Create").click()
+    page.get_by_role("button", name="Design a thumbnail").first.click()
+    button(page, "New template").click()
+    page.get_by_placeholder("For example: Sunday bold").fill("A place at the table")
+    page.get_by_text("AI Design Studio", exact=True).first.click()
+    page.get_by_label("Design direction").fill("Bold and readable")
+    button(page, "Suggest layouts").click()
+    expect(page.get_by_role("button", name="Use layout")).to_have_count(3)
+    button(page, "Refine").click()
+    page.get_by_label("Design direction").fill("Smaller letters")
+    button(page, "Refine layout").click()
+    expect(button(page, "Refine layout")).to_be_enabled()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    button(page, "Use layout").click()
+    page.locator(".studio-start").wait_for(state="hidden")
+    page.reload()
+    button(page, "Create").click()
+    page.get_by_role("button", name="Weekly studio").first.click()
+    page.get_by_role("button", name="A Place at the Table").first.click()
+    page.locator("#prepare-week summary").click()
+    button(page, "Deeper study").click()
+    button(page, "Remove").click()
+    page.get_by_role("button", name="Create 4 drafts for review").click()
+    button(page, "Review revision 1").wait_for()
 
 
 def review_prompt(page):
@@ -115,6 +142,7 @@ def main():
                 dates(page(390, "producer"), page(1440, "owner"))
                 week(page(1440, "owner"), page(390, "owner"))
                 review_prompt(page(390, "owner"))
+                design_and_plan(page(390, "owner"))
                 assert not errors, errors
                 browser.close()
                 print("Passed phone-to-desktop planning, selective scheduling and prompt review.")

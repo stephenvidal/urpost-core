@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 16, 2026
+- [Evidence for post timing](modules/studio.md#evidence-for-post-timing-dec-16-2026).
 - [Ministry preferences](modules/studio.md#ministry-preferences-dec-16-2026).
 - [Prepare my week](modules/studio.md#prepare-my-week-dec-16-2026).
 - [AI Design Studio](modules/studio.md#ai-design-studio-dec-16-2026).
