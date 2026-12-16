@@ -43,3 +43,7 @@ Existing library pictures remain in place. Cover validation and YouTube delivery
 ## Check builder compression and input limits (Dec 16, 2026)
 
 A builder cover and its editable frame with large valid JPEG comment segments must both fit under 2 MB after saving. Trailing garbage is still rejected as invalid image data. The 15 MiB builder input cap remains enforced before decode.
+
+## Prepare thumbnail copies for existing pictures (Dec 16, 2026)
+
+Hermes task 019 runs a one-time dry run, optional apply and readback for existing local photos at or above 2,000,000 bytes. Check the production result on hermes/019. Each converted file gets a separate library entry with its source as parent, its own checksum, the original alt text and generated flag. Search for “Thumbnail · ” in Files. Existing services and pictures are unchanged. The tool is manual and is excluded from the runtime image.
