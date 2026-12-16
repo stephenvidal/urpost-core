@@ -33,3 +33,9 @@ Files, thumbnail backgrounds and post pictures share `PicturePrompt.tsx`. The pr
 **Enhance prompt** calls `POST /api/studio/images/enhance` with library write permission. It sends just the current description and selected guidelines to the configured writing provider and counts against the writing budget. No picture, approval, prompt history or media entry is created. The suggested text is editable in the same field. Accept keeps the edited suggestion, Decline restores the original and a failure leaves it intact. Generation is separate. A post can use the generated file directly or add a layout.
 
 **Check after release** — In Create → Files → Make a picture, enter two unrelated prompts and open Preview exact prompt. Check that only the current words and selected rules appear. Try Enhance prompt, edit, decline and repeat with Accept. No picture should be made until you choose Make. The private demo simulates writing and disables the image service. Tests use mock providers.
+
+## Automatically fit pictures under 2 MB (Dec 16, 2026)
+
+Library uploads, add-on images, generated pictures, weekly graphics and design saves share a strict 2,000,000-byte ceiling. Compatible JPEGs and PNGs below it keep their bytes. Larger photos can become JPEGs. Transparent artwork stays PNG. Conversion respects orientation, avoids cropping and reduces resolution when needed. Converted multi-frame images use the first frame. Conversion accepts supported raster files up to 64 MiB and 40 megapixels, subject to the installation's upload and storage limits.
+
+Existing library pictures remain in place. Cover validation and YouTube delivery can fit a large legacy JPEG or PNG in memory. To check after rollout, upload a large photo, inspect its downloaded size, try it on an upcoming service and a replay, and check a transparent logo against a coloured background.

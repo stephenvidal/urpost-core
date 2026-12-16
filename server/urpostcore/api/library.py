@@ -107,17 +107,23 @@ def upload(
     size = file.file.tell()
     file.file.seek(0)
     uploads.check_size(auth.scope, settings, size)
+    from ..thumbnail_fit import prepare
+    from io import BytesIO
+    data, filename, mime = prepare(file.file, size, kind, file.filename or "file", file.content_type or "application/octet-stream")
+    if data is not None and len(data) > size:
+        uploads.check_size(auth.scope, settings, len(data))
+    source = BytesIO(data) if data is not None else file.file
     m = auth.scope.add(
         MediaItem(
-            kind=kind, title=title or file.filename or "Untitled", filename=file.filename or "file",
-            content_type=file.content_type or "application/octet-stream", size=size, created_by=auth.user.id,
+            kind=kind, title=title or file.filename or "Untitled", filename=filename,
+            content_type=mime, size=len(data) if data is not None else size, created_by=auth.user.id,
         )
     )
     path = _path(request, m)
     path.parent.mkdir(parents=True, exist_ok=True)
     h = hashlib.sha256()
     with path.open("wb") as out:  # copied a megabyte at a time: a big recording never sits in memory
-        for block in iter(lambda: file.file.read(uploads.MB), b""):
+        for block in iter(lambda: source.read(uploads.MB), b""):
             h.update(block)
             out.write(block)
     m.sha256 = h.hexdigest()

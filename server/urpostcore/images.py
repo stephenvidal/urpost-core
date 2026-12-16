@@ -161,6 +161,8 @@ def generate(cfg: dict, prompt: str, shape: str, n: int, transport: httpx.BaseTr
                     out.append((raw, "image/png"))
                 elif raw.startswith(b"\xff\xd8"):
                     out.append((raw, "image/jpeg"))
+                elif raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+                    out.append((raw, "image/webp"))
     except httpx.HTTPError as e:
         raise ImageError(f"Couldn't reach the image service ({type(e).__name__})") from e
     if not out:

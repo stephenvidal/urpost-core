@@ -133,12 +133,18 @@ THUMBNAILS = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 def set_thumbnail(token: str, video_id: str, path, mime: str | None) -> str:  # noqa: ANN001
     """Puts a picture on a video or live event. Returns "set" or why not; a thumbnail never fails what it decorates.
     YouTube takes JPEG or PNG up to 2 MB, and only on channels allowed custom thumbnails (a verified phone number)."""
+    from ..thumbnail_fit import LIMIT, MAX_INPUT, convert
+    from fastapi import HTTPException
     try:
-        data = path.read_bytes()
+        with path.open("rb") as stream:
+            data = stream.read(MAX_INPUT + 1)
     except OSError:
         return "not set: the picture is missing from the library"
-    if len(data) > 2 * 1024 * 1024:
-        return "not set: YouTube takes thumbnails up to 2 MB"
+    if len(data) >= LIMIT:
+        try:
+            data, mime = convert(data, mime or "image/jpeg")
+        except HTTPException:
+            return "not set: YouTube takes thumbnails up to 2 MB"
     try:
         with http.client(60) as c:
             r = c.post(THUMBNAILS, params={"videoId": video_id}, content=data,

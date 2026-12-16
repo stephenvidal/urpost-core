@@ -2,6 +2,9 @@
 
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
+## Dec 16, 2026
+- [Automatically fit pictures under 2 MB](modules/studio.md#automatically-fit-pictures-under-2-mb-dec-16-2026).
+
 ## Dec 13, 2026
 - [Promote the cumulative picture release once](modules/ops.md#promote-the-cumulative-picture-release-once-dec-13-2026).
 - [Review image prompts in place and see every guideline](modules/studio.md#review-image-prompts-in-place-and-see-every-guideline-dec-13-2026).

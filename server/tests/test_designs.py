@@ -177,3 +177,14 @@ def test_a_live_event_gets_its_thumbnail_when_it_is_set_up(fake, tmp_path, monke
                        privacy="unlisted", duration_s=60, media_root=tmp_path, thumbnail_path=pic, thumbnail_mime="image/jpeg")
     res = youtube.YouTubeProvider().prime(None, {}, ctx)
     assert res["thumbnail"] == "set" and fake.thumbnails[res["external_id"]] == [JPEG]
+
+
+def test_existing_large_thumbnail_is_fitted_without_modifying_library(fake, tmp_path):
+    from test_thumbnail_fit import photo
+    path = tmp_path / "original.png"
+    original = photo("RGB")
+    path.write_bytes(original)
+    assert youtube.set_thumbnail("t", "v1", path, "image/png") == "set"
+    data, = fake.thumbnails["v1"]
+    assert len(data) < 2_000_000 and data.startswith(b"\xff\xd8")
+    assert path.read_bytes() == original

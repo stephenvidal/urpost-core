@@ -336,13 +336,12 @@ def test_replay_edit_survives_disabled_default_and_explicit_null_removes(owner):
     assert owner.put(f'/api/content/{cid}/covers', json={'expected_rev': 3, 'upcoming_mode': 'inherit', 'thumbnail_default_version': 2}).status_code == 422
 
 
-def test_new_cover_validation_rejects_oversize_decoded_bytes(owner):
-    art = image(owner, PNG + b'x' * (2 * 1024 * 1024))
-    assert owner.put('/api/thumbnail-settings', json={'upcoming_thumbnail_id': art, 'expected_version': 0}).status_code == 422
+def test_oversized_upload_fits_both_thumbnail_slots(owner):
+    art = image(owner, PNG + b'x' * (2_000_000 - len(PNG)))
+    assert len(owner.get(f'/api/library/{art}/file').content) < 2_000_000
+    assert owner.put('/api/thumbnail-settings', json={'upcoming_thumbnail_id': art, 'expected_version': 0}).status_code == 200
     cid = owner.post('/api/content', json={'kind': 'broadcast'}).json()['id']
-    assert owner.put(f'/api/content/{cid}/covers', json={'expected_rev': 1, 'replay_thumbnail_id': art}).status_code == 422
-    # Legacy attachment intentionally keeps its old, MIME-only contract.
-    assert owner.post('/api/content', json={'thumbnail_id': art}).status_code == 201
+    assert owner.put(f'/api/content/{cid}/covers', json={'expected_rev': 1, 'replay_thumbnail_id': art}).status_code == 200
 
 
 def test_new_cover_validation_bounds_pixels_before_decode(owner):

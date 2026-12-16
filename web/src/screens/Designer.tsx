@@ -752,7 +752,7 @@ function PicturePicker({ onClose, onPick }: { onClose: () => void; onPick: (m: M
             <label className="drop">
               <span className="glyph gold"><Icon name="upload" size={20} /></span>
               <span className="row-main"><span className="row-title">{busy ? 'Adding…' : 'Add a new picture'}</span><span className="muted">JPEG or PNG. It goes into the Library too.</span></span>
-              <input type="file" accept="image/jpeg,image/png" hidden disabled={busy} onChange={(e) => {
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/bmp,image/tiff" hidden disabled={busy} onChange={(e) => {
                 const f = e.target.files?.[0]
                 if (f) void run(async () => choose(await api.upload(f, f.name, 'image')))
               }} />

@@ -86,8 +86,11 @@ def _save_image(request: Request, auth: Auth, file: UploadFile, name: str, desig
     if not kind or not data.startswith(kind[0]):
         raise HTTPException(422, "Save the design as a JPEG or PNG picture")
     from ..capacity import check_space
+    from ..thumbnail_fit import convert
+    data, mime = convert(data, file.content_type)
+    kind = IMAGE_TYPES[mime]
     check_space(auth.scope, request.app.state.settings, len(data))
-    m = auth.scope.add(MediaItem(kind="image", title=name, filename=f"{safe_name(name)}.{kind[1]}", content_type=file.content_type,
+    m = auth.scope.add(MediaItem(kind="image", title=name, filename=f"{safe_name(name)}.{kind[1]}", content_type=mime,
                                  size=len(data), sha256=hashlib.sha256(data).hexdigest(), created_by=auth.user.id))
     path = media_path(request.app.state.settings.media_dir, m)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -104,9 +107,9 @@ BUILDER_SIZES = {(1280, 720), (1080, 1080), (1080, 1350), (1080, 1920)}
 
 def _builder_jpeg(file: UploadFile, cover: bool) -> tuple[int, int]:
     """Bound input and fully decode before writing anything; MIME and magic alone are insufficient."""
-    data = file.file.read(2 * 1024 * 1024 + 1)
+    data = file.file.read(MAX_IMAGE + 1)
     file.file.seek(0)
-    if len(data) >= 2 * 1024 * 1024:
+    if len(data) > MAX_IMAGE:
         raise HTTPException(413, "The picture is too big")
     if file.content_type != "image/jpeg" or not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9"):
         raise HTTPException(422, "Use a valid JPEG picture")

@@ -109,21 +109,38 @@ def finish(scope: Scope, settings: Settings, u: Upload) -> MediaItem:
     if u.received != u.size:
         raise HTTPException(409, {"message": "The file isn't all here yet", "received": u.received})
     path = part_path(settings, u)
+    from .thumbnail_fit import prepare
     h = hashlib.sha256()
-    with path.open("rb") as f:
-        for block in iter(lambda: f.read(MB), b""):
-            h.update(block)
-    m = scope.add(MediaItem(kind=u.kind, title=u.title, filename=u.filename, content_type=u.content_type,
-                            size=u.size, sha256=h.hexdigest(), created_by=u.created_by, parent_id=u.parent_id))
+    with path.open("rb") as source:
+        data, filename, mime = prepare(source, u.size, u.kind, u.filename, u.content_type)
+        if data is not None:
+            if len(data) > u.size:
+                from .capacity import check_space
+                check_space(scope, settings, len(data) - u.size)
+            h.update(data)
+        else:
+            for block in iter(lambda: source.read(MB), b""):
+                h.update(block)
+    m = scope.add(MediaItem(kind=u.kind, title=u.title, filename=filename, content_type=mime,
+                            size=len(data) if data is not None else u.size, sha256=h.hexdigest(),
+                            created_by=u.created_by, parent_id=u.parent_id))
     dest = media_path(settings.media_dir, m)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(path, dest)
+    if data is not None:
+        dest.write_bytes(data)
+    else:
+        os.replace(path, dest)
     scope.db.delete(u)
-    try:  # committed before the answer, so the new id is there for the very next request
+    try:
         scope.db.commit()
     except Exception:
-        os.replace(dest, path)  # nothing was saved: the pieces stay where a retry finds them
+        if data is None:
+            os.replace(dest, path)
+        else:
+            dest.unlink(missing_ok=True)
         raise
+    if data is not None:
+        path.unlink(missing_ok=True)
     return m
 
 
