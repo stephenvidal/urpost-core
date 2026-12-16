@@ -107,3 +107,24 @@ def test_long_transcript_windows_have_overlap_and_cover_the_end():
     parts = list(windows(lines, 3, 598))
     assert len(parts) > 3 and parts[0][0] == 3 and parts[-1][0]+len(parts[-1][1]) == 599
     assert all(a+len(chunk) > b for (a, chunk), (b, _) in zip(parts, parts[1:]))
+
+
+def test_prepare_week_uses_different_moments_and_skips_declined(app, owner):
+    url, pin = source(owner)
+    with_key(owner)
+    fake_ai(app, lambda *_: {"moments": [dict(first=i, last=i, question=1) for i in range(5)]})
+    assert owner.post(url + "/suggest", json=pin).status_code == 200
+    assert owner.post(url + "/dismiss", json={**pin, "first": 1, "reason": "Intro", "elapsed": 2}).status_code == 200
+    plan = owner.get(url).json()["programs"]["balanced"]
+    assert len({r["moment"]["first"] for r in plan}) >= 4
+    assert all(r["moment"]["first"] != 1 for r in plan)
+    proposal = plan[0]
+    assert owner.post(url + "/draft", json={**pin, **proposal["moment"], "kind": proposal["kind"], "from_suggestion": True}).status_code == 201
+    assert proposal not in owner.get(url).json()["programs"]["balanced"]
+    assert owner.get("/api/calendar").json() == []
+
+
+def test_outreach_skips_short_video_and_duplicate_formats():
+    from urpostcore.creative import programs
+    result = programs([dict(start=0, end=3, text="Welcome")], [dict(first=0, last=0)], [], [], True)
+    assert [r["kind"] for r in result["outreach"]] == ["social", "quote", "thumbnail"]

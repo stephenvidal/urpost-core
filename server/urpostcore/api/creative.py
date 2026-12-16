@@ -170,12 +170,15 @@ def studio(content_id: int, request: Request, rev: int | None = None, auth: Auth
     refs, available = creative.references(request.app.state.settings, "\n".join(x["text"] for x in lines))
     dismissed = [note.value["first"] for note in auth.scope.all(WorkspaceNote, WorkspaceNote.topic == "dismissed",
                  WorkspaceNote.user_id == auth.user.id) if note.value["fingerprint"] == info["fingerprint"]]
-    return {"dismissed": dismissed, "title": title_of(c, r), "source": info, "lines": lines, "voice": voice, "formats": creative.FORMATS,
+    items = _week(auth, request, c, r, info)
+    video = "clip" in addons.registered_kinds(auth.scope)
+    mixes = creative.programs(lines, saved.value["moments"], items, dismissed, video) if saved else {}
+    return {"programs": mixes, "dismissed": dismissed, "title": title_of(c, r), "source": info, "lines": lines, "voice": voice, "formats": creative.FORMATS,
             "questions": creative.QUESTIONS, "references": refs, "kjv": available, "model": writing.model(cfg),
-            "can_render": "clip" in addons.registered_kinds(auth.scope), "suggestion": saved.value if saved else None,
+            "can_render": video, "suggestion": saved.value if saved else None,
             "estimate": sum(writing.maximum(cfg, system, u, 1200) for _, _, u in user), "configured": bool(cfg["api_key"]),
             "remaining": max(0, cfg["monthly_cap"]-askai.spent(auth.scope.db, auth.org_id)-writing.held(auth)),
-            "items": _week(auth, request, c, r, info)}
+            "items": items}
 
 
 @router.post("/{content_id}/suggest")

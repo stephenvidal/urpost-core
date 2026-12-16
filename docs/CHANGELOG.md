@@ -3,6 +3,7 @@
 What was built, newest first. Each line links to the full note on its module page. Add a line here with every merged change (date, what, module page).
 
 ## Dec 16, 2026
+- [Prepare my week](modules/studio.md#prepare-my-week-dec-16-2026).
 - [AI Design Studio](modules/studio.md#ai-design-studio-dec-16-2026).
 - [Complete teaching passages and editable suggestions](modules/studio.md#complete-teaching-passages-and-editable-suggestions-dec-16-2026).
 - [Review generated posting times and edit scheduled posts](modules/content.md#generated-post-times-and-scheduled-edits-dec-16-2026).

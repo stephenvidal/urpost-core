@@ -255,11 +255,18 @@ def prefill(scope: Scope, post: ContentItem, purpose: str, lines: list[dict] | N
     busy.update(as_utc(row.scheduled_at) for row in scope.columns(
         CalendarEntry, CalendarEntry.status == "scheduled", CalendarEntry.scheduled_at > after,
         fields=(CalendarEntry.scheduled_at,)))
+    services = [as_utc(row.scheduled_at) for row in scope.columns(
+        Slot, Slot.status.in_(["open", "filled"]), Slot.scheduled_at > after - timedelta(hours=2),
+        fields=(Slot.scheduled_at,))]
+
+    def available(at):
+        return at not in busy and all(not start - timedelta(hours=1) <= at < start + timedelta(hours=2) for start in services)
+
     post.plan_purpose = purpose
     for line in lines or []:
         if line["purpose"] == purpose:
             at = next_at(after, line["weekday"], line["time"], tz)
-            if at not in busy:
+            if available(at):
                 post.suggest_at, post.suggest_channels = at, line["channels"]
                 return
     hour, minute = series_svc.parse_time(DEFAULT_TIMES.get(purpose, "10:00"))
@@ -275,7 +282,7 @@ def prefill(scope: Scope, post: ContentItem, purpose: str, lines: list[dict] | N
             at = (after + timedelta(hours=1)).replace(second=0, microsecond=0)
             if until and at.astimezone(tz).date() > until:
                 return
-        if at not in busy:
+        if available(at):
             post.suggest_at = at
             return
         day += timedelta(days=1)
