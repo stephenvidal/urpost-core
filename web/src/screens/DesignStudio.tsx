@@ -1,3 +1,4 @@
+import { Remember } from './Remember'
 import { useEffect, useRef, useState } from 'react'
 import { call, can } from '../api'
 import { useStore } from '../store'
@@ -67,11 +68,12 @@ export default function DesignStudio({ words, size, images, apply }: {
   }
   return <details style={{ border: '1px solid var(--line)', padding: 14, borderRadius: 14, minWidth: 0 }}>
     <summary style={{ cursor: 'pointer', fontWeight: 700 }}>AI Design Studio</summary>
-    <p className="faint">Create editable layouts with your own words. Only the title, design brief and style settings go to AI. Your photo stays here.</p>
+    <p className="faint">Create editable layouts with your own words. The title, design brief and layout preferences go to AI. Your photo stays here.</p>
     {previous && <p>Refining {previous.name} <button type="button" className="btn" onClick={() => setPrevious(null)}>Start fresh</button></p>}
     <textarea className="input" aria-label="Design direction" placeholder="Describe the mood, lettering, colors or changes you want" maxLength={1200}
       rows={3} value={direction} onChange={e => setDirection(e.target.value)} />
     <button type="button" className="btn primary" disabled={!words.title.trim() || busy} onClick={suggest}>{busy ? 'Designing…' : previous ? 'Refine layout' : options.length ? 'Try again' : 'Suggest layouts'}</button>
+    <Remember field="design_direction" value={direction} />
     {error && <p role="alert">{error}</p>}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 14, marginTop: 12 }}>
       {options.map((c, i) => {

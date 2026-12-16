@@ -47,6 +47,19 @@ export function ChurchScreen() {
           <Field label={`Time (${f.timezone})`}><input className="input" type="time" disabled={!edit} value={f.study_time} onChange={(e) => set('study_time', e.target.value)} /></Field>
         </div>
       </Section>
+      <Section title="Ministry preferences">
+        <div className="stack">
+          <p className="faint">These choices apply to future suggestions. Your team can see them and relevant preferences go to your AI provider. Leave out confidential details. Clear a field and save to forget it.</p>
+          {([['writing_direction', 'Writing style and preferred language'], ['teaching_guidance', 'Teaching and Scripture guidelines'],
+            ['retired_words', 'Names and phrases to avoid, one per line'], ['design_direction', 'Layout, lettering and color direction']] as const).map(([key, label]) =>
+              <Field key={key} label={label}><textarea className="textarea" rows={3} disabled={!edit} maxLength={1200} value={f[key] ?? ''} onChange={e => set(key, e.target.value)} /></Field>)}
+          <strong>Starting mix for Prepare my week</strong>
+          {([['service_mix', 'Main service', 'balanced'], ['study_mix', 'Bible study', 'teaching'], ['special_mix', 'Special events', 'outreach']] as const).map(([key, label, fallback]) =>
+            <Field key={key} label={label}><select className="select" disabled={!edit} value={f[key] ?? fallback} onChange={e => set(key, e.target.value)}>
+              <option value="balanced">Balanced week</option><option value="teaching">Deeper study</option><option value="outreach">Outreach</option>
+            </select></Field>)}
+        </div>
+      </Section>
       <Section title="When you schedule something new">
         <Field label="Who can watch by default"><select className="select" disabled={!edit} value={f.default_privacy} onChange={(e) => set('default_privacy', e.target.value)}><option value="public">Public</option><option value="unlisted">Unlisted (only people with the link)</option><option value="private">Private</option></select></Field>
         <p className="faint">These only fill in a new form. A schedule that already exists keeps what it has, and you can change any of it for one week.</p>

@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import askai, brand, plans, postai, service_source, writing
+from .. import askai, brand, church, plans, postai, service_source, writing
 from ..deps import Auth, current, require
 from ..models import Channel, ContentItem, ContentPlan, MediaItem, Organization, Revision, Series
 
@@ -101,6 +101,7 @@ def help_write(body: HelpIn, request: Request, auth: Auth = Depends(require("con
     b = brand.approved(auth.scope)
     org = db.get(Organization, auth.org_id)
     system = postai.context(org.name if org else "", b[1] if b else None, plan_ctx, platforms, postai.today_words(org.timezone if org else "UTC"))
+    system += church.guidance(auth.scope)
     if body.task == "describe" and content is not None:
         facts += _service_facts(auth, content)
     user = postai.ask_for(body.task, idea=body.idea.strip(), text=transcript or body.text.strip(), how=body.how, hint=body.hint.strip(),

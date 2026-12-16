@@ -9,7 +9,10 @@ export type Me = {
   permissions: string[]
 }
 /** Church-wide defaults (the owner sets them once): wording and times the app would otherwise guess. */
-export type Church = { broadcast_name?: string; service_name: string; service_day: number; service_time: string; study_name: string; study_day: number; study_time: string; speaker: string; default_privacy: string; saved: boolean }
+export type Church = {
+  writing_direction?: string; design_direction?: string; teaching_guidance?: string; retired_words?: string
+  service_mix?: string; study_mix?: string; special_mix?: string
+  broadcast_name?: string; service_name: string; service_day: number; service_time: string; study_name: string; study_day: number; study_time: string; speaker: string; default_privacy: string; saved: boolean }
 export type Revision = {
   rev: number
   body: string

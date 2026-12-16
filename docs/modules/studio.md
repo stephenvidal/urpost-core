@@ -59,3 +59,7 @@ In Thumbnail Builder or New template, describe a look and preview up to three ed
 ## Prepare my week (Dec 16, 2026)
 
 In Weekly Studio, choose a balanced, teaching or outreach mix after finding moments. Add or remove drafts, swap passages and optionally queue videos. Each format skips previously used passages of that format and respects personal dismissals. Progress and errors are per draft. Suggested times avoid scheduled service slots from one hour before until two hours after the start. Review, approval and scheduling are separate actions.
+
+## Ministry preferences (Dec 16, 2026)
+
+Owners and admins can set writing, Scripture, retired language and design preferences in Church details, with a separate starting mix per service type. Remember this direction previews the church-wide change before it is saved. Clearing a preference stops it from being included in future prompts. Dismissals stay personal. Approved brand voice, original transcriptions and approvals remain separate.

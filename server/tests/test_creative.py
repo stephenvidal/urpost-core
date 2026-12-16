@@ -128,3 +128,21 @@ def test_outreach_skips_short_video_and_duplicate_formats():
     from urpostcore.creative import programs
     result = programs([dict(start=0, end=3, text="Welcome")], [dict(first=0, last=0)], [], [], True)
     assert [r["kind"] for r in result["outreach"]] == ["social", "quote", "thumbnail"]
+
+
+def test_ministry_preferences_are_explicit_and_separated(app, owner):
+    url, pin = source(owner)
+    with_key(owner)
+    calls = []
+    fake_ai(app, lambda *_: {"options": ["A warm welcome."]}, calls)
+    payload = {**pin, "first": 1, "last": 2, "mode": "reflection"}
+    assert owner.post(url + "/rewrite", json=payload).status_code == 200
+    changes = {"service_mix": "outreach", "writing_direction": "Gentle tone", "retired_words": "Old program",
+               "design_direction": "Art deco"}
+    assert owner.put("/api/church", json=changes).status_code == 200
+    assert owner.get(url).json()["default_mix"] == "outreach"
+    assert owner.post(url + "/rewrite", json=payload).status_code == 200
+    assert len(calls) == 2 and "Gentle tone" not in str(calls[0])
+    assert "Gentle tone" in str(calls[1]) and "Old program" in str(calls[1]) and "Art deco" not in str(calls[1])
+    assert owner.put("/api/church", json={"service_mix": "other"}).status_code == 422
+    assert owner.put("/api/church", json={"writing_direction": ""}).json()["writing_direction"] == ""

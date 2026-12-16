@@ -1,3 +1,4 @@
+import { Remember } from '../screens/Remember'
 import { useEffect, useRef, useState } from 'react'
 import { call, can } from '../api'
 import { useStore } from '../store'
@@ -112,6 +113,7 @@ function Wording({id,d,moment,accept}: {id:number; d:Studio; moment:Moment; acce
       const result = await run(()=>call<{options:string[]}>('POST',apiPath(id)+'/rewrite',{...pin(d), ...moment,mode,instruction,attempt}))
       if(result){show(result.options);edit(result.options[0]);retry(attempt+1)}
     }}><Icon name="spark" size={16}/>{busy?'Writing…':attempt?'Try again':'Suggest wording'}</button>
+    <Remember field="writing_direction" value={instruction} />
     {options.map((o,i)=><button className="moment" key={i} aria-pressed={text===o} onClick={()=>edit(o)}>{o}</button>)}
     <Field label="Edit before accepting"><textarea className="textarea" rows={3} maxLength={1500} value={text} onChange={e=>edit(e.target.value)} /></Field>
     <div className="cluster"><button className="btn primary" disabled={!text.trim()||busy} onClick={()=>accept(mode,text.trim())}>Accept {mode}</button>
