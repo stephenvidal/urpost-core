@@ -191,3 +191,60 @@ def test_protection_added_after_scheduling_pauses_a_post_and_a_provider_fetch(li
     assert done["status"] == "failed" and "protected" in done["deliveries"][0]["error"]
     assert provider.calls == []
     wait_prepared()
+
+
+def test_share_follow_and_retarget(live, bright_video):
+    cid = schedule_live(live, bright_video, [channel(live)], title="Original", hours=96)["content_id"]
+    target = {"kind": "service", "content_id": cid}
+    auto, locked, calendar = [live.post("/api/shares", json=target | opts).json()
+                              for opts in ({}, {"rev": 1}, {"mode": "scheduled"})]
+    assert auto["mode"] == "latest_approved" and calendar["rev"] == 1
+    assert live.post(f"/api/content/{cid}/revisions", json={"title": "Remake", "body": "New words"}).status_code == 201
+    anon = TestClient(live.app)
+    assert "New words" not in anon.get(auto["url"]).text
+    assert approve_latest(live, cid) == 2
+    assert "New words" in anon.get(auto["url"]).text
+    assert "New words" not in anon.get(locked["url"]).text
+    assert "New words" in anon.get(calendar["url"]).text
+    from urpostcore.models import CalendarEntry
+    with live.app.state.session_factory() as db:
+        entry = db.query(CalendarEntry).filter_by(content_id=cid).one()
+        entry.status = "cancelled"
+        db.commit()
+    assert "New words" not in anon.get(calendar["url"]).text
+    assert live.post("/api/shares", json=target | {"mode": "scheduled"}).status_code == 409
+    path = f"/api/shares/{locked['id']}"
+    updated = live.patch(path, json={"mode": "latest_approved"}).json()
+    assert updated["url"] == locked["url"] and updated["expires_at"] == locked["expires_at"]
+    assert "New words" in anon.get(locked["url"]).text
+    assert live.delete(path).status_code == 200
+    assert live.patch(path, json={"mode": "scheduled"}).status_code == 409
+
+
+def test_one_time_preview_repair(live, bright_video):
+    from datetime import datetime, timezone
+    from urpostcore import preview_repair
+    from urpostcore.models import ContentItem, Revision
+    from urpostcore.scope import Scope
+
+    cid = schedule_live(live, bright_video, [channel(live)], hours=96)["content_id"]
+    target = {"kind": "service", "content_id": cid, "rev": 1}
+    link, other = [live.post("/api/shares", json=target).json() for _ in range(2)]
+    assert live.post(f"/api/content/{cid}/revisions", json={"body": "Updated service"}).status_code == 201
+    approve_latest(live, cid)
+    state = live.app.state
+    with state.session_factory() as db:
+        row = db.get(ShareLink, link["id"])
+        row.preview = {k: v for k, v in row.preview.items() if k != "mode"}
+        row.created_at = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        scope = Scope(db, row.org_id)
+        rev = scope.one(Revision, Revision.content_id == cid, Revision.rev == 2)
+        rev.media_id = scope.get(ContentItem, cid).media_id
+        args = scope, state.settings, state.box, rev
+        assert preview_repair.repair(*args) == "ambiguous"
+        db.get(ShareLink, other["id"]).revoked_at = share.now()
+        db.flush()
+        assert preview_repair.repair(*args) == "updated"
+        assert preview_repair.repair(*args) == "already_changed"
+        db.commit()
+    assert "Updated service" in TestClient(live.app).get(link["url"]).text

@@ -55,3 +55,9 @@ Check after deployment with two tabs. Leave one in the background, save an edit 
 ## Resume private drafts across devices (Dec 13, 2026)
 
 New post autosaves words, plan, platform versions and media selection to the signed-in writer's private workspace. Saving a shared draft consumes that autosave atomically. A version mismatch keeps another session's work intact. Discard leaves a version marker to reject stale writes. A failed save keeps the editor open. The visual status distinguishes saving privately from creating a shareable draft.
+
+## Share revision choices (Dec 16, 2026)
+
+New service and post previews follow the latest approval by default. Approval writes a new snapshot of the recording, thumbnail and captions. A scheduled link checks the calendar on every page and file request and pauses when there is no scheduled entry. Locked links can share an approved revision or the current draft. Related posts, clips and transcripts require an explicit locked preview. Older links remain locked.
+
+Use Update existing link in Share or Settings → Shared links to change the selection without replacing the token, expiry, download setting or open history. Only approved replacements are allowed. The December 16 production repair checks the source and render fingerprint, approval, unique active legacy service link and original token, then validates the public view inside the transaction. It expires at UTC midnight. Remove preview_repair after rollout.

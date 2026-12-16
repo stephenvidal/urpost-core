@@ -40,6 +40,9 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         share.backfill(db)
         writing.reconcile(db)
     box = SecretBox(settings.key_file, settings.secret_key)
+    from . import preview_repair
+    with factory() as db:
+        preview_repair.run(db, settings, box)
     publisher = Publisher(settings, factory, box)
     broadcaster = Broadcaster(settings, factory, box)
     alerter = Alerter(settings, factory, box)

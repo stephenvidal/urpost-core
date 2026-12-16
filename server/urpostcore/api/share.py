@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import html
 import re
+from typing import Literal
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -28,9 +29,9 @@ def _base(request: Request) -> str:
 
 
 def _row(request: Request, auth: Auth, link: ShareLink, names: dict[int, str]) -> dict:
-    available = share.state(link) == "active" and share.available(auth.scope, request.app.state.settings, link)
+    pin = share.resolve(auth.scope, link)
+    available = share.state(link) == "active" and share.valid(auth.scope, request.app.state.settings, link, pin)
     token = share.token_of(request.app.state.box, link) if available else None
-    pin = link.preview or {}
     return {
         "id": link.id, "kind": link.kind, "media_id": link.media_id, "content_id": link.content_id, "label": link.label,
         "allow_download": bool(link.allow_download), "state": share.state(link), "available": available,
@@ -41,16 +42,16 @@ def _row(request: Request, auth: Auth, link: ShareLink, names: dict[int, str]) -
         "revoked_at": as_utc(link.revoked_at).isoformat() if link.revoked_at else None,
         "opens": link.opens, "first_opened_at": as_utc(link.first_opened_at).isoformat() if link.first_opened_at else None,
         "last_opened_at": as_utc(link.last_opened_at).isoformat() if link.last_opened_at else None,
-        "what": _what(auth, link),
+        "what": _what(auth, link, pin), "mode": (link.preview or {}).get("mode", "locked"),
     }
 
 
-def _what(auth: Auth, link: ShareLink) -> str:
+def _what(auth: Auth, link: ShareLink, pin: dict) -> str:
     if link.kind == "media":
         m = auth.scope.get(MediaItem, link.media_id or 0)
         return m.title if m and m.removed_at is None else "A file that was deleted"
     c = auth.scope.get(ContentItem, link.content_id or 0)
-    rev = auth.scope.get(Revision, (link.preview or {}).get("revision_id") or 0)
+    rev = auth.scope.get(Revision, pin.get("revision_id") or 0)
     return (title_of(c, rev) or f"Content {c.id}") if c else "Content that was deleted"
 
 
@@ -62,7 +63,38 @@ def _names(request: Request, auth: Auth, links: list[ShareLink]) -> dict[int, st
     return {u.id: (u.name or u.email.split("@")[0]) for u in db.query(User).filter(User.id.in_(ids))}
 
 
+Mode = Literal["latest_approved", "scheduled", "locked"]
+
+
+def _choose(auth: Auth, cid: int, mode: Mode | None, number: int | None):
+    auth.scope.lock_content(cid)
+    c = auth.scope.get(ContentItem, cid)
+    if not c or c.archived_at:
+        raise HTTPException(409, "Restore the content before sharing.")
+    revs, ids = services.revisions(auth.scope, c)
+    approved = [r for r in revs if r.id in ids]
+    if mode is None:
+        mode = "locked" if number or not approved else "latest_approved"
+    if mode == "scheduled":
+        entry = share.scheduled(auth.scope, cid)
+        rev = next((r for r in approved if entry and r.id == entry.revision_id), None)
+        if not rev:
+            raise HTTPException(409, "Schedule an approved revision first.")
+    elif mode == "locked" and number:
+        rev = next((r for r in revs if r.rev == number and (r.id in ids or r == revs[-1])), None)
+        if not rev:
+            raise HTTPException(409, "That version changed. Choose a revision again.")
+    elif approved:
+        rev = approved[-1]
+    elif mode == "locked" and not number:
+        rev = revs[-1]
+    else:
+        raise HTTPException(409, "Approve a revision first or lock a draft for review.")
+    return mode, rev, approved
+
+
 class ShareIn(BaseModel):
+    mode: Mode | None = None
     kind: str
     media_id: int | None = None
     content_id: int | None = None
@@ -79,6 +111,7 @@ def create(body: ShareIn, request: Request, auth: Auth = Depends(require("librar
         raise HTTPException(422, "Share a file, a post or a service")
     if body.days not in share.DAYS:
         raise HTTPException(422, f"A link lasts {', '.join(map(str, share.DAYS))} days")
+    mode = "locked"
     rev = None
     if body.kind == "media":
         m = auth.scope.get(MediaItem, body.media_id or 0)
@@ -93,21 +126,21 @@ def create(body: ShareIn, request: Request, auth: Auth = Depends(require("librar
             raise HTTPException(409, "It's archived. Restore it to share it.")
         if body.kind == "service" and not (c.kind == "broadcast" and c.media_id):
             raise HTTPException(422, "Only a service with a recording can be shared as a whole service")
-        revs, approved = services.revisions(auth.scope, c)
-        latest = revs[-1]
-        approved_rev = next((r for r in reversed(revs) if r.id in approved), None)
-        rev = latest if body.rev == latest.rev else approved_rev or latest
-        if body.rev is not None and rev.rev != body.rev:
-            raise HTTPException(409, "That version changed. Reopen the service and choose the version to share.")
+        mode, rev, approved = _choose(auth, c.id, body.mode or ("locked" if body.include_extras else None), body.rev)
+        if body.include_extras and mode != "locked":
+            raise HTTPException(422, "Lock a revision to include related material.")
         target = {"media_id": None, "content_id": c.id}
     link, _ = share.make(auth.scope, request.app.state.box, kind=body.kind, days=body.days, label=body.label.strip(),
                          allow_download=body.allow_download, by=auth.user.id, **target)
-    link.preview = share.capture(auth.scope, link, rev, body.include_extras and link.kind in ("service", "media"))
+    if rev and mode != "locked":
+        share.follow(auth.scope, link, mode, rev, approved)
+    else:
+        link.preview = share.capture(auth.scope, link, rev, body.include_extras and link.kind in ("service", "media")) | {"mode": mode}
     row = _row(request, auth, link, _names(request, auth, [link]))
     if not row["available"]:
         raise HTTPException(409, "This recording has cuts, hidden sections or timing changes. Share a cleared export instead.")
     auth.scope.audit("share.create", f"share:{link.id}", kind=link.kind, media_id=link.media_id, content_id=link.content_id,
-                     days=body.days, rev=link.preview["rev"], extras=link.preview["extras"])
+                     days=body.days, mode=mode, rev=link.preview["rev"], extras=link.preview["extras"])
     auth.scope.db.commit()
     return row
 
@@ -128,6 +161,8 @@ def list_links(request: Request, kind: str | None = None, media_id: int | None =
 
 
 class SharePatch(BaseModel):
+    mode: Mode | None = None
+    rev: int | None = Field(default=None, ge=1)
     days: int | None = None  # from now
     label: str | None = Field(default=None, max_length=120)
     allow_download: bool | None = None
@@ -145,6 +180,16 @@ def change(link_id: int, body: SharePatch, request: Request, auth: Auth = Depend
     link = _mine(auth, link_id)
     if link.revoked_at is not None:
         raise HTTPException(409, "This link is turned off. Make a new one.")
+    if body.mode:
+        if not link.content_id or share.state(link) != "active":
+            raise HTTPException(409, "Choose an active service or post link.")
+        mode, rev, approved = _choose(auth, link.content_id, body.mode, body.rev)
+        if rev not in approved:
+            raise HTTPException(409, "Only approved revisions can replace an existing preview.")
+        share.follow(auth.scope, link, mode, rev, approved)
+        if not share.available(auth.scope, request.app.state.settings, link):
+            raise HTTPException(409, "This preview is restricted or unavailable.")
+        auth.scope.audit("share.retarget", f"share:{link.id}", mode=mode, rev=rev.rev)
     if body.days is not None:
         if body.days not in share.DAYS:
             raise HTTPException(422, f"A link lasts {', '.join(map(str, share.DAYS))} days")

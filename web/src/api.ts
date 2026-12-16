@@ -70,7 +70,9 @@ export type Airs =
   | { state: 'no_date'; series: string }
   | { state: 'none' }
 /** A private, expiring no-sign-in link to one file, one post, or a whole service (`/s/<secret>`). */
+export type ShareMode = 'latest_approved' | 'scheduled' | 'locked'
 export type ShareLink = {
+  mode: ShareMode
   id: number
   available?: boolean; rev?: number | null; draft?: boolean; include_extras?: boolean
   kind: 'media' | 'post' | 'service'
@@ -558,8 +560,8 @@ export const api = {
   deleteMedia: (id: number) => call('DELETE', `/api/library/${id}`),
   shares: (q: { kind?: string; media_id?: number; content_id?: number } = {}) =>
     call<ShareLink[]>('GET', `/api/shares?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
-  makeShare: (b: ShareTarget & { days: number; label?: string; allow_download?: boolean; rev?: number; include_extras?: boolean }) => call<ShareLink>('POST', '/api/shares', b),
-  changeShare: (id: number, b: { days?: number; label?: string; allow_download?: boolean }) => call<ShareLink>('PATCH', `/api/shares/${id}`, b),
+  makeShare: (b: ShareTarget & { mode?: ShareMode; days: number; label?: string; allow_download?: boolean; rev?: number; include_extras?: boolean }) => call<ShareLink>('POST', '/api/shares', b),
+  changeShare: (id: number, b: { mode?: ShareMode; rev?: number; days?: number; label?: string; allow_download?: boolean }) => call<ShareLink>('PATCH', `/api/shares/${id}`, b),
   turnOffShare: (id: number) => call<ShareLink>('DELETE', `/api/shares/${id}`),
   cinematicSettings: () => call<CinematicSettings>('GET', '/api/cinematic/settings'),
   saveCinematic: (b: Partial<Pick<CinematicSettings, 'kinds' | 'auto_transcribe' | 'auto_recreate' | 'check_transcript' | 'intro' | 'intro_s' | 'title_after_intro' | 'centre_label'>>) => call<CinematicSettings>('PUT', '/api/cinematic/settings', b),
