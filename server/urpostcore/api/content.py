@@ -65,6 +65,7 @@ class CoversIn(BaseModel):
 
 
 class ClipIn(BaseModel):
+    pan: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     start: float
     end: float
     format: str = "vertical"
@@ -676,6 +677,33 @@ def covers(content_id: int, body: CoversIn, request: Request, auth: Auth = Depen
     return result
 
 
+def _clip_profile(auth: Auth, c: ContentItem, rec: MediaItem) -> dict:
+    from .. import church
+    from ..models import StudioOrigin
+
+    scope = auth.scope
+    origin = scope.one(StudioOrigin, StudioOrigin.content_id == c.id)
+    filters = [ContentItem.kind == "broadcast", ContentItem.media_id == rec.id, ContentItem.archived_at.is_(None)]
+    if origin:
+        filters.append(ContentItem.id == origin.source_id)
+    service = scope.one(ContentItem, *filters, order_by=ContentItem.id.desc())
+    series = scope.get(Series, service.series_id) if service and service.series_id else None
+    study = bool(series and series.kind == "study")
+    brand = church.view(scope.db.get(Organization, scope.org_id))["broadcast_name"]
+    return {"style": "study" if study else "speaker", "broadcast_name": brand,
+            "video": rec.content_type.startswith("video/")}
+
+
+@router.get("/{content_id}/clip-profile")
+def clip_profile(content_id: int, auth: Auth = Depends(require("jobs.create"))):
+    c = _open(auth, content_id)
+    data = _latest(auth, c.id).data or {}
+    rec = auth.scope.get(MediaItem, (data.get("ai") or {}).get("recording_id") or 0)
+    if not rec or rec.kind != "recording" or rec.removed_at:
+        raise HTTPException(404, "Recording unavailable")
+    return _clip_profile(auth, c, rec)
+
+
 @router.post("/{content_id}/clip", status_code=201)
 def make_clip(content_id: int, body: ClipIn, request: Request, auth: Auth = Depends(require("jobs.create"))):
     """Queues the video for a clip post: this moment of its recording, cut and framed by the clips add-on.
@@ -684,7 +712,7 @@ def make_clip(content_id: int, body: ClipIn, request: Request, auth: Auth = Depe
     last = _latest(auth, c.id)
     ai = last.data.get("ai") if isinstance(last.data, dict) and isinstance(last.data.get("ai"), dict) else {}
     rec = auth.scope.get(MediaItem, ai.get("recording_id") or 0) if ai.get("recording_id") else None
-    if rec is None or rec.kind != "recording":
+    if rec is None or rec.kind != "recording" or rec.removed_at:
         raise HTTPException(422, "This post isn't a moment from a recording")
     if body.format not in CLIP_FORMATS:
         raise HTTPException(422, "Choose vertical, square or landscape")
@@ -702,8 +730,13 @@ def make_clip(content_id: int, body: ClipIn, request: Request, auth: Auth = Depe
     for j in auth.scope.all(Job, Job.kind == "clip", Job.status.in_(("queued", "leased"))):
         if j.subject == subject:  # a newer cut replaces one still waiting or rendering
             j.status, j.lease_until, j.error = "canceled", None, "Replaced by a newer cut"
-    j = addons.enqueue(auth.scope, "clip", subject, {"start": start, "end": end, "format": body.format,
-                                                     "captions": body.captions, "rev": last.rev, "title": c.title})
+    payload = {"start": start, "end": end, "format": body.format, "captions": body.captions,
+               "rev": last.rev, "title": c.title}
+    if body.format == "vertical":
+        profile = _clip_profile(auth, c, rec)
+        payload.update(style=profile["style"], broadcast_name=profile["broadcast_name"],
+                       pan=body.pan if profile["style"] == "speaker" else 0.5)
+    j = addons.enqueue(auth.scope, "clip", subject, payload)
     auth.scope.audit("content.clip", str(c.id), job=j.id)
     return {"job_id": j.id, "status": j.status}
 

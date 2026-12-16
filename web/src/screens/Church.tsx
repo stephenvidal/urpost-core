@@ -1,3 +1,4 @@
+import { BroadcastReview } from './BroadcastReview'
 import { useState } from 'react'
 import { api, can, type Church } from '../api'
 import { useStore } from '../store'
@@ -27,6 +28,7 @@ export function ChurchScreen() {
       <Section title="Your church">
         <div className="stack">
           <Field label="Church name"><input className="input" disabled={!edit} maxLength={200} value={f.name} onChange={(e) => set('name', e.target.value)} /></Field>
+          {edit && <BroadcastReview name={f.broadcast_name ?? ""} change={value => set("broadcast_name", value)} />}
           <Field label="Time zone"><select className="select" disabled={!edit} value={f.timezone} onChange={(e) => set('timezone', e.target.value)}>{zones(f.timezone).map((z) => <option key={z}>{z}</option>)}</select></Field>
           <Field label="Usual speaker (shown on thumbnails until a service names one)"><input className="input" disabled={!edit} maxLength={120} value={f.speaker} placeholder="Pastor Jane Smith" onChange={(e) => set('speaker', e.target.value)} /></Field>
         </div>

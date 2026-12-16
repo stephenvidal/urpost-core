@@ -21,10 +21,11 @@ DEFAULTS: dict = {
     "study_day": 2,
     "study_time": "19:00",
     "speaker": "",
+    "broadcast_name": "",
     "default_privacy": "public",
     "saved": False,
 }
-TEXT_KEYS = {"service_name": 80, "study_name": 80, "speaker": 120}
+TEXT_KEYS = {"broadcast_name": 48, "service_name": 80, "study_name": 80, "speaker": 120}
 
 
 def view(org: Organization | None) -> dict:
@@ -40,7 +41,7 @@ def clean(body: dict) -> dict:
     for k, cap in TEXT_KEYS.items():
         if k in body:
             v = str(body[k] or "").strip()
-            if k != "speaker" and not v:
+            if k not in ("speaker", "broadcast_name") and not v:
                 raise ValueError("A name can't be empty.")
             out[k] = v[:cap]
     for k in ("service_day", "study_day"):

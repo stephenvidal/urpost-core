@@ -9,7 +9,7 @@ export type Me = {
   permissions: string[]
 }
 /** Church-wide defaults (the owner sets them once): wording and times the app would otherwise guess. */
-export type Church = { service_name: string; service_day: number; service_time: string; study_name: string; study_day: number; study_time: string; speaker: string; default_privacy: string; saved: boolean }
+export type Church = { broadcast_name?: string; service_name: string; service_day: number; service_time: string; study_name: string; study_day: number; study_time: string; speaker: string; default_privacy: string; saved: boolean }
 export type Revision = {
   rev: number
   body: string
@@ -408,7 +408,7 @@ export type ArticleCheck = { text: string; status: 'pass' | 'flag' | 'person' | 
 export type ArticleMeta = { excerpt: string; service_type: string | null; speaker: string | null; service_date: string | null; primary_scripture: string | null; supporting_scriptures: string[]; video: { url: string; source: string } | null; chapters: { at: number; title: string }[]; topics: string[]; review_status: string; words: number }
 export type AIDraft = { part: 'video' | 'clip' | 'article' | 'quote' | 'reminder'; hook?: string; next_service?: { name: string; at: string; words: string } | null; article?: ArticleMeta; checklist?: ArticleCheck[]; flags?: string[]; recording_id: number; job_id: number; model: string; title_options?: string[]; notes?: string[]; brand_rev?: number | null; start?: number; end?: number; quote?: string }
 /** The cut a rendered clip was made with (Revision.data.clip), set by the clips add-on. */
-export type ClipCut = { start: number; end: number; format: 'vertical' | 'square' | 'landscape'; captions: boolean; job_id: number; poster_id?: number }
+export type ClipCut = { style?: "study" | "speaker"; pan?: number; start: number; end: number; format: 'vertical' | 'square' | 'landscape'; captions: boolean; job_id: number; poster_id?: number }
 export const clipOf = (r: Revision | undefined): ClipCut | null => (r?.data && typeof r.data.clip === 'object' && r.data.clip ? (r.data.clip as ClipCut) : null)
 export const aiOf = (r: Revision | undefined): AIDraft | null => (r?.data && typeof r.data.ai === 'object' && r.data.ai ? (r.data.ai as AIDraft) : null)
 
@@ -733,7 +733,8 @@ export const api = {
   saveAddonSettings: (slug: string, b: { provider: string; model: string; base_url: string; api_key: string | null }) =>
     call<Bundled>('PUT', `/api/addons/bundled/${slug}/settings`, b),
   jobKinds: () => call<string[]>('GET', '/api/jobs/kinds'),
-  makeClip: (contentId: number, b: { start: number; end: number; format: string; captions: boolean }) =>
+  clipProfile: (id: number) => call<{ style: 'speaker' | 'study'; video: boolean }>('GET', '/api/content/' + id + '/clip-profile'),
+  makeClip: (contentId: number, b: { pan?: number; start: number; end: number; format: string; captions: boolean }) =>
     call<{ job_id: number; status: string }>('POST', `/api/content/${contentId}/clip`, b),
   forceJob: (id: number) => call<Job>('POST', `/api/jobs/${id}/force`),
   createJob: (kind: string, subject: Record<string, unknown>, payload?: Record<string, unknown>) => call<Job>('POST', '/api/jobs', { kind, subject, ...(payload ? { payload } : {}) }),

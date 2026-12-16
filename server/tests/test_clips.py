@@ -147,7 +147,7 @@ def test_the_video_is_rendered_drafted_and_posted_only_once_approved(owner, app,
     assert v2["author_kind"] == "addon" and v2["author_name"] == "Clips" and not v2["approved"]
     assert v2["body"] == v1["body"] and v2["data"]["ai"] == v1["data"]["ai"]
     poster = v2["data"]["clip"].pop("poster_id")
-    assert v2["data"]["clip"] == {"start": 4.0, "end": 11.0, "format": "vertical", "captions": True, "job_id": job["id"]}
+    assert v2["data"]["clip"] == {"start": 4.0, "end": 11.0, "format": "vertical", "captions": True, "style": "speaker", "pan": 0.5, "job_id": job["id"]}
     assert owner.get(f"/api/library/{poster}").json()["content_type"] == "image/jpeg"
     assert v2["thumbnail_id"] == poster  # the rendered frame is the clip's thumbnail until a person picks another
     video = owner.get(f"/api/library/{v2['media_id']}").json()
@@ -231,3 +231,51 @@ def test_caption_lines_are_short_and_in_clip_time():
     assert all(len(t) <= 42 for _, _, t in cues) and "Welcome" not in " ".join(t for _, _, t in cues)
     assert ca.srt(cues).startswith("1\n00:00:00,000 --> ")
     assert ca.cues_between(SEGMENTS, 20, 30) == []
+
+
+def test_portrait_pan(owner, app):
+    cid = clip_post(owner, recording(owner, app))
+    k = clips_on(owner, app)
+    path = f"/api/content/{cid}/clip"
+    assert owner.get(path + "-profile").json()["style"] == "speaker"
+    for pan in (-0.01, 1.01):
+        assert owner.post(path, json={"start": 4, "end": 11, "pan": pan}).status_code == 422
+    assert owner.post(path, json={"start": 4, "end": 11, "pan": 0.17}).status_code == 201
+    payload = k.post("/api/addon/jobs/lease", json={"kinds": ["clip"]}).json()["job"]["payload"]
+    assert payload["pan"] == 0.17 and payload["style"] == "speaker"
+
+
+@needs_ffmpeg
+def test_study_portrait(owner, app, long_video):
+    from test_series import make_series
+    rec = recording(owner, app, long_video)
+    series = make_series(owner, kind="study")
+    service = owner.post("/api/content", json={"kind": "broadcast", "title": "Study", "body": "Lesson",
+                                               "media_id": rec, "series_id": series["id"]})
+    assert service.status_code == 201, service.text
+    cid = clip_post(owner, rec)
+    k = clips_on(owner, app)
+    path = f"/api/content/{cid}/clip"
+    assert owner.get(path + "-profile").json()["style"] == "study"
+    assert owner.post(path, json={"start": 4, "end": 11, "pan": 0.13}).status_code == 201
+    assert ca.work_once(k, FFMPEG, str(Path(FFMPEG).with_name("ffprobe")))
+    job = next(j for j in owner.get("/api/jobs").json() if j["kind"] == "clip")
+    assert job["status"] == "succeeded", job["error"]
+    rev = owner.get(f"/api/content/{cid}").json()["revisions"][-1]
+    assert not rev["approved"] and rev["data"]["clip"]["style"] == "study"
+    assert rev["data"]["clip"]["pan"] == 0.5
+
+
+@needs_ffmpeg
+def test_dragging_across_the_frame_changes_the_render(tmp_path):
+    src = tmp_path / "thirds.mkv"
+    subprocess.run([FFMPEG, "-loglevel", "error", "-f", "lavfi", "-i",
+                    "color=green:s=960x540:d=1,drawbox=x=0:w=320:h=540:c=red:t=fill,drawbox=x=640:w=320:h=540:c=blue:t=fill",
+                    "-c:v", "ffv1", str(src)], check=True)
+    for pan, expected in [(0, 0), (0.5, 1), (1, 2)]:
+        out = tmp_path / f"{pan}.mp4"
+        args = ca.ffmpeg_args(src, out, 0, 0.2, "vertical", False, True, pan=pan)
+        ca.render(FFMPEG, args, 0.2, tmp_path, lambda _: None)
+        rgb = subprocess.check_output([FFMPEG, "-loglevel", "error", "-i", str(out), "-vf", "scale=1:1",
+                                       "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        assert rgb[expected] == max(rgb) and rgb[expected] > 100
