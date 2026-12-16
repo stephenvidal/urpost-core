@@ -223,8 +223,8 @@ export const HELP: Record<string, Topic> = {
   shares: {
     title: 'Shared links',
     what: 'A private link shows one file or one version of a service or post. Anyone who has the link can open it without signing in.',
-    how: ['Choose Share on the service, post or file. The approved version is selected when available. Choose the draft for private feedback.',
-      'Choose whether to include the current transcript, clips and posts. They may include unapproved work. Later edits and new uploads stay private.',
+    how: ['Choose Share on the service, post or file. Latest approved updates automatically. Scheduled to air follows the calendar. Locked revision keeps a specific version. Choose Update existing link to switch without changing the URL.',
+      'On a locked service, choose whether to include the current transcript, clips and posts. They may include unapproved work. Later edits and new uploads stay private.',
       'Links last 14 days by default. You can change the expiry or turn a link off. The download option adds a button. Anyone who can play a recording may still be able to save it.',
       'A cut, hidden section or changed file can pause an existing link. For a protected service, use the approved video in Plan B.',
       'An opening by someone signed in to your church is excluded from the open count.'],

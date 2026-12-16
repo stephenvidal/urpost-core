@@ -3,7 +3,7 @@
 
 Three kinds: one library file (`media`), one post (`post`), or a whole service (`service`: its video, thumbnail, title and
 description and optionally its posts, clips and transcript). A link pins the reviewed revisions and files.
-Recheck access on every request. A later edit cannot expand the link or expose a different recording.
+Recheck access on every request. Only approved revisions can advance a following link.
 
 The link's secret is 32 random bytes. Only its hash finds the row; a sealed copy lets the team copy the link again. A
 link stops working when it expires (14 days unless chosen otherwise) or a person turns it off. Opening the page is
@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from . import postplan, security, service_source
-from .models import Approval, ContentItem, MediaItem, Organization, Revision, ShareLink, as_utc, title_of
+from .models import CalendarEntry, Approval, ContentItem, MediaItem, Organization, Revision, ShareLink, as_utc, title_of
 from .scope import Scope
 from .storage import media_path
 
@@ -176,10 +176,12 @@ def _posts_from(scope: Scope, recording_id: int) -> list[ContentItem]:
     return [p for p in posts if p.id in found]
 
 
-def _when(scope: Scope, c: ContentItem, tz: ZoneInfo) -> str:
+def _when(scope: Scope, c: ContentItem, rev: Revision, tz: ZoneInfo) -> str:
     from .api.content import airs  # the same answer the service sheet shows
 
     a = airs(SimpleNamespace(scope=scope), c) or {}
+    if (a.get("rev") != rev.rev if a.get("rev") else rev.id != _latest(scope, c).id):
+        return ""
     if not a.get("at") or a.get("state") not in ("scheduled", "waiting") or a.get("paused"):
         return ""
     at = datetime.fromisoformat(a["at"]).astimezone(tz)
@@ -251,9 +253,49 @@ def backfill(db: Session) -> None:
     db.commit()
 
 
+def scheduled(scope: Scope, cid: int):
+    return scope.one(CalendarEntry, CalendarEntry.content_id == cid, CalendarEntry.status == "scheduled",
+                     order_by=CalendarEntry.scheduled_at)
+
+
+def snapshot(scope: Scope, link: ShareLink, rev: Revision) -> dict:
+    target = SimpleNamespace(kind=link.kind, content_id=link.content_id, media_id=None, created_at=now())
+    return capture(scope, target, rev)
+
+
+def follow(scope: Scope, link: ShareLink, mode: str, rev: Revision, approved: list[Revision]) -> None:
+    """Keep file checksums fixed even if the calendar switches back to an earlier approval."""
+    pin = snapshot(scope, link, rev)
+    if mode == "scheduled":
+        pin["versions"] = {str(r.id): snapshot(scope, link, r) for r in approved if r.id != rev.id}
+    link.preview = pin | {"mode": mode}
+
+
+def on_approval(scope: Scope, rev: Revision) -> None:
+    for link in scope.all(ShareLink, ShareLink.content_id == rev.content_id, ShareLink.revoked_at.is_(None)):
+        pin = link.preview or {}
+        if pin.get("mode") == "latest_approved" and rev.rev > pin["rev"]:
+            follow(scope, link, "latest_approved", rev, [])
+        elif pin.get("mode") == "scheduled":
+            link.preview = pin | {"versions": pin["versions"] | {str(rev.id): snapshot(scope, link, rev)}}
+
+
+def resolve(scope: Scope, link: ShareLink) -> dict:
+    pin = link.preview or {}
+    if pin.get("mode") != "scheduled":
+        return pin
+    entry = scheduled(scope, link.content_id)
+    if not entry:
+        return {}
+    return pin if entry.revision_id == pin["revision_id"] else pin["versions"].get(str(entry.revision_id), {})
+
+
 def available(scope: Scope, settings, link: ShareLink) -> bool:  # noqa: ANN001
+    return valid(scope, settings, link, resolve(scope, link))
+
+
+def valid(scope: Scope, settings, link: ShareLink, pin: dict) -> bool:  # noqa: ANN001
     """A changed file or restriction suspends the whole preview, including captions, clips and old range URLs."""
-    pin = link.preview
     if not pin:
         return False
     rev = scope.get(Revision, pin["revision_id"]) if pin["revision_id"] else None
@@ -281,9 +323,9 @@ def available(scope: Scope, settings, link: ShareLink) -> bool:  # noqa: ANN001
 def view(db: Session, settings, link: ShareLink, text: bool = True) -> dict | None:  # noqa: ANN001
     """Rebuild a fixed preview from scoped rows. Only those exact files can be served."""
     scope = Scope(db, link.org_id)
-    if not available(scope, settings, link):
+    pin = resolve(scope, link)
+    if not valid(scope, settings, link, pin):
         return None
-    pin = link.preview
     org = db.get(Organization, link.org_id)
     media_dir = settings.media_dir
     out: dict = {"org": org.name if org else "", "kind": link.kind, "download": bool(link.allow_download), "sections": []}
@@ -307,7 +349,7 @@ def view(db: Session, settings, link: ShareLink, text: bool = True) -> dict | No
                     "sections": [{"title": "", "blocks": p["blocks"]}] if p["blocks"] else []}
         else:
             thumb = _usable(scope, rev.thumbnail_id)
-            date = _when(scope, c, _zone(org)) if rev.id == _latest(scope, c).id else ""
+            date = _when(scope, c, rev, _zone(org))
             out |= {"eyebrow": "Service preview", "title": title_of(c, rev) or "Service",
                     "meta": " · ".join(x for x in (date, meta) if x), "body": rev.body}
             main = [b for b in (block(rev.media_id or c.media_id, "The service", thumb), block(rev.thumbnail_id, "Thumbnail")) if b]

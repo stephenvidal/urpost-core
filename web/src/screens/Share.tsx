@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, can, type ShareLink, type ShareTarget } from '../api'
+import { api, can, type ShareLink, type ShareMode, type ShareTarget } from '../api'
 import { useStore } from '../store'
 import { Empty, Field, Glyph, Icon, Notice, PageHead, Pill, Sheet, Skeleton, dateLong, dateShort, timeOf, useDo, useLoad, useToast } from '../ui'
 
@@ -7,8 +7,8 @@ const DAYS = [3, 7, 14, 30] as const
 
 const WHAT: Record<ShareTarget['kind'], string> = {
   media: 'Anyone with the link can watch, listen to or look at this file without signing in.',
-  post: 'The link shows one revision and its picture or video. Later edits stay private.',
-  service: 'Anyone with this link can open the selected recording and words. Separate intros and closings are left out. Later edits stay private.',
+  post: 'The link shows one revision and its picture or video.',
+  service: 'Anyone with this link can open the selected recording and words. Separate intros and closings are left out.',
 }
 
 async function copy(text: string): Promise<boolean> {
@@ -41,10 +41,24 @@ export function ShareButton({ target, title, label = 'Share', primary = false }:
   )
 }
 
+const modes = { latest_approved: 'Latest approved', scheduled: 'Scheduled to air', locked: 'Locked revision' }
+function ModePicker({ mode, change }: { mode: ShareMode; change: (m: ShareMode) => void }) {
+  return <Field label="What viewers see">
+    <select className="select" value={mode} onChange={e => change(e.target.value as ShareMode)}>
+      {Object.entries(modes).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+    </select>
+    <small className="muted">{mode === 'latest_approved' ? 'Updates after each approval. Drafts stay private.'
+      : mode === 'scheduled' ? 'Follows the next scheduled revision. Unavailable when nothing is scheduled.'
+      : 'Stays on one revision through future approvals.'}</small>
+  </Field>
+}
+
 export function ShareSheet({ target, title, onClose }: { target: ShareTarget; title: string; onClose: () => void }) {
   const { me, content } = useStore()
   const [item] = useState(() => target.kind === 'media' ? undefined : content.find((x) => x.id === target.content_id))
   const [rev, setRev] = useState(item?.latest_approved_rev ?? item?.latest_rev)
+  const initial = item && !item.latest_approved_rev ? 'locked' : 'latest_approved'
+  const [mode, setMode] = useState<ShareMode>(initial)
   const [extras, setExtras] = useState(false)
   const selected = item?.revisions.find((r) => r.rev === rev)
   const tz = me.org.timezone
@@ -68,24 +82,23 @@ export function ShareSheet({ target, title, onClose }: { target: ShareTarget; ti
       {showForm ? (
         <form className="card pad stack" onSubmit={async (e) => {
           e.preventDefault()
-          const made = await run(() => api.makeShare({ ...target, days, label: who.trim(), allow_download: dl, rev, include_extras: extras }))
+          const made = await run(() => api.makeShare({ ...target, days, label: who.trim(), allow_download: dl, mode: target.kind === 'media' ? undefined : mode, rev: mode === 'locked' ? rev : undefined, include_extras: extras && mode === 'locked' }))
           if (!made) return
-          setFresh(made.id); setMaking(false); setWho(''); setDl(false); setExtras(false); setRev(item?.latest_approved_rev ?? item?.latest_rev)
+          setFresh(made.id); setMaking(false); setWho(''); setDl(false); setExtras(false); setMode(initial); setRev(item?.latest_approved_rev ?? item?.latest_rev)
           await links.reload()
           if (made.url && await copy(made.url)) toast('Link made and copied')
           else toast('Link made')
         }}>
-          {item && selected && <div className="stack-s">
-            {item.latest_approved_rev && item.latest_approved_rev !== item.latest_rev ? (
-              <Field label="Version to share"><select className="select" value={rev} onChange={(e) => setRev(Number(e.target.value))}>
-                <option value={item.latest_approved_rev}>Revision {item.latest_approved_rev} · Approved</option>
-                <option value={item.latest_rev}>Revision {item.latest_rev} · Draft for review</option>
-              </select></Field>
-            ) : <b>Revision {rev} · {selected.approved ? 'Approved' : 'Draft for review'}</b>}
+          {target.kind !== 'media' && <ModePicker mode={mode} change={setMode} />}
+          {mode === 'locked' && item && selected && <>
+            <Field label="Version to share"><select className="select" value={rev} onChange={e => setRev(Number(e.target.value))}>
+              {item.revisions.filter(r => r.approved || r.rev === item.latest_rev).map(r =>
+                <option key={r.rev} value={r.rev}>Revision {r.rev} · {r.approved ? 'Approved' : 'Draft for review'}</option>)}
+            </select></Field>
             <span className="muted">{selected.title || item.title}</span>
-            {!selected.approved && <Notice tone="warn">This draft is for private feedback. Anyone with this link can open it without signing in.</Notice>}
-          </div>}
-          {target.kind === 'service' && <label className="check"><input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} />Include the current transcript, clips and posts for the week, including drafts</label>}
+            {!selected.approved && <Notice tone="warn">Anyone with this link can open the draft without signing in.</Notice>}
+          </>}
+          {mode === 'locked' && target.kind === 'service' && <label className="check"><input type="checkbox" checked={extras} onChange={(e) => setExtras(e.target.checked)} />Include the current transcript, clips and posts for the week, including drafts</label>}
           <Field label="Who is it for? (optional, only your team sees this)">
             <input className="input" value={who} onChange={(e) => setWho(e.target.value)} maxLength={120} placeholder="For example, Bishop Curtis" aria-label="Who is it for" />
           </Field>
@@ -111,6 +124,11 @@ function LinkCard({ l, tz, fresh, onChanged, showWhat = false }: { l: ShareLink;
   const toast = useToast()
   const { busy, run } = useDo()
   const [confirm, setConfirm] = useState(false)
+  const [editing, edit] = useState(false)
+  const [mode, change] = useState<ShareMode>('latest_approved')
+  const { content } = useStore()
+  const item = content.find(c => c.id === l.content_id)
+  const [rev, select] = useState<number | undefined>()
   const live = l.state === 'active'
   const native = typeof navigator !== 'undefined' && 'share' in navigator
   return (
@@ -119,10 +137,28 @@ function LinkCard({ l, tz, fresh, onChanged, showWhat = false }: { l: ShareLink;
         <span className="row-title">{showWhat ? l.what : (l.label || `Link made ${dateShort(l.created_at, tz)}`)}</span>
         <Pill tone={live ? (l.opens ? 'ok' : '') : 'warn'}>{live ? (l.opens ? 'Opened' : 'Not opened yet') : l.state === 'off' ? 'Turned off' : 'Expired'}</Pill>
       </div>
+      {l.kind !== 'media' && <strong>{modes[l.mode]}</strong>}
       {l.rev && <span className="faint">Revision {l.rev} · {l.draft ? 'Shared as a draft' : 'Approved'}{l.include_extras ? ' · Includes related material' : ''}</span>}
-      {live && l.available === false && <Notice tone="warn">This preview is unavailable because a file or its restrictions changed.</Notice>}
+      {live && l.available === false && <Notice tone="warn">Check the schedule, files and restrictions. This preview is unavailable.</Notice>}
       {showWhat && l.label && <span className="faint">For {l.label}</span>}
       <span className="faint">{l.opens ? `${opened(l, tz)} · ` : ''}{until(l, tz)}{l.allow_download ? ' · Downloads allowed' : ''}{l.created_by ? ` · Made by ${l.created_by}` : ''}</span>
+      {live && l.kind !== 'media' && (editing ? <div className="stack-s">
+        <ModePicker mode={mode} change={change} />
+        {mode === 'locked' && <Field label="Lock to"><select className="select" value={rev ?? ''} onChange={e => select(Number(e.target.value) || undefined)}>
+          <option value="">Latest approval when saved</option>
+          {item?.revisions.filter(r => r.approved).map(r => <option key={r.rev} value={r.rev}>Revision {r.rev}</option>)}
+        </select></Field>}
+        <small>Everyone with this URL will see the updated preview. The expiry and download settings stay the same.{l.include_extras && ' Related material will be removed.'}</small>
+        <div className="cluster">
+          <button type="button" className="btn primary sm" disabled={busy} onClick={async () => {
+            if (await run(() => api.changeShare(l.id, { mode, rev: mode === 'locked' ? rev : undefined }), 'Updated at the same URL')) {
+              edit(false)
+              await onChanged()
+            }
+          }}>Save changes</button>
+          <button type="button" className="btn sm" onClick={() => edit(false)}>Cancel</button>
+        </div>
+      </div> : <div><button type="button" className="btn sm" onClick={() => { change('latest_approved'); select(undefined); edit(true) }}>Update existing link</button></div>)}
       {live && l.url && <input className="input share-url" readOnly value={l.url} aria-label="Link" onFocus={(e) => e.currentTarget.select()} />}
       {live && (
         <div className="cluster">

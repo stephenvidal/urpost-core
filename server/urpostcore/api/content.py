@@ -763,6 +763,8 @@ def record_approval(auth: Auth, request: Request, c: ContentItem, r: Revision, r
         if approved_program.needs_timing_check(auth.scope, c, r) and not (review.review_key and review.timings_checked):
             raise HTTPException(409, "The video changed. Check the start, end and hidden sections on this recording before approving.")
     auth.scope.add(Approval(revision_id=r.id, approved_by=auth.user.id, air_snapshot=snapshot))
+    from .. import share
+    share.on_approval(auth.scope, r)
     auth.scope.audit("content.approve", str(c.id), rev=r.rev, **({"timings_checked": True} if review.timings_checked else {}))
     addons.emit(auth.scope, "revision.approved", content_id=c.id, rev=r.rev)
     return True
